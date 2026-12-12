@@ -12,6 +12,7 @@ import { PointerGestureService } from './pointer-gesture.service';
 import { EditorToolService } from './editor-tool.service';
 import { EditorViewportService } from './editor-viewport.service';
 import type { EditorTool } from '../models/editor-tool.model';
+import { isTypingTarget } from '../helpers/typing-target.helper';
 /** What the shortcuts reach in the rest of the editor; the editor entry wires it with `connect`. */
 export interface ShortcutsHost {
    readonly presentation: Signal<unknown>;
@@ -66,10 +67,14 @@ export class EditorShortcutsService {
          // The presenter owns the keyboard; nothing behind it may react.
          return;
       }
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable;
-      if (typing) {
+      if (isTypingTarget(event.target)) {
+         return;
+      }
+      // A focused slider / checkbox keeps its own keys (arrows, space, Home/End); the rest reach the editor.
+      if (
+         (event.target as HTMLElement | null)?.tagName === 'INPUT' &&
+         /^(Arrow|Home$|End$|PageUp$|PageDown$| $)/.test(event.key)
+      ) {
          return;
       }
       // Transition screen: ← / → step to the previous / next slide pair.

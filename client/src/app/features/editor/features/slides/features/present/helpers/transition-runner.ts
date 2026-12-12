@@ -31,6 +31,7 @@ export interface LayerRun {
    commit: () => void;
    /** Replace the layers with a live morph stage. */
    morph?: { from: RenderedSlide; to: RenderedSlide; reversed?: boolean };
+   /** Animated objects (on top of the morph stage when both are given; they then play together). */
    live?: LiveLayer;
 }
 
@@ -153,24 +154,36 @@ export class TransitionRunner {
             return el;
          };
 
-         if (live) {
-            const host = framedLayer(live.width, live.height);
-            const parsed = parseSafeSvg(live.markup);
+         // With both a morph and a live layer, the run ends once both have.
+         let parts = (live ? 1 : 0) + (morph ? 1 : 0);
+         const partDone = (): void => {
+            parts -= 1;
+            if (parts <= 0) finish();
+         };
+
+         const startLive = (l: LiveLayer): void => {
+            const host = framedLayer(l.width, l.height);
+            const parsed = parseSafeSvg(l.markup);
             if (parsed) host.appendChild(document.importNode(parsed, true));
             overlay.appendChild(host);
             const svg = host.querySelector('svg');
             if (!svg) {
-               finish();
+               partDone();
                return;
             }
-            const total = live.play(svg, (a) => animations.push(a));
+            const before = animations.length;
+            const total = l.play(svg, (a) => animations.push(a));
             // Settle when every motion has finished (or after the plan's length, if none ran).
-            const settled = Promise.allSettled(animations.map((a) => a.finished));
-            const timer = setTimeout(finish, total + 400);
+            const settled = Promise.allSettled(animations.slice(before).map((a) => a.finished));
+            const timer = setTimeout(partDone, total + 400);
             void settled.then(() => {
                clearTimeout(timer);
-               finish();
+               partDone();
             });
+         };
+
+         if (live && !morph) {
+            startLive(live);
             return;
          }
 
@@ -182,12 +195,13 @@ export class TransitionRunner {
             overlay.appendChild(host);
             void s.prepare().then(() => {
                if (done) return;
+               if (live) startLive(live);
                const begin = performance.now();
                const tick = (now: number): void => {
                   const p = Math.min(1, (now - begin) / duration);
                   s.update(ease(easing, p));
                   if (p < 1 && !done) raf = requestAnimationFrame(tick);
-                  else finish();
+                  else partDone();
                };
                raf = requestAnimationFrame(tick);
             });

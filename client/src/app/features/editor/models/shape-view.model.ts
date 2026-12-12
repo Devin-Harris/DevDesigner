@@ -161,6 +161,8 @@ export interface ShapeView {
    path?: string;
    /** True for a freehand stroke: `path` is a filled outline (fill = stroke color). */
    freehand: boolean;
+   /** Pen strokes: the drawn centerline (for the slide "draw" animation tracing it). */
+   centerline?: string;
    /** Arrowhead style at each end (line/arrow only; 'none' otherwise). */
    markerStart: ArrowheadType;
    markerEnd: ArrowheadType;

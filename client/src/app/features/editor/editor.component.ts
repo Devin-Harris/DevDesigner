@@ -96,6 +96,7 @@ import { AnimationPreviewComponent } from './features/slides/features/slides-pan
 import { TableNodeComponent } from './features/erd/components/table-node/table-node.component';
 import type { RelinkPreview } from './services/canvas-view.service';
 import { AtPipe, HasPipe } from '../../shared/ui/pipes/collection.pipes';
+import { isTypingTarget } from './helpers/typing-target.helper';
 /**
  * Canvas host and interaction orchestrator: pan/zoom, table dragging, multi
  * selection (modifier-click + marquee), relationship linking and endpoint
@@ -493,8 +494,7 @@ export class EditorComponent {
    @HostListener('window:paste', ['$event'])
    protected onPaste(event: ClipboardEvent): void {
       // A selected cell block in a grid table takes pasted cells (adding rows as needed).
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || (event.target as HTMLElement | null)?.isContentEditable;
+      const typing = isTypingTarget(event.target);
       if (!typing && this.grids.range() && !this.grids.editingCell() && !event.clipboardData?.files.length) {
          event.preventDefault();
          void this.grids.pasteCells(event.clipboardData?.getData('text/plain') ?? '');

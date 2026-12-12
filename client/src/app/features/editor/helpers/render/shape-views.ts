@@ -290,6 +290,9 @@ export function buildShapeViews(
                .map((run) => freehandFillPath(run, element.strokeWidth))
                .join(' ');
             base.freehand = true;
+            base.centerline = splitAtGaps(absolutePoints(element))
+               .map((run) => polylinePath(run))
+               .join(' ');
             base.fill = stroke;
             break;
          case 'line':

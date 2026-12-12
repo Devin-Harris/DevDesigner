@@ -141,6 +141,48 @@ function enterFrames(svg: SVGSVGElement, el: SVGGraphicsElement, a: PlannedAnima
    }
 }
 
+let maskSeq = 0;
+
+/**
+ * The `draw` effect's moving parts: each pen stroke in `el` gets a mask holding its
+ * centerline, wide enough to cover the stroke, so animating that line's dash offset
+ * traces the stroke along its path. Empty when `el` holds no pen stroke.
+ */
+function drawMasks(svg: SVGSVGElement, el: SVGGraphicsElement): SVGPathElement[] {
+   const strokes = Array.from(el.querySelectorAll<SVGPathElement>('path[data-centerline]'));
+   const out: SVGPathElement[] = [];
+   for (const stroke of strokes) {
+      const d = stroke.getAttribute('data-centerline');
+      if (!d) continue;
+      const id = `dd-draw-${(maskSeq += 1)}`;
+      const mask = document.createElementNS(SVG_NS, 'mask');
+      mask.setAttribute('id', id);
+      mask.setAttribute('maskUnits', 'userSpaceOnUse');
+      for (const [k, v] of [
+         ['x', '-100000'],
+         ['y', '-100000'],
+         ['width', '200000'],
+         ['height', '200000'],
+      ])
+         mask.setAttribute(k, v);
+      const line = document.createElementNS(SVG_NS, 'path');
+      line.setAttribute('d', d);
+      line.setAttribute('fill', 'none');
+      line.setAttribute('stroke', 'white');
+      line.setAttribute('stroke-width', stroke.getAttribute('data-center-width') ?? '12');
+      line.setAttribute('stroke-linecap', 'round');
+      line.setAttribute('stroke-linejoin', 'round');
+      line.setAttribute('pathLength', '1');
+      line.setAttribute('stroke-dasharray', '1 1');
+      mask.appendChild(line);
+      // Next to the stroke, so it shares the stroke's coordinate space.
+      stroke.parentNode?.insertBefore(mask, stroke);
+      stroke.setAttribute('mask', `url(#${id})`);
+      out.push(line);
+   }
+   return out;
+}
+
 /** Fade the connectors of a table with the table's own animation. */
 function followConnectors(
    svg: SVGSVGElement,
@@ -209,6 +251,13 @@ export function playGroup(svg: SVGSVGElement, slide: RenderedSlide, group: Anima
             p,
             'ease-in-out'
          );
+      } else if (a.effect === 'draw' && drawMasks(svg, el).length) {
+         // Trace the stroke in (or rub it out from its end backwards).
+         const drawn = [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }];
+         const frames = a.kind === 'enter' ? drawn : [...drawn].reverse();
+         for (const line of el.querySelectorAll('mask > path[pathLength]')) {
+            run(line, frames, p, a.kind === 'enter' ? 'ease-in-out' : 'ease-in');
+         }
       } else if (a.kind === 'enter') {
          run(el, enterFrames(svg, el, a), p, 'ease-out');
       } else {

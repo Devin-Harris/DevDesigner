@@ -168,6 +168,17 @@ describe('pieces and automatic animations', () => {
     expect(defaultAnimations([], ['c', 'd'], src)).toEqual([]);
   });
 
+  it('draws pen strokes in automatically, except ones the slide before already has', () => {
+    const pen = { ...src, elements: [{ id: 'p', type: 'freedraw', x: 0, y: 0 }, { id: 'q', type: 'freedraw', morphId: 'old', x: 0, y: 5 }] };
+    expect(defaultAnimations([], undefined, pen).map((a) => [a.target, a.effect])).toEqual([
+      ['p', 'draw'],
+      ['q', 'draw'],
+      ['d', 'fade'],
+    ]);
+    const after = { ...pen, seen: new Set(['p:old']) };
+    expect(defaultAnimations([], ['p'], after).map((a) => a.target)).toEqual(['d']);
+  });
+
   it('expands a stagger into pieces, joining grouped ones', () => {
     const a = anim('d', { stagger: { trigger: 'click', delay: 0, joined: ['m2'] } });
     const out = expandStagger([a], animationParts(src));

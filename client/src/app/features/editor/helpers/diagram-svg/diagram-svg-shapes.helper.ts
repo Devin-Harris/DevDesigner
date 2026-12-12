@@ -63,7 +63,11 @@ export function renderShape(view: ShapeView, imageData: ReadonlyMap<string, stri
       );
    } else if (view.freehand && view.path) {
       body.push(
-         `<path d="${attr(view.path)}" fill="${attr(view.fill)}"${view.strokeOpacity < 1 ? ` fill-opacity="${attr(view.strokeOpacity)}"` : ''} stroke="none" />`
+         `<path d="${attr(view.path)}" fill="${attr(view.fill)}"${view.strokeOpacity < 1 ? ` fill-opacity="${attr(view.strokeOpacity)}"` : ''} stroke="none"` +
+            (view.centerline
+               ? ` data-centerline="${attr(view.centerline)}" data-center-width="${attr(Math.max(3, view.strokeWidth * 4.5) * 1.6)}"`
+               : '') +
+            ` />`
       );
    } else if (view.path) {
       // Arrowheads are tinted per stroke color (a shared theme-colored marker flashed

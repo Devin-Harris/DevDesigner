@@ -1,5 +1,6 @@
 import {
    messageKeys,
+   strokeKey,
    presentationOf,
    presentationSlides,
    type AnimationSource,
@@ -50,6 +51,9 @@ function previousSlideMessages(frame: CanvasElementModel, project: AnimationProj
       if (prevDiagrams.has(m.diagramId)) {
          for (const k of messageKeys(m)) out.add(k);
       }
+   }
+   for (const e of project.elements) {
+      if (e.slideId === prev.id && e.type === 'freedraw') out.add(strokeKey(e));
    }
    return out;
 }

@@ -4,10 +4,23 @@ import { revealCard } from './slides-panel.state.helpers';
 import { nextSlideSelection } from './slide-range-selection.helper';
 import type { SlidesPanelState } from './slides-panel.state';
 
+/**
+ * The card order after moving the cards `group` (indices, the dragged card `from` among
+ * them) so the dragged one lands on slot `to`: the group keeps its own order and closes up.
+ */
+export function groupMoveOrder(n: number, from: number, to: number, group: ReadonlySet<number>): number[] {
+   const others = Array.from({ length: n }, (_, i) => i).filter((i) => !group.has(i));
+   const at = to > from ? others.filter((i) => i <= to).length : others.filter((i) => i < to).length;
+   const moved = [...group].sort((a, b) => a - b);
+   return [...others.slice(0, at), ...moved, ...others.slice(at)];
+}
+
 /** Slide card drag, reorder and row selection for the slides panel. */
 export class SlideCardDrag {
    /** Where a Shift-click range starts: the last plainly clicked or Ctrl/Cmd-toggled slide. */
    private anchorId: string | null = null;
+   /** Card indices moving together while several selected slides are dragged (null: just one). */
+   private moveGroup: ReadonlySet<number> | null = null;
 
    constructor(private readonly host: SlidesPanelState) {}
 
@@ -101,6 +114,12 @@ export class SlideCardDrag {
          return `translateY(${this.host.dragDy$()}px) scale(1.02)`;
       }
       const step = this.host.dragStep();
+      if (this.moveGroup) {
+         // Several selected slides move as one block: every other card shows where it ends up.
+         const order = groupMoveOrder(this.host.shown$().length, from, to, this.moveGroup);
+         const shift = order.indexOf(i) - i;
+         return shift ? `translateY(${shift * step}px)` : null;
+      }
       if (from < to && i > from && i <= to) {
          return `translateY(${-step}px)`;
       }
@@ -152,6 +171,9 @@ export class SlideCardDrag {
             : srcFrame
               ? [srcFrame.id]
               : [];
+      const shownIds = this.host.shown$().map((f) => f.id);
+      const group =
+         copyIds.length > 1 ? new Set(copyIds.map((id) => shownIds.indexOf(id)).filter((i) => i >= 0)) : null;
       let started = false;
       let lastY = startY;
       let alt = event.altKey;
@@ -231,6 +253,7 @@ export class SlideCardDrag {
             started = true;
             this.host.dragStep.set(me.height + gap);
             this.host.settling$.set(false);
+            this.moveGroup = group;
             this.host.draggingIndex$.set(index);
             raf = requestAnimationFrame(tick);
          }
@@ -250,6 +273,7 @@ export class SlideCardDrag {
          this.host.suppressClick = true;
          setTimeout(() => (this.host.suppressClick = false), 0);
          const clear = (): void => {
+            this.moveGroup = null;
             this.host.settling$.set(false);
             this.host.cloning$.set(false);
             this.host.cloneGhost$.set(null);
@@ -282,6 +306,19 @@ export class SlideCardDrag {
          // Glide the preview into its slot (or back, if cancelled), then commit.
          setCloning(false);
          const to = dropped ? targetFor(travel()) : index;
+         if (group) {
+            // A selected block: the dragged card glides to its place within the moved block.
+            const order = groupMoveOrder(slots.length, index, to, group);
+            const step = me.height + gap;
+            this.host.overIndex.set(to);
+            this.host.settling$.set(true);
+            this.host.dragDy$.set((order.indexOf(index) - index) * step);
+            setTimeout(() => {
+               clear();
+               this.applyOrder(order.map((i) => this.host.shown$()[i]).filter((f) => !!f));
+            }, 180);
+            return;
+         }
          const landing = to > index ? slots[to].top + slots[to].height - me.height : slots[to].top;
          this.host.overIndex.set(to);
          this.host.settling$.set(true);
@@ -313,6 +350,14 @@ export class SlideCardDrag {
       const list = [...this.host.shown$()];
       const [moved] = list.splice(from, 1);
       list.splice(to, 0, moved);
+      this.applyOrder(list);
+   }
+
+   /** Give the shown slides this order (one undo step). */
+   private applyOrder(list: CanvasElementModel[]): void {
+      if (list.every((f, i) => f.id === this.host.shown$()[i]?.id)) {
+         return;
+      }
       // Show the new order straight away; the writes below land one at a time.
       this.host.pendingOrder.set(list.map((f) => f.id));
       void this.host.store

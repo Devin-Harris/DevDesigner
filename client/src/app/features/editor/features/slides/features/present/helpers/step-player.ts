@@ -3,6 +3,52 @@ import { slideAtStep, type RenderedSlide } from '../../../services/slide-render.
 import { playGroup, undoGroup } from './step-animator';
 import type { TransitionRunner } from './transition-runner';
 
+const TAGS = ['data-eid', 'data-tid', 'data-seq'];
+
+function parseSvg(markup: string): Document | null {
+   const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
+   return doc.querySelector('parsererror') ? null : doc;
+}
+
+function isTarget(el: Element, ids: ReadonlySet<string>): boolean {
+   return TAGS.some((t) => ids.has(el.getAttribute(t) ?? '\u0000'));
+}
+
+/** `slide` with the objects `ids` taken out (of its picture and its morphing items). */
+function withoutTargets(slide: RenderedSlide, ids: ReadonlySet<string>): RenderedSlide {
+   if (!ids.size) return slide;
+   const doc = parseSvg(slide.svg);
+   if (doc) {
+      for (const el of Array.from(doc.querySelectorAll(TAGS.map((t) => `[${t}]`).join(',')))) {
+         if (isTarget(el, ids)) el.remove();
+      }
+   }
+   return {
+      ...slide,
+      svg: doc ? new XMLSerializer().serializeToString(doc) : slide.svg,
+      items: slide.items.filter((i) => !ids.has(i.id)),
+   };
+}
+
+/** A picture holding only the objects `ids` (no background), to animate over another layer. */
+function onlyTargets(markup: string, ids: ReadonlySet<string>): string {
+   const doc = parseSvg(markup);
+   if (!doc?.documentElement) return markup;
+   const prune = (node: Element): void => {
+      for (const child of Array.from(node.children)) {
+         const tag = child.tagName.toLowerCase();
+         if (tag === 'defs' || tag === 'style' || isTarget(child, ids)) continue;
+         const holds = TAGS.some((t) =>
+            Array.from(child.querySelectorAll(`[${t}]`)).some((d) => isTarget(d, ids))
+         );
+         if (holds) prune(child);
+         else child.remove();
+      }
+   };
+   prune(doc.documentElement);
+   return new XMLSerializer().serializeToString(doc);
+}
+
 /**
  * Move a slide from build step `from` to `to` on `runner`'s overlay. One step forward plays
  * that group's animations (a code block's diff reveal morphs); one back undoes it quickly;
@@ -29,14 +75,37 @@ export async function playSlideStep(
       // A code block revealing its diff morphs from the original code to the diff (and
       // back), so the whole step plays as a morph between the two states.
       if (group?.entries.some((e) => isDiffAnimation(e.animation))) {
+         // Other objects animating in the same step (with or after the diff) play their own
+         // effects on a live layer over the morph, and are left out of the morph itself.
+         const others = forward && mix ? group.entries.filter((e) => !isDiffAnimation(e.animation)) : [];
+         const ids = new Set(others.map((e) => e.animation.target));
+         const diffEnd = Math.max(
+            0,
+            ...group.entries.filter((e) => isDiffAnimation(e.animation)).map((e) => e.end)
+         );
+         const fromSlide = slideAtStep(slide, from);
+         const toSlide = slideAtStep(slide, to);
+         const own = { ...group, entries: others };
          await runner.run({
             fromUrl: urlFor(from),
             toUrl: urlFor(to),
-            duration: forward ? Math.max(200, group.duration) : 320,
+            duration: forward ? Math.max(200, others.length ? diffEnd : group.duration) : 320,
             easing: 'ease-in-out',
             setup: (_out, inc, animate) => animate(inc, [{ opacity: 0 }, { opacity: 1 }]),
             commit,
-            morph: { from: slideAtStep(slide, from), to: slideAtStep(slide, to), reversed: !forward },
+            morph: {
+               from: withoutTargets(fromSlide, ids),
+               to: withoutTargets(toSlide, ids),
+               reversed: !forward,
+            },
+            live: others.length
+               ? {
+                    markup: onlyTargets(mix, ids),
+                    width: slide.width,
+                    height: slide.height,
+                    play: (svg, add) => playGroup(svg, slide, own, add).duration,
+                 }
+               : undefined,
          });
          return;
       }

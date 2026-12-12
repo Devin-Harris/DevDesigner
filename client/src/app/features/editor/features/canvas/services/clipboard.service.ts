@@ -5,6 +5,8 @@ import { ProjectStore } from '../../../state/project/project.store';
 import { PointerGestureService } from '../../../services/pointer-gesture.service';
 import { EditorViewportService } from '../../../services/editor-viewport.service';
 import { frameContents } from '../../../helpers/frame-contents.helper';
+import { elementToCreateDto } from '../../../state/project/helpers/element-dto.helper';
+import { isTypingTarget } from '../../../helpers/typing-target.helper';
 /** What copy/paste reaches in the rest of the editor; the editor entry wires it with `connect`. */
 export interface ClipboardHost {
    insertImages(files: File[]): Promise<void>;
@@ -55,9 +57,7 @@ export class ClipboardService {
    }
 
    onPaste(event: ClipboardEvent): void {
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+      if (isTypingTarget(event.target)) {
          return;
       }
       if (!this.store.canEdit()) {
@@ -277,13 +277,34 @@ export class ClipboardService {
       }
       let result: { copies: Map<string, CanvasElementModel>; tableIds: string[]; diagramIds: string[] } | null = null;
       await this.store.batchHistory(async () => {
+         // The server copies from the source rows, so only items that still exist are
+         // cloned; ones deleted since the copy (e.g. with their slide) are re-created
+         // from the clipboard snapshot.
+         const live = new Map(this.store.elements().map((e) => [e.id, e]));
+         const gone = clip.elements.filter((e) => !live.has(e.id) && !(e.type === 'frame' && e.slide));
          result = await this.host.cloneItems(
             new Set(clip.tables.map((t) => t.id).filter((id) => this.store.tables().some((t) => t.id === id))),
             new Set(clip.diagramIds.filter((id) => this.store.sequenceDiagrams().some((d) => d.id === id))),
-            clip.elements.map((e) => this.store.elements().find((x) => x.id === e.id) ?? e),
+            clip.elements.flatMap((e) => (live.has(e.id) ? [live.get(e.id)!] : [])),
             dx,
             dy
          );
+         let z = this.store.elements().reduce((m, e) => Math.max(m, e.zIndex + 1), 0);
+         for (const src of [...gone].sort((a, b) => a.zIndex - b.zIndex)) {
+            const dto = elementToCreateDto({
+               ...src,
+               x: src.x + dx,
+               y: src.y + dy,
+               zIndex: z++,
+               groupId: undefined,
+               slideId: undefined,
+               startBinding: undefined,
+               endBinding: undefined,
+            });
+            delete (dto as { id?: string }).id;
+            const created = await this.store.addElement(dto, false);
+            if (created && result) result.copies.set(src.id, created);
+         }
          const slideCopies = result
             ? [...result.copies.values()].filter((c) => c.type === 'frame' && c.slide && !c.slide.layout)
             : [];

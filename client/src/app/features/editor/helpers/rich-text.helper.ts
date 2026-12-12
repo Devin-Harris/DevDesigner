@@ -34,6 +34,30 @@ export function plainOf(runs: readonly TextRun[]): string {
    return runs.map((r) => r.text).join('');
 }
 
+/** The runs covering plain-text offsets [start, end), styles kept. */
+export function sliceRuns(runs: readonly TextRun[], start: number, end: number): TextRun[] {
+   const out: TextRun[] = [];
+   let at = 0;
+   for (const run of runs) {
+      const from = Math.max(start, at);
+      const to = Math.min(end, at + run.text.length);
+      if (to > from) out.push({ ...run, text: run.text.slice(from - at, to - at) });
+      at += run.text.length;
+   }
+   return normalizeRuns(out);
+}
+
+/** Replace plain-text offsets [start, end) with `insert` (its own styles kept). */
+export function spliceRuns(
+   runs: readonly TextRun[],
+   start: number,
+   end: number,
+   insert: readonly TextRun[]
+): TextRun[] {
+   const total = plainOf(runs).length;
+   return normalizeRuns([...sliceRuns(runs, 0, start), ...insert.map((r) => ({ ...r })), ...sliceRuns(runs, end, total)]);
+}
+
 /** Drop empty runs and merge neighbours that share a style. */
 export function normalizeRuns(runs: readonly TextRun[]): TextRun[] {
    const out: TextRun[] = [];

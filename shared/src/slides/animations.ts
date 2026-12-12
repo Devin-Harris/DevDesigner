@@ -84,6 +84,7 @@ export interface AnimationSource {
     text?: string;
     diffText?: string;
     diffView?: string;
+    morphId?: string | null;
     x: number;
     y: number;
   }>;
@@ -137,12 +138,17 @@ function showsDiff(e: AnimationSource['elements'][number]): boolean {
   return e.type === 'code' && !!e.diffText && !!e.diffView && e.diffView !== 'off';
 }
 
+/** Key a pen stroke is recognised by on the next slide (in `AnimationSource.seen`). */
+export function strokeKey(e: { id: string; morphId?: string | null }): string {
+  return `p:${e.morphId ?? e.id}`;
+}
+
 /** Id of an automatic animation (stable, so editing it keeps its row). */
 export const autoAnimationId = (target: string): string => `auto-${target}`;
 
 /**
  * The animations objects get without being set up: a code block with a diff shows its
- * original and morphs to the diff on a click; a sequence diagram reveals its messages one
+ * original and morphs to the diff on a click; a pen stroke draws itself in on a click; a sequence diagram reveals its messages one
  * click at a time. Skipped for objects in `slide.animationsOff` and objects the explicit
  * list already animates that way (once a default is edited it lives in the list).
  */
@@ -168,6 +174,25 @@ export function defaultAnimations(
         effect: 'morph',
         trigger: 'click',
         duration: 300,
+        delay: 0,
+      },
+    });
+  }
+  const done = new Set(explicit.map((a) => a.target));
+  for (const e of src.elements) {
+    if (e.type !== 'freedraw' || skip.has(e.id) || done.has(e.id)) continue;
+    // Already on the slide before (morphs in): nothing to draw.
+    if (src.seen?.has(strokeKey(e))) continue;
+    out.push({
+      y: e.y,
+      x: e.x,
+      a: {
+        id: autoAnimationId(e.id),
+        target: e.id,
+        kind: 'enter',
+        effect: 'draw',
+        trigger: 'click',
+        duration: 600,
         delay: 0,
       },
     });

@@ -81,6 +81,7 @@ const EFFECT_NAMES: Record<SlideAnimationKind, Record<SlideAnimationEffect, stri
       zoom: 'Zoom in',
       pulse: 'Pulse',
       morph: 'Show diff',
+      draw: 'Draw',
    },
    exit: {
       appear: 'Disappear',
@@ -90,8 +91,9 @@ const EFFECT_NAMES: Record<SlideAnimationKind, Record<SlideAnimationEffect, stri
       zoom: 'Zoom out',
       pulse: 'Pulse',
       morph: 'Hide diff',
+      draw: 'Undraw',
    },
-   emphasis: { appear: 'Appear', fade: 'Fade', fly: 'Fly', wipe: 'Wipe', zoom: 'Zoom', pulse: 'Pulse', morph: 'Morph' },
+   emphasis: { appear: 'Appear', fade: 'Fade', fly: 'Fly', wipe: 'Wipe', zoom: 'Zoom', pulse: 'Pulse', morph: 'Morph', draw: 'Draw' },
 };
 
 const TYPE_NAMES: Record<string, string> = {
@@ -284,12 +286,16 @@ export class AnimationPaneComponent {
       }));
    });
 
-   /** Objects whose automatic animation is switched off. */
+   /**
+    * Selected objects whose automatic animation is switched off (only the selected ones, so
+    * it is clear which object Restore brings back).
+    */
    protected readonly offTargets$ = computed(() => {
       const targets = this.targets();
+      const selected = new Set(this.selectedTargets$());
       return (this.slide().slide?.animationsOff ?? []).flatMap((id) => {
          const t = targets.get(id);
-         return t && this.autoDefaults().has(id) ? [{ id, label: t.label }] : [];
+         return t && selected.has(id) && this.autoDefaults().has(id) ? [{ id, label: t.label }] : [];
       });
    });
 
@@ -321,8 +327,9 @@ export class AnimationPaneComponent {
       if (isDiffAnimation(a)) {
          return [{ value: 'morph', label: EFFECT_NAMES[a.kind].morph }];
       }
+      const pen = this.isPen(a.target);
       return SLIDE_ANIMATION_EFFECTS_BY_KIND[a.kind]
-         .filter((value) => value !== 'morph')
+         .filter((value) => value !== 'morph' && (value !== 'draw' || pen))
          .map((value) => ({ value, label: EFFECT_NAMES[a.kind][value] }));
    });
 
@@ -416,12 +423,18 @@ export class AnimationPaneComponent {
       );
    }
 
+   /** Whether `id` is a pen (freehand) stroke. */
+   private isPen(id: string): boolean {
+      return this.store.elements().some((e) => e.id === id && e.type === 'freedraw');
+   }
+
    protected addSelected(): void {
       const ids = this.selectedTargets$();
       if (!ids.length) {
          return;
       }
-      const added = ids.map((id) => newAnimation(id));
+      // Pen strokes draw themselves in by default.
+      const added = ids.map((id) => newAnimation(id, this.isPen(id) ? { effect: 'draw' } : {}));
       void this.commit([...this.list(), ...added]);
       this.selectedId_.set(added[added.length - 1].id);
    }

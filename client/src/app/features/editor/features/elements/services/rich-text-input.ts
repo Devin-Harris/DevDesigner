@@ -1,6 +1,15 @@
 import { type TextRun } from '@devdesigner/shared';
 import { fitTextElement } from '../../../helpers/text-metrics';
-import { type RunPatch, isPlainRuns, patchRuns, plainOf, runsOrPlain } from '../../../helpers/rich-text.helper';
+import {
+   type RunPatch,
+   isPlainRuns,
+   normalizeRuns,
+   patchRuns,
+   plainOf,
+   runsOrPlain,
+   sliceRuns,
+   spliceRuns,
+} from '../../../helpers/rich-text.helper';
 import {
    type ListKind,
    type ListResult,
@@ -19,8 +28,69 @@ import { PAIRS, type PairEdit, autoPairKey, inEmptyPair } from '../helpers/auto-
 import type { TextEditingService } from './text-editing.service';
 
 /** Rich text input, keys, lists and editor setup for the text editor. */
+/** Clipboard type carrying styled runs between rich text editors. */
+const RUNS_MIME = 'application/x-devdesigner-runs';
+
+interface RichSnapshot {
+   runs: TextRun[];
+   start: number;
+   end: number;
+}
+
 export class RichTextInput {
    constructor(private readonly host: TextEditingService) {}
+
+   /**
+    * The editor's own undo history. Native contenteditable undo can't be relied on:
+    * the editor rewrites its DOM (lists, styling, pastes), which breaks the browser's stack.
+    */
+   private undoStack: RichSnapshot[] = [];
+   private redoStack: RichSnapshot[] = [];
+   /** When the last typing snapshot was taken, so a burst of typing is one undo step. */
+   private lastTypeAt = 0;
+
+   private snapshotOf(root: HTMLElement): RichSnapshot {
+      this.host.captureRichSelection(root);
+      return { runs: this.host.readRichRuns(root), start: this.host.richSel.start, end: this.host.richSel.end };
+   }
+
+   /** Remember the editor as it is, before an edit (`typing` coalesces quick keystrokes). */
+   recordUndo(root: HTMLElement, typing = false): void {
+      const now = Date.now();
+      if (typing && now - this.lastTypeAt < 1000) {
+         this.lastTypeAt = now;
+         return;
+      }
+      this.lastTypeAt = typing ? now : 0;
+      const snap = this.snapshotOf(root);
+      const top = this.undoStack[this.undoStack.length - 1];
+      if (top && JSON.stringify(top.runs) === JSON.stringify(snap.runs)) return;
+      this.undoStack.push(snap);
+      if (this.undoStack.length > 200) this.undoStack.shift();
+      this.redoStack.length = 0;
+   }
+
+   private restore(root: HTMLElement, snap: RichSnapshot): void {
+      this.host.renderRichRuns(root, snap.runs);
+      root.focus();
+      const total = plainOf(snap.runs).length;
+      this.host.setRichSelection(root, Math.min(snap.start, total), Math.min(snap.end, total));
+      this.host.captureRichSelection(root);
+      this.syncRichModel(snap.runs);
+      this.host.publishRichSelection(snap.runs);
+   }
+
+   /** Step the editor's history back (or forward); true when there was a step to take. */
+   stepHistory(root: HTMLElement, redo: boolean): boolean {
+      const from = redo ? this.redoStack : this.undoStack;
+      const to = redo ? this.undoStack : this.redoStack;
+      const snap = from.pop();
+      this.lastTypeAt = 0;
+      if (!snap) return false;
+      to.push(this.snapshotOf(root));
+      this.restore(root, snap);
+      return true;
+   }
 
    /** Show a list edit's runs in the editor, keeping the (remapped) selection. */
    commitListResult(root: HTMLElement, res: ListResult): void {
@@ -40,7 +110,7 @@ export class RichTextInput {
       if (!root) {
          return;
       }
-      this.host.captureRichSelection(root);
+      this.recordUndo(root);
       const { start, end } = this.host.richSel;
       this.commitListResult(root, toggleList(this.host.readRichRuns(root), start, end, kind));
    }
@@ -116,6 +186,7 @@ export class RichTextInput {
       if (!root) {
          return;
       }
+      this.recordUndo(root);
       const runs = this.host.readRichRuns(root);
       const total = plainOf(runs).length;
       const { start, end } = this.host.richSel;
@@ -138,7 +209,8 @@ export class RichTextInput {
       root.focus();
       const { start, end } = this.host.richSel;
       this.host.setRichSelection(root, Math.min(start, end), Math.max(start, end));
-      // execCommand fires the editor's own input handling (and keeps native undo).
+      this.recordUndo(root);
+      // execCommand fires the editor's own input handling.
       document.execCommand('insertText', false, text);
    }
 
@@ -154,6 +226,9 @@ export class RichTextInput {
       }
       const text = el.text ?? '';
       this.host.renderRichRuns(root, runsOrPlain(text, el.runs));
+      this.undoStack = [];
+      this.redoStack = [];
+      this.lastTypeAt = 0;
       root.focus();
       this.host.setRichSelection(root, text.length, text.length);
       this.host.richSel = { start: text.length, end: text.length };
@@ -194,9 +269,20 @@ export class RichTextInput {
             e.preventDefault();
          }
       };
+      // Every native edit (typing, deleting, execCommand inserts) is recorded before it lands.
+      const onBeforeInput = (e: InputEvent): void => {
+         if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
+            e.preventDefault();
+            this.stepHistory(root, e.inputType === 'historyRedo');
+            return;
+         }
+         this.recordUndo(root, e.inputType === 'insertText' || e.inputType === 'insertCompositionText');
+      };
+      root.addEventListener('beforeinput', onBeforeInput);
       document.addEventListener('selectionchange', onSelection);
       document.addEventListener('mousedown', onMouseDown, true);
       this.host.richCleanup = () => {
+         root.removeEventListener('beforeinput', onBeforeInput);
          document.removeEventListener('selectionchange', onSelection);
          document.removeEventListener('mousedown', onMouseDown, true);
       };
@@ -270,11 +356,21 @@ export class RichTextInput {
          // A plain line break keeps the content flat (no nested block elements).
          event.preventDefault();
          if (root) {
+            this.recordUndo(root);
             this.richLineBreak(root, () => document.execCommand('insertLineBreak'), 1);
          } else {
             document.execCommand('insertLineBreak');
          }
          return;
+      }
+      const mod = event.ctrlKey || event.metaKey;
+      if (root && mod && !event.altKey && !event.isComposing) {
+         const key = event.key.toLowerCase();
+         if (key === 'z' || key === 'y') {
+            event.preventDefault();
+            this.stepHistory(root, key === 'y' || event.shiftKey);
+            return;
+         }
       }
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
          const key = event.key.toLowerCase();
@@ -340,6 +436,7 @@ export class RichTextInput {
          : autoPairKey(text, start, end, event.key);
       if (!edit) return false;
       event.preventDefault();
+      this.recordUndo(root, true);
       const type = (from: number, to: number, value: string): void => {
          this.host.setRichSelection(root, from, to);
          document.execCommand(value ? 'insertText' : 'delete', false, value);
@@ -453,7 +550,7 @@ export class RichTextInput {
       if (key !== 'Enter' && key !== 'Backspace' && key !== 'Tab' && key !== ' ') {
          return false;
       }
-      this.host.captureRichSelection(root);
+      this.recordUndo(root);
       const { start, end } = this.host.richSel;
       const runs = this.host.readRichRuns(root);
       const collapsed = start === end;
@@ -501,11 +598,43 @@ export class RichTextInput {
    }
 
    onRichPaste(event: ClipboardEvent): void {
-      // Plain text only: pasted markup would drag foreign styles into the block.
+      // Plain text only from outside (pasted markup would drag foreign styles into the
+      // block); runs copied from another rich text block keep their styling.
       event.preventDefault();
       const text = event.clipboardData?.getData('text/plain') ?? '';
+      const root = this.host.host.richEditorRef()?.nativeElement;
+      const styled = root ? this.pastedRuns(event, text) : null;
+      if (root && styled) {
+         this.recordUndo(root);
+         const { start, end } = this.host.richSel;
+         const lo = Math.min(start, end);
+         const next = spliceRuns(this.host.readRichRuns(root), lo, Math.max(start, end), styled);
+         const caret = lo + plainOf(styled).length;
+         this.host.renderRichRuns(root, next);
+         root.focus();
+         this.host.setRichSelection(root, caret, caret);
+         this.host.richSel = { start: caret, end: caret };
+         this.onRichInput();
+         return;
+      }
       if (text) {
+         // execCommand fires no beforeinput: record the undo step here.
+         if (root) this.recordUndo(root);
          document.execCommand('insertText', false, text);
+      }
+   }
+
+   /** Styled runs on the clipboard, when they still match its plain text (else null). */
+   private pastedRuns(event: ClipboardEvent, text: string): TextRun[] | null {
+      const raw = event.clipboardData?.getData(RUNS_MIME);
+      if (!raw) return null;
+      try {
+         const runs = normalizeRuns(JSON.parse(raw) as TextRun[]);
+         const eol = (s: string): string => s.replace(/\r\n?/g, '\n');
+         if (!runs.length || isPlainRuns(runs) || eol(plainOf(runs)) !== eol(text)) return null;
+         return runs;
+      } catch {
+         return null;
       }
    }
 
@@ -516,10 +645,19 @@ export class RichTextInput {
       if (!root || !sel?.rangeCount || sel.isCollapsed || !event.clipboardData) return;
       this.host.captureRichSelection(root);
       const { start, end } = this.host.richSel;
-      const text = plainOf(this.host.readRichRuns(root)).slice(Math.min(start, end), Math.max(start, end));
+      const runs = this.host.readRichRuns(root);
+      const lo = Math.min(start, end);
+      const hi = Math.max(start, end);
+      const text = plainOf(runs).slice(lo, hi);
       event.preventDefault();
-      event.clipboardData.setData('text/plain', stripListMarkers(text));
-      if (cut) document.execCommand('delete');
+      const plain = stripListMarkers(text);
+      event.clipboardData.setData('text/plain', plain);
+      // Styling rides along for pasting into another rich text block (not with list markers).
+      if (plain === text) event.clipboardData.setData(RUNS_MIME, JSON.stringify(sliceRuns(runs, lo, hi)));
+      if (cut) {
+         this.recordUndo(root);
+         document.execCommand('delete');
+      }
    }
 
    onRichBlur(): void {

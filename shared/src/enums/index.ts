@@ -284,9 +284,10 @@ export const SLIDE_ANIMATION_KINDS: readonly SlideAnimationKind[] = [
 
 /**
  * The motion of an animation. `pulse` is an emphasis; `morph` (a code block's diff only)
- * morphs between the original and the changed code; the rest are entrances and exits.
+ * morphs between the original and the changed code; `draw` (pen strokes) traces the stroke
+ * along its path; the rest are entrances and exits.
  */
-export type SlideAnimationEffect = 'appear' | 'fade' | 'fly' | 'wipe' | 'zoom' | 'pulse' | 'morph';
+export type SlideAnimationEffect = 'appear' | 'fade' | 'fly' | 'wipe' | 'zoom' | 'pulse' | 'morph' | 'draw';
 export const SLIDE_ANIMATION_EFFECTS: readonly SlideAnimationEffect[] = [
   'appear',
   'fade',
@@ -295,14 +296,15 @@ export const SLIDE_ANIMATION_EFFECTS: readonly SlideAnimationEffect[] = [
   'zoom',
   'pulse',
   'morph',
+  'draw',
 ] as const;
 
 /** The effects each kind of animation offers. */
 export const SLIDE_ANIMATION_EFFECTS_BY_KIND: Readonly<
   Record<SlideAnimationKind, readonly SlideAnimationEffect[]>
 > = {
-  enter: ['appear', 'fade', 'fly', 'wipe', 'zoom', 'morph'],
-  exit: ['appear', 'fade', 'fly', 'wipe', 'zoom', 'morph'],
+  enter: ['appear', 'fade', 'fly', 'wipe', 'zoom', 'morph', 'draw'],
+  exit: ['appear', 'fade', 'fly', 'wipe', 'zoom', 'morph', 'draw'],
   emphasis: ['pulse'],
 };
 
