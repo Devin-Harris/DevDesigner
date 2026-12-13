@@ -1,4 +1,6 @@
 import { clientId } from '../../common/client-id';
+import { PROJECT_FILE_LIMITS } from '@devdesigner/shared';
+import { assertRowCap } from '../../common/row-caps';
 import {
   BadRequestException,
   ConflictException,
@@ -43,6 +45,7 @@ export class RelationshipsService {
     await this.assertColumnInProject(dto.sourceColumnId, projectId, 'source');
     await this.assertColumnInProject(dto.targetColumnId, projectId, 'target');
     await this.assertNoDuplicate(projectId, dto.sourceColumnId, dto.targetColumnId);
+    await assertRowCap(this.relationships.count({ where: { projectId } }), PROJECT_FILE_LIMITS.relationships, 'relationships per project');
 
     const relationship = this.relationships.create({
       ...(await clientId(this.relationships, dto.id, 'Relationship')),

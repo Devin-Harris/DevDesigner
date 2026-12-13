@@ -1,4 +1,5 @@
 import type { AccessLevel, ProjectGraphResponse, ShareLinkResponse } from '@devdesigner/shared';
+import { assertRowCap } from '../../projects/common/row-caps';
 import { Injectable, Logger, NotFoundException, type OnModuleInit, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
@@ -15,6 +16,9 @@ import { track } from '../../platform/analytics/track';
 
 /** Length of the unguessable share token (BUILD_INSTRUCTIONS.md section 4.1). */
 const TOKEN_LENGTH = 32;
+
+/** Unrevoked share links one project may have at once. */
+export const MAX_SHARE_LINKS_PER_PROJECT = 50;
 
 /**
  * Owner share-link CRUD plus account-free token resolution (BUILD_INSTRUCTIONS.md
@@ -70,6 +74,12 @@ export class SharingService implements OnModuleInit {
 
   /** Owner creates a link. Returns the token and the full shareable URL. */
   async create(projectId: string, dto: CreateShareLinkDto): Promise<ShareLinkResponse> {
+    // Unrevoked links per project are capped (security round 2, DS-3).
+    await assertRowCap(
+      this.shareLinks.count({ where: { projectId, revokedAt: IsNull() } }),
+      MAX_SHARE_LINKS_PER_PROJECT,
+      'active share links per project',
+    );
     const token = nanoid(TOKEN_LENGTH);
     const link = this.shareLinks.create({
       projectId,

@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { PROJECT_FILE_LIMITS } from '@devdesigner/shared';
+import { assertRowCap } from '../../common/row-caps';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { ColumnModel } from '@devdesigner/shared';
@@ -38,6 +40,7 @@ export class ColumnsService {
       throw new NotFoundException(`Table ${tableId} not found.`);
     }
     const count = await this.columns.count({ where: { tableId } });
+    await assertRowCap(count, PROJECT_FILE_LIMITS.columnsPerTable, 'columns per table');
     const column = this.columns.create({
       ...(await clientId(this.columns, dto.id, 'Column')),
       tableId,

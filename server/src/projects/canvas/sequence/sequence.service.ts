@@ -1,4 +1,6 @@
 import { clientId } from '../../common/client-id';
+import { PROJECT_FILE_LIMITS } from '@devdesigner/shared';
+import { assertRowCap } from '../../common/row-caps';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -115,6 +117,7 @@ export class SequenceService {
     dto: CreateLifelineDto,
   ): Promise<LifelineModel> {
     await this.diagramOrThrow(projectId, dto.diagramId);
+    await assertRowCap(this.lifelines.count({ where: { projectId } }), PROJECT_FILE_LIMITS.lifelines, 'participants per project');
     const entity = this.lifelines.create({
       ...(await clientId(this.lifelines, dto.id, 'Lifeline')),
       projectId,
@@ -181,6 +184,7 @@ export class SequenceService {
     dto: CreateSequenceMessageDto,
   ): Promise<SequenceMessageModel> {
     await this.diagramOrThrow(projectId, dto.diagramId);
+    await assertRowCap(this.messages.count({ where: { projectId } }), PROJECT_FILE_LIMITS.sequenceMessages, 'messages per project');
     if (dto.style !== 'break' && dto.fromLifelineId === dto.toLifelineId) {
       throw new BadRequestException('A message must go between two different participants.');
     }

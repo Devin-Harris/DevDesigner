@@ -16,6 +16,7 @@ import type { RealtimePublisher } from '../../platform/realtime/realtime.publish
 describe('SharingService', () => {
   let shareLinks: {
     create: jest.Mock;
+    count: jest.Mock;
     save: jest.Mock;
     find: jest.Mock;
     findOne: jest.Mock;
@@ -30,6 +31,7 @@ describe('SharingService', () => {
   beforeEach(() => {
     shareLinks = {
       create: jest.fn((v) => v),
+      count: jest.fn(async () => 0),
       save: jest.fn(async (v) => ({ id: 'link1', createdAt: new Date('2026-01-01T00:00:00Z'), ...v })),
       find: jest.fn(),
       findOne: jest.fn(),
@@ -108,6 +110,11 @@ describe('SharingService', () => {
     shareLinks.find.mockResolvedValue([{ ...patch, id: 'old', createdAt: new Date() }]);
     const [listed] = await service.list('p1');
     expect(listed.token).toBe(plain);
+  });
+
+  it('refuses a 51st active link (security round 2, DS-3)', async () => {
+    shareLinks.count.mockResolvedValueOnce(50);
+    await expect(service.create('p1', { accessLevel: 'VIEW' } as never)).rejects.toThrow(/at most 50 active share links/);
   });
 
   it('generates unique tokens across calls', async () => {

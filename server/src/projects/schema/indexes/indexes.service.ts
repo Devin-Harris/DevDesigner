@@ -1,4 +1,6 @@
 import { clientId } from '../../common/client-id';
+import { PROJECT_FILE_LIMITS } from '@devdesigner/shared';
+import { assertRowCap } from '../../common/row-caps';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -45,6 +47,7 @@ export class IndexesService {
     }
     await this.assertColumnsInTable(dto.columnIds, tableId);
     const count = await this.indexes.count({ where: { tableId } });
+    await assertRowCap(count, PROJECT_FILE_LIMITS.indexesPerTable, 'indexes per table');
     const entity = this.indexes.create({
       ...(await clientId(this.indexes, dto.id, 'Index')),
       tableId,

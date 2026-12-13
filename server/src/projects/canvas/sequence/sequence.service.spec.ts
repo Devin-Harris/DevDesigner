@@ -24,7 +24,7 @@ describe('SequenceService project scoping', () => {
       where.id._value.filter((id) => where.projectId === 'A' && where.diagramId === 'd1' && (id === 'l1' || id === 'l2')).length,
     ),
   };
-  const messages = { create: jest.fn((v) => v), save: jest.fn(async (v) => ({ id: 'm1', ...v })) };
+  const messages = { count: jest.fn(async () => 0), create: jest.fn((v) => v), save: jest.fn(async (v) => ({ id: 'm1', ...v })) };
   const access = { assertIdsInProject: jest.fn() };
   const realtime = { emit: jest.fn() };
   const service = new SequenceService(
