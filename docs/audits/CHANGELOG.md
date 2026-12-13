@@ -405,3 +405,46 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Older tabs keep working: `X-Guest-Id` stays in the CORS allow-list for one release (ignored by the server) and can be removed after.
 - Desktop builds need the matching Electron main (`desktop/`) for the new session flow; an old main with a new server would show the app signed out.
 - Dev: after pulling, rebuild shared and clear `client/.angular/cache/*/client/vite` before `ng serve` (new shared exports).
+
+## Wave 2: resource limits and child-row scoping
+
+### Security (`audit/security-r2`)
+- **RS2.5 / AZ-4: child rows scoped to their project.**
+  - Element, table, column, index and relationship lookups use `{ id, projectId }` (columns and indexes through their table) instead of the id alone. A stale id → project entry in the access cache can at worst give 404; it can no longer reach another project's row.
+  - Regression spec on a real SQLite database.
+- **RS2.5 / AZ-11:** a project the caller can't open answers 404, like a missing one. Read-only and owner-only refusals stay 403.
+- **RS2.5 / AZ-12: integrity.**
+  - Index columns must belong to the index's table.
+  - Message ends must be participants of the message's diagram (REST and batch).
+  - The roster shows "Owner" from the server's `isOwner`; a collaborator can't use "Owner" as a display name.
+- **RS2.1 / DS-2: large-body gate.**
+  - Ahead of the 10–200 MB parsers, a body is admitted only when it declares Content-Length, comes from an identified caller and can write the project.
+  - A 320 MB shared byte budget allows at most 2 in flight per caller. It must arrive within 60 s.
+  - Anonymous or brand-new callers can no longer make the server buffer big bodies.
+- **RS2.3 / DS-4, DS-14, DS-18: project-file caps.**
+  - Per table: columns 1000 and indexes 500, with totals of 50k and 20k.
+  - Per index: 100 columns.
+  - Type args: 500 × 255 characters.
+  - Per file: relationships 20k, diagrams 1k, participants 5k, messages 20k, themes 100.
+  - Counts are checked before any item is parsed.
+  - Overlong participant and message labels are cut to the DTO limits instead of failing.
+  - Theme parts are size-checked before item validation.
+- **RS2.2 / DS-3:**
+  - The same caps apply to single REST creates.
+  - At most 50 active share links per project.
+  - Failed imports release the files they stored.
+  - Orphaned uploads in every project are swept every 6 h.
+- **RS2.4 / DS-5:** exports of the same project and level share one run; at most 2 run at once (503 otherwise).
+- **RS2.6 / DS-15:** raster uploads are limited to 16,384 px per side and 100 megapixels.
+
+### Not done in Wave 2 (security)
+- **Dormant guest-project purge:** this deletes people's data, so it needs a retention decision from the owner.
+- **Per-project content-byte quota.**
+- **Streamed export.**
+- **DS-13:** aggregated 4xx analytics.
+- **20 new guests per address per day:** the 30-per-hour mint budget stays, because a stricter daily cap would lock out shared networks.
+
+### Behavior changes to know
+- Requests for a project you can't open now get 404 instead of 403.
+- A big upload, import or batch without `Content-Length` (chunked) gets 411. Browsers, the MCP server and the desktop app all send it.
+- An import that exceeds a cap fails with a message naming the array and its limit.
