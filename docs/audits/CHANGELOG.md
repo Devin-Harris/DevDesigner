@@ -448,3 +448,37 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Requests for a project you can't open now get 404 instead of 403.
 - A big upload, import or batch without `Content-Length` (chunked) gets 411. Browsers, the MCP server and the desktop app all send it.
 - An import that exceeds a cap fails with a message naming the array and its limit.
+
+## Wave 3: realtime, client content, server write path
+
+### Security (`audit/security-r2`)
+- **RS3.1 / DS-8, AU-12: realtime abuse.**
+  - New connections are budgeted per client address (burst 60, then 1/s).
+  - The address follows `TRUST_PROXY_HOPS` like Express: with no proxy, `X-Forwarded-For` is ignored. IPv6 is bucketed by /64.
+  - At most 50 view-only sockets per share link, and the last 20 of a room's 200 slots are kept for the owner and editors.
+  - A room's roster goes out at most once per 250 ms. Bursts of joins, leaves or presenting steps coalesce into one roster.
+- **RS3.2 / DS-10, CL-3: live frames.**
+  - Iframes lose `clipboard-read`, `allow-popups-to-escape-sandbox`, `allow-modals` and `allow-downloads`.
+  - Anyone but the owner sees the page's host and a Load button. Nothing is requested before they click, and private/localhost addresses carry a warning.
+  - Loaded frames shown to non-owners keep a host label.
+- **RS3.3 / CL-4, AU-15:**
+  - A live frame can't show the app or its API: the client refuses it, and so does the server, on element writes and batch patches. Batch patches skipped the URL check before.
+  - Desktop opens external links only within 5 s of a click or key press.
+- **RS3.4 / CL-6, CL-7, CL-8:**
+  - Animation parts must be a paragraph, the diff or an id.
+  - Selectors are CSS-escaped, and a slide whose animations fail still renders.
+  - Grid cell styles are validated on read and on server writes.
+  - The slide SVG sanitizer is an allow-list.
+  - The sandbox backend mirrors all of it.
+- **RS3.5 / CL-9:** signing out (or deleting the account) clears the person's browser-storage traces and reloads the app, dropping every in-memory cache.
+
+### Not done in Wave 3 (security)
+- Roster diffs (a protocol change); per-room cursor/laser budget (perf RP3.12).
+- `frame-ancestors` for the hosted client: its static host is configured outside this repo (owner to-do / decision D1).
+- Desktop renderer-side 250 MB file parse.
+
+### Behavior changes to know
+- People opening someone else's project click to load each live frame.
+- Pages in live frames can't `alert()`, download files or open popups outside the sandbox.
+- Embedding DevDesigner's own URL in a live frame is refused.
+- Signing out reloads the app.
