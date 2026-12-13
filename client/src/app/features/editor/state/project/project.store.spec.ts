@@ -1159,6 +1159,40 @@ describe('ProjectStore remote restack', () => {
    });
 });
 
+describe('ProjectStore resync after a reconnect (perf round 2, PN-5)', () => {
+   it('sends pending edits first, then takes the server copy', async () => {
+      const { store, api } = createStore({ elements: [element('e1')] });
+      const server = schema({ elements: [element('e1', { x: 10, y: 10 }), element('e2')] });
+      api.projects.getGraph.mockReturnValue(of({ schema: server, accessLevel: 'OWNER', project: { id: 'p1' } }));
+      store.moveElement('e1', 10, 10);
+
+      await store.resync();
+
+      expect(api.projects.batch).toHaveBeenCalledWith('p1', { elements: [{ id: 'e1', x: 10, y: 10 }] });
+      expect(api.projects.batch.mock.invocationCallOrder[0]).toBeLessThan(
+         api.projects.getGraph.mock.invocationCallOrder[0]
+      );
+      expect(store.schema()!.elements.map((e) => e.id)).toEqual(['e1', 'e2']);
+   });
+
+   it('drops the answer when the user edited while it was on its way', async () => {
+      const { store, api } = createStore({ elements: [element('e1')] });
+      const reply = new Subject<unknown>();
+      const answer = (v: unknown): void => {
+         reply.next(v);
+         reply.complete();
+      };
+      api.projects.getGraph.mockReturnValue(reply);
+      const done = store.resync();
+      await Promise.resolve();
+      await Promise.resolve();
+      store.moveElement('e1', 50, 50);
+      answer({ schema: schema({ elements: [] }), accessLevel: 'OWNER', project: { id: 'p1' } });
+      await done;
+      expect(store.schema()!.elements.map((e) => e.id)).toEqual(['e1']);
+   });
+});
+
 describe('ProjectStore view state', () => {
    afterEach(() => {
       jest.useRealTimers();

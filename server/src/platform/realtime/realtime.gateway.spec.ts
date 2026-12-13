@@ -213,6 +213,19 @@ describe('RealtimeGateway', () => {
     });
   });
 
+  it('tells each socket the project revision it joined at (perf round 2, PN-5)', async () => {
+    const socket = io(url, {
+      transports: ['websocket'],
+      auth: { projectId: 'p-rev' },
+      forceNew: true,
+      reconnection: false,
+      extraHeaders: { origin: 'http://localhost:4242' },
+    });
+    open.push(socket);
+    const session = await new Promise<RealtimeSession>((resolve) => socket.once(RT_EVENTS.session, resolve));
+    expect(typeof session.revision).toBe('number');
+  });
+
   it('coalesces a burst of joins into at most one more roster per room (security round 2, DS-8)', async () => {
     const first = await connect({ projectId: 'p-roster' });
     await settle(300); // let the first join's window close

@@ -196,6 +196,8 @@ export interface MutationEvent {
   /** The writer's X-Client-Id on the server bus; always null on the wire. */
   originClientId: string | null;
   mutation: SchemaMutation;
+  /** The project's revision after this change (perf round 2, PN-5). */
+  revision?: number;
 }
 
 /** Envelope for many changes persisted by one request, broadcast as ONE socket message. */
@@ -204,6 +206,8 @@ export interface MutationBatchEvent {
   /** The writer's X-Client-Id on the server bus; always null on the wire. */
   originClientId: string | null;
   mutations: SchemaMutation[];
+  /** The project's revision after these changes (perf round 2, PN-5). */
+  revision?: number;
 }
 
 /** Internal event name emitted on the server's EventEmitter2 bus. */
@@ -218,6 +222,11 @@ export const PROJECT_MUTATIONS_EVENT = 'project.mutations';
  */
 export interface RealtimeSession {
   clientId: string;
+  /**
+   * The project's revision when the socket joined (perf round 2, PN-5): a client that
+   * reconnects and sees a different one than it last knew missed changes and resyncs.
+   */
+  revision?: number;
 }
 
 /** Handshake auth payload the client sends when opening the socket. */

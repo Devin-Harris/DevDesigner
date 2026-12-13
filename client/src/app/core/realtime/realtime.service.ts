@@ -15,6 +15,8 @@ export interface RemoteCursor extends PresenceCursor {
 export interface RemoteMutationSink {
    applyRemote(mutation: SchemaMutation): void;
    applyRemoteBatch(mutations: readonly SchemaMutation[]): void;
+   /** Changes were missed while the socket was down: re-read the project (PN-5). */
+   resync?(): Promise<void> | void;
 }
 
 /**
@@ -33,6 +35,10 @@ export class RealtimeService {
 
    private socket: Socket | null = null;
    private currentProjectId: string | null = null;
+   /** The newest project revision this tab has seen from the server (perf round 2, PN-5). */
+   private lastRevision: number | null = null;
+   /** Sessions opened on the current socket: the first is the join, later ones reconnects. */
+   private sessionsSeen = 0;
 
    private readonly _participants = signal<Participant[]>([]);
    private readonly _cursors = signal<Record<string, PresenceCursor>>({});
@@ -108,6 +114,7 @@ export class RealtimeService {
       // The server names this socket; writes carry it so their broadcast skips this tab.
       socket.on(RT_EVENTS.session, (session: RealtimeSession) => {
          this.session.setClientId(typeof session?.clientId === 'string' ? session.clientId : null);
+         this.onSessionRevision(typeof session?.revision === 'number' ? session.revision : null);
       });
       socket.on(RT_EVENTS.roster, (participants: Participant[]) => {
          this._participants.set(participants);
@@ -127,10 +134,31 @@ export class RealtimeService {
          }
       });
       // The server never sends a tab its own changes, so everything here is a peer's.
-      socket.on(RT_EVENTS.mutation, (event: MutationEvent) => this.sink?.applyRemote(event.mutation));
-      socket.on(RT_EVENTS.mutations, (event: MutationBatchEvent) => this.sink?.applyRemoteBatch(event.mutations));
+      socket.on(RT_EVENTS.mutation, (event: MutationEvent) => {
+         this.noteRevision(event.revision);
+         this.sink?.applyRemote(event.mutation);
+      });
+      socket.on(RT_EVENTS.mutations, (event: MutationBatchEvent) => {
+         this.noteRevision(event.revision);
+         this.sink?.applyRemoteBatch(event.mutations);
+      });
 
       this.socket = socket;
+   }
+
+   /**
+    * A reconnect whose revision differs from the newest this tab saw means changes were
+    * missed while the socket was down (or this tab's own writes moved it): the editor
+    * re-reads the project, which is a cheap 304 when nothing changed (PN-5).
+    */
+   private onSessionRevision(revision: number | null): void {
+      const reconnect = this.sessionsSeen++ > 0;
+      if (reconnect && revision !== null && revision !== this.lastRevision) void this.sink?.resync?.();
+      this.noteRevision(revision ?? undefined);
+   }
+
+   private noteRevision(revision: number | undefined): void {
+      if (typeof revision === 'number') this.lastRevision = Math.max(this.lastRevision ?? 0, revision);
    }
 
    /** The editor hands over its store while mounted (null on teardown). */
@@ -145,6 +173,8 @@ export class RealtimeService {
       }
       this.socket = null;
       this.currentProjectId = null;
+      this.lastRevision = null;
+      this.sessionsSeen = 0;
       this._participants.set([]);
       this._cursors.set({});
       this._selections.set({});

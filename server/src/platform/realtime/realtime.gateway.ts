@@ -69,6 +69,7 @@ import {
   registerRealtimeClient,
   unregisterRealtimeClient,
 } from './realtime-clients';
+import { projectRevision } from '../http/project-revision';
 
 /** Colors assigned round-robin to participants so cursors read distinctly. */
 const PRESENCE_PALETTE = [
@@ -273,7 +274,8 @@ export class RealtimeGateway
       projectId,
     });
     await client.join([roomOf(projectId), clientRoomOf(clientId)]);
-    const session: RealtimeSession = { clientId };
+    // The revision tells a reconnecting tab whether it missed changes (perf round 2, PN-5).
+    const session: RealtimeSession = { clientId, revision: projectRevision(projectId) };
     client.emit(RT_EVENTS.session, session);
     const room = this.getRoom(projectId);
     room.set(client.id, participant);

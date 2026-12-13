@@ -104,3 +104,23 @@ describe('RealtimeService client id (L-1)', () => {
       expect(store.applyRemoteBatch).toHaveBeenCalledWith([mutation]);
    });
 });
+
+describe('RealtimeService reconnect resync (perf round 2, PN-5)', () => {
+   function withSink() {
+      const rt = connect();
+      const sink = { applyRemote: jest.fn(), applyRemoteBatch: jest.fn(), resync: jest.fn() };
+      rt.setMutationSink(sink);
+      return { rt, sink };
+   }
+
+   it('asks the editor to resync when a reconnect brings a revision it has not seen', () => {
+      const { sink } = withSink();
+      handlers.get(RT_EVENTS.session)!({ clientId: 'a', revision: 5 });
+      expect(sink.resync).not.toHaveBeenCalled(); // the first join is not a reconnect
+      handlers.get(RT_EVENTS.mutation)!({ projectId: 'p1', originClientId: null, mutation: {}, revision: 6 });
+      handlers.get(RT_EVENTS.session)!({ clientId: 'b', revision: 6 });
+      expect(sink.resync).not.toHaveBeenCalled(); // nothing missed
+      handlers.get(RT_EVENTS.session)!({ clientId: 'c', revision: 9 });
+      expect(sink.resync).toHaveBeenCalledTimes(1);
+   });
+});

@@ -40,12 +40,14 @@ export class RealtimePublisher {
     mutation: RealtimeMutation,
     originClientId: string | null = originClientId_(),
   ): void {
-    bumpProjectRevision(projectId);
+    const revision = bumpProjectRevision(projectId);
     // Patch kinds only travel when REALTIME_PATCH_MUTATIONS is on (see SchemaPatchMutation).
+    // The revision lets a reconnecting client tell whether it missed anything (PN-5).
     const event: MutationEvent = {
       projectId,
       originClientId,
       mutation: mutation as SchemaMutation,
+      revision,
     };
     this.emitter.emit(PROJECT_MUTATION_EVENT, event);
   }
@@ -65,11 +67,12 @@ export class RealtimePublisher {
       this.emit(projectId, mutations[0], originClientId);
       return;
     }
-    bumpProjectRevision(projectId);
+    const revision = bumpProjectRevision(projectId);
     const event: MutationBatchEvent = {
       projectId,
       originClientId,
       mutations: mutations as SchemaMutation[],
+      revision,
     };
     this.emitter.emit(PROJECT_MUTATIONS_EVENT, event);
   }

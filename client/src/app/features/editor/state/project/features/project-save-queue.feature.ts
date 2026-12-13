@@ -108,6 +108,20 @@ function createSaveQueue(store: QueueHost) {
       return run;
    }
 
+   /** Resolves once every queued write (including ones queued while waiting) has finished. */
+   async function settled(): Promise<void> {
+      let tail: Promise<unknown>;
+      do {
+         tail = writeChain;
+         await tail.catch(() => undefined);
+      } while (tail !== writeChain);
+   }
+
+   /** True while an edit is staged, debounced or queued and not yet answered. */
+   function hasPendingWrites(): boolean {
+      return timers.size > 0 || queueDepth.size > 0;
+   }
+
    /** True when no request other than the one now finishing is queued for `key`. */
    function queueSettling(key: string): boolean {
       return (queueDepth.get(key) ?? 0) <= 1;
@@ -500,6 +514,8 @@ function createSaveQueue(store: QueueHost) {
       debounce,
       flushAll,
       flushTimers,
+      settled,
+      hasPendingWrites,
       runSave,
       enqueue,
       deleteVia,

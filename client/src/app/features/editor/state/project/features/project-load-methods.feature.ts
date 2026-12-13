@@ -102,6 +102,37 @@ export function withProjectLoadMethods() {
                }
             },
 
+            /**
+             * Re-read the open project after the realtime socket reconnected with a revision
+             * this tab hadn't seen (perf round 2, PN-5): changes made while it was down never
+             * arrived. Pending saves go out first and are awaited, so the server's copy holds
+             * them; the request revalidates with the cached ETag (a 304 when nothing changed).
+             * If the user edits again before the answer comes, the answer is dropped (their
+             * write would be overwritten); the next reconnect or remote change catches up.
+             */
+            async resync(): Promise<void> {
+               const projectId = store.projectId();
+               if (!projectId || store.loading() || !store.schema()) return;
+               const token = store.shared() ? shareSession.token() : null;
+               store._queue.flushAll();
+               await store._queue.settled();
+               try {
+                  const graph = await firstValueFrom(
+                     token ? shareLinksApi.getShared(token) : projectsApi.getGraph(projectId)
+                  );
+                  if (store.projectId() !== projectId || store._queue.hasPendingWrites()) return;
+                  // The shared home view and theme library ride in the graph; the viewport is personal.
+                  patchState(store, {
+                     schema: graph.schema,
+                     home: graph.schema.home ?? null,
+                     customThemes: graph.schema.themes ?? [],
+                     accessMode: graph.accessLevel,
+                  });
+               } catch {
+                  // Offline again or refused: the next reconnect tries again.
+               }
+            },
+
             /** Replace the project's custom theme library (shared with collaborators). */
             async setCustomThemes(themes: SlideTheme[]): Promise<void> {
                const projectId = store.projectId();
