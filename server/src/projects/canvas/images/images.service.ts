@@ -187,6 +187,20 @@ export class ImagesService implements OnModuleInit {
     return out;
   }
 
+  /**
+   * Delete stored files that no row points at any more (best effort). Files are
+   * shared by hash across projects, so each is checked before it goes.
+   */
+  async releaseFiles(hashes: Iterable<string>): Promise<void> {
+    for (const sha256 of new Set(hashes)) {
+      try {
+        if (!(await this.images.exists({ where: { sha256, location: 'media' } }))) await this.store.delete(sha256);
+      } catch (err) {
+        this.logger.warn(`Could not release media file ${sha256}: ${String(err)}`);
+      }
+    }
+  }
+
   /** Every image a project's elements reference, base64-encoded for an export file. */
   async exportForProject(projectId: string): Promise<ProjectExportImage[]> {
     const ids = await this.referencedIds(projectId);
@@ -278,11 +292,7 @@ export class ImagesService implements OnModuleInit {
       const doomed = await this.images.find({ where, select: { id: true, sha256: true, location: true } });
       if (!doomed.length) return;
       await this.images.delete({ id: In(doomed.map((d) => d.id)) });
-      const hashes = [...new Set(doomed.filter((d) => d.location === 'media' && d.sha256).map((d) => d.sha256 as string))];
-      for (const sha256 of hashes) {
-        // Files are shared by hash across projects: only remove one nobody points at.
-        if (!(await this.images.exists({ where: { sha256, location: 'media' } }))) await this.store.delete(sha256);
-      }
+      await this.releaseFiles(doomed.filter((d) => d.location === 'media' && d.sha256).map((d) => d.sha256 as string));
     } catch {
       // Cleanup is opportunistic; never fail an upload over it.
     }

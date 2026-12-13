@@ -97,6 +97,18 @@ describe('QuotaService', () => {
     await expect(q.assertImageRoom(null, 31, 'guest:a')).rejects.toThrow(PayloadTooLargeException);
   });
 
+  it('counts a mirror replacement against the owner without the media it replaces', async () => {
+    const q = service({ QUOTA_IMAGE_BYTES_PER_OWNER: 150 });
+    const p1 = await project('guest:a');
+    const p2 = await project('guest:a');
+    const images = ds.getRepository(ProjectImageEntity);
+    await images.save({ projectId: p1, mimeType: 'image/png', data: null, sha256: 'a', byteSize: 100 });
+    await images.save({ projectId: p2, mimeType: 'image/png', data: null, sha256: 'b', byteSize: 40 });
+    // p1's 100 bytes go away: 40 used elsewhere + 110 new = 150 fits.
+    await expect(q.assertReplacementImageRoom(p1, 110)).resolves.toBeUndefined();
+    await expect(q.assertReplacementImageRoom(p1, 111)).rejects.toThrow(PayloadTooLargeException);
+  });
+
   it('checks an import file against one project worth of room', () => {
     const q = service({ QUOTA_TABLES_PER_PROJECT: 5, QUOTA_IMPORT_MAX_IMAGES: 2 });
     expect(() => q.assertImportFits({ tables: 5, elements: 10, images: 2, imageBytes: 10 })).not.toThrow();

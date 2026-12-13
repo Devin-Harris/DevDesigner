@@ -47,6 +47,7 @@ import { ProjectImageEntity } from '../canvas/images/project-image.entity';
 import { applyDefined } from '../common/apply-patch';
 import { QuotaService, type ImportFootprint } from '../../platform/quotas/quota.service';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
+import { AccessCache } from '../../collaboration/access/access-cache';
 import { track } from '../../platform/analytics/track';
 import { ACCOUNT_DELETED_EVENT, type AccountDeletedEvent } from '../../identity/auth/auth.types';
 
@@ -72,6 +73,7 @@ export class ProjectsService {
     private readonly quota: QuotaService,
     private readonly graphCache: GraphCache,
     @Optional() private readonly events?: EventEmitter2,
+    @Optional() private readonly accessCache?: AccessCache,
   ) {}
 
   /**
@@ -345,11 +347,21 @@ export class ProjectsService {
     const parsed = parseProjectExport(raw);
     const decoded = this.decodeImages(parsed.images);
     const footprint = importFootprint(parsed.schema, decoded);
+    // The replacement must fit like any import (security round 2, AZ-3 / DS-3); the
+    // project's current content is not counted since it is about to go.
     this.quota.assertImportFits(footprint);
+    await this.quota.assertReplacementImageRoom(projectId, footprint.imageBytes);
     const images = await this.images.storeImported(decoded);
     const { schema } = parsed;
+    /** Media files the old content used: released once nothing points at them. */
+    const replacedFiles: string[] = [];
     await this.dataSource
       .transaction(async (manager) => {
+        const old = await manager.find(ProjectImageEntity, {
+          where: { projectId },
+          select: { id: true, sha256: true, location: true },
+        });
+        for (const row of old) if (row.location === 'media' && row.sha256) replacedFiles.push(row.sha256);
         // Children before parents (arrows bind to tables; messages hang off lifelines).
         for (const entity of [
           ElementEntity,
@@ -377,7 +389,9 @@ export class ProjectsService {
         );
         await writeSchemaInto(manager, projectId, schema, { images, keepIds: true });
       })
-      .catch((err: unknown) => {
+      .catch(async (err: unknown) => {
+        // Nothing was written: drop the files stored for it that nothing else uses.
+        await this.images.releaseFiles(images.map((i) => i.sha256).filter((h): h is string => !!h));
         if (/UNIQUE constraint failed|PRIMARY/i.test(String((err as Error)?.message))) {
           throw new ConflictException(
             'Some items in this file already exist in another project on this server, so it cannot be mirrored here.',
@@ -385,6 +399,9 @@ export class ProjectsService {
         }
         throw err;
       });
+    void this.images.releaseFiles(replacedFiles);
+    // Child ids that left the project must not keep resolving to it.
+    this.accessCache?.invalidateProject(projectId);
     this.graphCache.invalidateProject(projectId);
     if (opts.silent) {
       // Desktop mirror refresh: the open editor already has these changes (relayed live).

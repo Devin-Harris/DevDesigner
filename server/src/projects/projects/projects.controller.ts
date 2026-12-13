@@ -111,9 +111,13 @@ export class ProjectsController {
     return this.projects.importIntoProject(projectId, body);
   }
 
-  /** Make this project an exact, id-preserving mirror of an exported file (desktop sync). */
+  /**
+   * Make this project an exact, id-preserving mirror of an exported file (desktop
+   * sync). Owner only: it replaces everything, name included, and desktop sync only
+   * ever links projects the account owns (security round 2, AZ-3).
+   */
   @Post(':projectId/mirror-content')
-  @RequiresAccess('write')
+  @RequiresAccess('owner')
   @RateLimit('projectImport')
   mirrorContent(
     @ProjectAccess() { projectId }: ResolvedProjectAccess,

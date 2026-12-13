@@ -99,7 +99,8 @@ const DELETED_ID_FIELD: Partial<Record<SchemaMutation['kind'], [ProjectEntityKin
  *  - `access.revoked` (share link revoked, project deleted, ownership moved),
  *  - `access.changed` (share link created, project row updated),
  *  - `*.deleted` mutations evict that child id (a table or diagram delete evicts
- *    every child of the project, since its columns, indexes and participants cascade).
+ *    every child of the project, since its columns, indexes and participants cascade;
+ *    so does `project.replaced`, which swaps out all of its content).
  * The realtime gateway's access re-checks bypass the cache altogether.
  */
 @Injectable()
@@ -154,7 +155,7 @@ export class AccessCache {
 
   private evictDeleted(projectId: string, mutations: SchemaMutation[]): void {
     for (const m of mutations) {
-      if (m.kind === 'table.deleted' || m.kind === 'sequenceDiagram.deleted') {
+      if (m.kind === 'table.deleted' || m.kind === 'sequenceDiagram.deleted' || m.kind === 'project.replaced') {
         this.children.deleteWhere((pid) => pid === projectId);
         continue;
       }

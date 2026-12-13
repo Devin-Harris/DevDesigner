@@ -141,6 +141,26 @@ export class QuotaService {
     }
   }
 
+  /**
+   * Room for a project whose media is about to be REPLACED by `bytes` (desktop
+   * mirror): the project's current media is not counted, since it goes. The
+   * per-project byte cap is checked by {@link assertImportFits}.
+   */
+  async assertReplacementImageRoom(projectId: string, bytes: number): Promise<void> {
+    const { imageBytesPerOwner } = this.limits;
+    if (bytes <= 0 || !imageBytesPerOwner) return;
+    const row = await this.dataSource
+      .getRepository(Project)
+      .findOne({ where: { id: projectId }, select: { id: true, ownerId: true } });
+    if (!row?.ownerId) return;
+    const used = (await this.imageBytes({ ownerId: row.ownerId })) - (await this.imageBytes({ projectId }));
+    if (used + bytes > imageBytesPerOwner) {
+      throw new PayloadTooLargeException(
+        `Media storage limit reached: an account can store at most ${mb(imageBytesPerOwner)} of images and videos (${mb(used)} used by other projects). Delete unused media or projects to make room.`,
+      );
+    }
+  }
+
   /** Stored media bytes of one project, or of every project an owner has. */
   async imageBytes(scope: { projectId: string } | { ownerId: string }): Promise<number> {
     const qb = this.dataSource
