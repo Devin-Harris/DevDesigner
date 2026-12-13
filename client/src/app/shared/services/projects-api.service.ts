@@ -8,6 +8,7 @@ import {
    type CreateProjectDto,
    type ImportIntoProjectDto,
    type ImportIntoProjectResponse,
+   type PatchThemesDto,
    type ProjectExportFile,
    type ProjectGraphResponse,
    type ProjectSummary,
@@ -120,6 +121,11 @@ export class ProjectsApiService {
    /** PATCH /projects/:id/home : set or clear (null) the shared home view. */
    updateHome(id: string, dto: UpdateHomeDto): Observable<void> {
       return this.api.patch<void>(`/projects/${id}/home`, dto);
+   }
+
+   /** PATCH /projects/:id/themes : upsert and drop library records by id (the rest stay). */
+   patchThemes(id: string, dto: PatchThemesDto): Observable<void> {
+      return this.api.patch<void>(`/projects/${id}/themes`, dto);
    }
 
    /** PUT /projects/:id/themes : replace the project's custom theme library. */

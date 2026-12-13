@@ -232,6 +232,16 @@ export class SandboxBackendService {
             s.home = (b['home'] as SchemaModel['home']) ?? null;
             return done(null);
          case 'themes':
+            if (method === 'PATCH') {
+               // Upsert/remove by id, like the server (perf round 2, PN-9).
+               const upsert = (b['upsert'] as NonNullable<SchemaModel['themes']>) ?? [];
+               const remove = new Set((b['remove'] as string[]) ?? []);
+               const byId = new Map(upsert.map((t) => [t.id, t]));
+               const kept = (s.themes ?? []).filter((t) => !remove.has(t.id!)).map((t) => byId.get(t.id) ?? t);
+               const have = new Set(kept.map((t) => t.id));
+               s.themes = [...kept, ...upsert.filter((t) => !have.has(t.id))];
+               return done(null);
+            }
             s.themes = (b['themes'] as SchemaModel['themes']) ?? [];
             return done(null);
          case 'export-file':

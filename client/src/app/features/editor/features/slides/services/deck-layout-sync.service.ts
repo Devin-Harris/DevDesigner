@@ -691,8 +691,7 @@ export class DeckLayoutSyncService {
 
    /** Add or replace custom records (by id) in the project and My designs, and drop `remove`. */
    async saveRecords(upserts: SlideTheme[], remove: string[], onError: (msg: string) => void): Promise<void> {
-      const ids = new Set([...upserts.map((u) => u.id), ...remove]);
-      await this.store.setCustomThemes([...this.store.customThemes().filter((c) => !ids.has(c.id)), ...upserts]);
+      await this.store.patchCustomThemes(upserts, remove);
       for (const u of upserts) {
          this.userThemes.save(u).catch(() => onError('Could not save to My designs.'));
       }

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -9,6 +10,7 @@ import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import {
+  MAX_PROJECT_THEMES,
   PROJECT_EXPORT_FORMAT,
   type AccessLevel,
   PROJECT_EXPORT_VERSION,
@@ -20,7 +22,7 @@ import {
   type SchemaMutation,
 } from '@devdesigner/shared';
 import { GraphLoaderService } from '../common/graph-loader.service';
-import { toProjectSummary } from './project.mapper';
+import { parseThemes, toProjectSummary } from './project.mapper';
 import { RealtimePublisher } from '../../platform/realtime/realtime.publisher';
 import { ElementEntity } from '../canvas/elements/element.entity';
 import { TableEntity } from '../schema/tables/table.entity';
@@ -29,7 +31,7 @@ import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateViewportDto } from './dto/update-viewport.dto';
 import { UpdateHomeDto } from './dto/update-home.dto';
-import { UpdateThemesDto } from './dto/update-themes.dto';
+import { PatchThemesDto, UpdateThemesDto } from './dto/update-themes.dto';
 import { parseProjectExport } from '../project-file/project-import.parser';
 import {
   offsetToAnchor,
@@ -50,7 +52,7 @@ import { GraphCache } from '../../platform/graph-cache/graph-cache';
 import { AccessCache } from '../../collaboration/access/access-cache';
 import { track } from '../../platform/analytics/track';
 import { ACCOUNT_DELETED_EVENT, type AccountDeletedEvent } from '../../identity/auth/auth.types';
-import { readThemesJson, writeThemesJson } from './project-themes';
+import { mergeThemes, readThemesJson, writeThemesJson } from './project-themes';
 
 /**
  * Business logic for projects. Data access goes through the injected repository;
@@ -180,6 +182,25 @@ export class ProjectsService {
     }
     await writeThemesJson(this.projects.manager, id, JSON.stringify(dto.themes));
     this.realtime.emit(id, { kind: 'themes.updated', themes: dto.themes });
+  }
+
+  /**
+   * Upsert and drop records of the theme library by id, leaving the others as stored
+   * (perf round 2, PN-9). Collaborators get the merged library.
+   */
+  async patchThemes(id: string, dto: PatchThemesDto): Promise<void> {
+    const themes = await this.projects.manager.transaction(async (m) => {
+      if (!(await m.exists(Project, { where: { id } }))) {
+        throw new NotFoundException(`Project ${id} not found.`);
+      }
+      const next = mergeThemes(parseThemes(await readThemesJson(m, id)), dto.upsert ?? [], dto.remove ?? []);
+      if (next.length > MAX_PROJECT_THEMES) {
+        throw new BadRequestException(`A project holds at most ${MAX_PROJECT_THEMES} themes and designs.`);
+      }
+      await writeThemesJson(m, id, JSON.stringify(next));
+      return next;
+    });
+    this.realtime.emit(id, { kind: 'themes.updated', themes });
   }
 
   async update(id: string, dto: UpdateProjectDto): Promise<ProjectSummary> {

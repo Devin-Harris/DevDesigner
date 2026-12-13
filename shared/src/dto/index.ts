@@ -149,6 +149,21 @@ export interface UpdateHomeDto {
 export interface UpdateThemesDto {
   themes: SlideTheme[];
 }
+
+/**
+ * PATCH /projects/:id/themes: change some records of the library (by id) and leave the
+ * rest as stored, so two editors saving different records don't undo each other and a
+ * save doesn't upload the whole library (perf round 2, PN-9).
+ */
+export interface PatchThemesDto {
+  /** Records to add, or to replace when their id is already in the library. */
+  upsert?: SlideTheme[];
+  /** Ids of records to drop. */
+  remove?: string[];
+}
+
+/** Most records a project's theme library holds. */
+export const MAX_PROJECT_THEMES = 100;
 export interface ProjectSummary {
   id: string;
   name: string;

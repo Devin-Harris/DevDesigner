@@ -40,7 +40,7 @@ import { AdoptGuestDto } from './dto/adopt-guest.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateViewportDto } from './dto/update-viewport.dto';
 import { UpdateHomeDto } from './dto/update-home.dto';
-import { UpdateThemesDto } from './dto/update-themes.dto';
+import { PatchThemesDto, UpdateThemesDto } from './dto/update-themes.dto';
 
 /**
  * Project routes. Controllers only parse/validate input and delegate; every
@@ -217,6 +217,16 @@ export class ProjectsController {
     @Body() dto: UpdateThemesDto,
   ): Promise<void> {
     return this.projects.updateThemes(projectId, dto);
+  }
+
+  @Patch(':projectId/themes')
+  @RequiresAccess('write')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  patchThemes(
+    @ProjectAccess() { projectId }: ResolvedProjectAccess,
+    @Body() dto: PatchThemesDto,
+  ): Promise<void> {
+    return this.projects.patchThemes(projectId, dto);
   }
 
   @Post(':projectId/duplicate')

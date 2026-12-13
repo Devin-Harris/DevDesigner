@@ -1,3 +1,4 @@
+import type { SlideTheme } from '@devdesigner/shared';
 /**
  * Characterization specs for the CURRENT ProjectStore (cleanliness pass 0.8). They pin today's
  * behavior so the store split (pass 3.3) and the perf work can be checked against it. Only the
@@ -132,6 +133,7 @@ function createStore(start: Partial<SchemaModel> = {}) {
          importInto: jest.fn(),
          updateHome: jest.fn(() => of({})),
          updateThemes: jest.fn(() => of({})),
+         patchThemes: jest.fn(() => of(undefined)),
          updateViewport: jest.fn(() => of(undefined)),
          getGraph: jest.fn(),
       },
@@ -1267,6 +1269,18 @@ describe('ProjectStore view state', () => {
       expect(api.projects.updateHome).toHaveBeenCalledWith('p1', { home: { x: 1, y: 2, zoom: 3 } });
       expect(api.projects.updateThemes).toHaveBeenCalledWith('p1', { themes: [] });
       expect(store.schema()).toBe(before);
+   });
+
+   it('saves theme records by id, sending only the changed ones (perf round 2, PN-9)', async () => {
+      const { store, api } = createStore();
+      const a = { id: 'a', name: 'A' } as SlideTheme;
+      const b = { id: 'b', name: 'B' } as SlideTheme;
+      await store.setCustomThemes([a, b]);
+      const b2 = { id: 'b', name: 'B2' } as SlideTheme;
+      const c = { id: 'c', name: 'C' } as SlideTheme;
+      await store.patchCustomThemes([b2, c], ['a']);
+      expect(store.customThemes()).toEqual([b2, c]); // b replaced in place, c appended
+      expect(api.projects.patchThemes).toHaveBeenCalledWith('p1', { upsert: [b2, c], remove: ['a'] });
    });
 
    it('keeps derived slide and group collections stable across unrelated edits', () => {

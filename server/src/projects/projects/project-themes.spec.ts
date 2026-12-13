@@ -1,7 +1,7 @@
 import { DataSource } from 'typeorm';
 import { Project } from './project.entity';
 import { ProjectThemesEntity } from './project-themes.entity';
-import { moveLegacyThemes, readThemesJson, writeThemesJson } from './project-themes';
+import { mergeThemes, moveLegacyThemes, readThemesJson, writeThemesJson } from './project-themes';
 import { GraphLoaderService } from '../common/graph-loader.service';
 import { TableEntity } from '../schema/tables/table.entity';
 import { RelationshipEntity } from '../schema/relationships/relationship.entity';
@@ -77,3 +77,17 @@ describe('project themes out of the projects row (perf round 2, PS-2)', () => {
     expect(await ds.getRepository(ProjectThemesEntity).count()).toBe(0);
   });
 });
+
+describe('mergeThemes (PATCH /projects/:id/themes, perf round 2 PN-9)', () => {
+  const t = (id: string, name = id) => ({ id, name }) as never;
+  it('replaces in place, appends new records, drops removed ones, keeps the rest', () => {
+    const out = mergeThemes([t('a'), t('b'), t('c')], [t('b', 'B2'), t('d')], ['c']);
+    expect(out).toEqual([t('a'), t('b', 'B2'), t('d')]);
+  });
+  it('two editors saving different records keep both', () => {
+    const stored = [t('a'), t('b')];
+    const afterOne = mergeThemes(stored, [t('a', 'A1')], []);
+    expect(mergeThemes(afterOne, [t('b', 'B1')], [])).toEqual([t('a', 'A1'), t('b', 'B1')]);
+  });
+});
+

@@ -91,6 +91,7 @@ const EXPECTED: Record<string, string> = {
   'PATCH /projects/:projectId/viewport': 'write:project(projectId)',
   'PATCH /projects/:projectId/home': 'write:project(projectId)',
   'PUT /projects/:projectId/themes': 'write:project(projectId)',
+  'PATCH /projects/:projectId/themes': 'write:project(projectId)',
   'POST /projects/:projectId/duplicate': 'owner:project(projectId)',
   'DELETE /projects/:projectId': 'owner:project(projectId)',
   'GET /projects/:projectId/export': 'read:project(projectId)',

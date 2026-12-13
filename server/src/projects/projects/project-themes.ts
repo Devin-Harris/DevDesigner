@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import type { SlideTheme } from '@devdesigner/shared';
 import { ProjectThemesEntity } from './project-themes.entity';
 
 /**
@@ -44,4 +45,20 @@ export async function moveLegacyThemes(m: EntityManager): Promise<number> {
     await tx.query('UPDATE projects SET "themesJson" = NULL WHERE "themesJson" IS NOT NULL');
   });
   return n;
+}
+
+/** The library after upserting records (by id; new ones go last) and dropping `remove`. */
+export function mergeThemes(current: readonly SlideTheme[], upsert: readonly SlideTheme[], remove: readonly string[]): SlideTheme[] {
+  const replaced = new Map(upsert.filter((t) => t.id).map((t) => [t.id, t]));
+  const drop = new Set(remove);
+  const out: SlideTheme[] = [];
+  for (const t of current) {
+    if (t.id && drop.has(t.id)) continue;
+    const next = t.id ? replaced.get(t.id) : undefined;
+    out.push(next ?? t);
+    if (next) replaced.delete(t.id);
+  }
+  // Records new to the library, in the order given (and ones without an id).
+  for (const t of upsert) if (!t.id || replaced.has(t.id)) out.push(t);
+  return out;
 }

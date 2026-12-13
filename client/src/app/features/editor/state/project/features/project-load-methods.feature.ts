@@ -158,6 +158,29 @@ export function withProjectLoadMethods() {
                }
             },
 
+            /**
+             * Add or replace (by id) and drop records of the theme library. Only these go to
+             * the server, which merges them into what it stores, so a collaborator saving
+             * other records at the same time keeps theirs (perf round 2, PN-9).
+             */
+            async patchCustomThemes(upsert: SlideTheme[], remove: string[] = []): Promise<void> {
+               const projectId = store.projectId();
+               if (!projectId) {
+                  return;
+               }
+               const before = store.customThemes();
+               const next = mergeThemes(before, upsert, remove);
+               patchState(store, { customThemes: next });
+               try {
+                  await enqueue('themes', () =>
+                     runSave(() => firstValueFrom(projectsApi.patchThemes(projectId, { upsert, remove })))
+                  );
+               } catch {
+                  if (store.customThemes() === next) patchState(store, { customThemes: before });
+                  notifyFailure('save the themes');
+               }
+            },
+
             /** Save (or clear, with null) the shared home view that reset-view returns to. */
             async setHome(home: ViewportModel | null): Promise<void> {
                const projectId = store.projectId();
@@ -201,4 +224,19 @@ export function withProjectLoadMethods() {
          };
       })
    );
+}
+
+/** Upsert by id (in place; new records last) and drop `remove`: the server's merge. */
+function mergeThemes(current: readonly SlideTheme[], upsert: readonly SlideTheme[], remove: readonly string[]): SlideTheme[] {
+   const replaced = new Map(upsert.filter((t) => t.id).map((t) => [t.id, t]));
+   const drop = new Set(remove);
+   const out: SlideTheme[] = [];
+   for (const t of current) {
+      if (t.id && drop.has(t.id)) continue;
+      const next = t.id ? replaced.get(t.id) : undefined;
+      out.push(next ?? t);
+      if (next) replaced.delete(t.id);
+   }
+   for (const t of upsert) if (!t.id || replaced.has(t.id)) out.push(t);
+   return out;
 }
