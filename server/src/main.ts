@@ -12,6 +12,7 @@ import { AppModule } from './app.module';
 import { guestCookieMiddleware } from './identity/auth/guest-id';
 import { REQUEST_ID_HEADER } from './platform/http/request-context';
 import { desktopClientMiddleware } from './platform/http/desktop-client';
+import { configureDesktopHosts, desktopHostMiddleware } from './platform/http/desktop-host';
 import { DB_ADMIN_PATH, dbAdminProxy } from './platform/http/db-admin-proxy';
 import { TELEMETRY_MAX_BODY_BYTES } from '@devdesigner/shared';
 
@@ -48,6 +49,13 @@ async function bootstrap(): Promise<void> {
   // X-Forwarded-For entries so req.ip (the rate-limit key) is the real client.
   app.set('trust proxy', config.get<number>('TRUST_PROXY_HOPS', 1));
   app.disable('x-powered-by');
+  const desktop = config.get<string>('DESKTOP') === 'true';
+  const port = config.get<number>('PORT', 3000);
+  if (desktop) {
+    // First of all: a request for any other hostname is a DNS-rebinding attempt.
+    configureDesktopHosts(Number(port));
+    app.use(desktopHostMiddleware());
+  }
   // Optional sqlite-web GUI (sidecar started by scripts/start.sh). Before helmet and
   // the body parsers so requests stream through with the GUI's own headers.
   if (process.env.DB_ADMIN_PASSWORD) {
@@ -138,9 +146,7 @@ async function bootstrap(): Promise<void> {
     credentials: true,
   });
 
-  const port = config.get<number>('PORT', 3000);
   // Desktop: the server is private to this machine (the Electron shell talks to it over loopback).
-  const desktop = config.get<string>('DESKTOP') === 'true';
   await (desktop ? app.listen(port, '127.0.0.1') : app.listen(port));
 
   app.get(Logger).log(`DevDesigner API listening on http://localhost:${port}/api`, 'Bootstrap');

@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http';
+import { isDesktopHostAllowed } from '../http/desktop-host';
 
 /**
  * Guards for the realtime gateway (security M-3, L-6; perf S13): origin check,
@@ -80,9 +81,11 @@ export function allowRealtimeRequest(
   req: IncomingMessage,
   callback: (err: string | null | undefined, success: boolean) => void,
 ): void {
+  // engine.io answers before Express, so the desktop Host check is repeated here.
   const ok =
-    isAllowedOrigin(req.headers.origin, req.headers.host) ||
-    (!req.headers.origin && bearerToken(req.headers.authorization) !== null);
+    isDesktopHostAllowed(req.headers.host) &&
+    (isAllowedOrigin(req.headers.origin, req.headers.host) ||
+      (!req.headers.origin && bearerToken(req.headers.authorization) !== null));
   callback(ok ? null : 'origin not allowed', ok);
 }
 
