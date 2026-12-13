@@ -7,6 +7,7 @@ import {
    type SlideDirection,
 } from '@devdesigner/shared';
 import type { RenderedSlide } from '../../../services/slide-render.service';
+import { cssAttr } from '../../../helpers/css-attr';
 
 /** How long undoing a group (stepping back) takes. */
 const UNDO_MS = 240;
@@ -20,7 +21,7 @@ export interface PlayedGroup {
 type Add = (animation: Animation) => void;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const safeId = (id: string): string => id.replace(/["\\]/g, '');
+const safeId = cssAttr;
 
 /** The element tagged for an animation target (element, table or sequence diagram). */
 function targetNode(svg: SVGSVGElement, id: string): SVGGraphicsElement | null {

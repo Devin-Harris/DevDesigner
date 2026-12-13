@@ -41,6 +41,7 @@ import { frameScrollExtents, overflows } from '../../../helpers/render';
 import { imageView } from '../../../helpers/render';
 import type { ImageView } from '../../../models/shape-view.model';
 import { embedFonts } from '../../../helpers/font-embed.helper';
+import { cssAttr } from '../helpers/css-attr';
 
 /** A grid's cell text in reading order, for morph matching (its `text` is JSON). */
 function gridCellsText(text: string | undefined): string {
@@ -78,20 +79,25 @@ export function hideParagraphs(svg: string, hidden: ReadonlySet<string>): string
       const at = key.indexOf('#');
       if (at < 0) continue;
       const part = key.slice(at + 1);
-      const id = key.slice(0, at).replace(/["\\]/g, '');
+      const id = cssAttr(key.slice(0, at));
       const n = paragraphOfPart(part);
       if (n !== null) {
          picks.push(`[data-eid="${id}"] tspan[data-para="${n}"]`);
       } else if (part !== DIFF_PART) {
          // A sequence message keeps its place, so the diagram does not grow as messages enter.
-         picks.push(`[data-seq="${id}"] [data-msg="${part.replace(/["\\]/g, '')}"]`);
+         picks.push(`[data-seq="${id}"] [data-msg="${cssAttr(part)}"]`);
       }
    }
    if (!picks.length || typeof DOMParser === 'undefined') {
       return svg;
    }
    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-   const nodes = doc.querySelectorAll(picks.join(','));
+   let nodes: NodeListOf<Element>;
+   try {
+      nodes = doc.querySelectorAll(picks.join(','));
+   } catch {
+      return svg; // never let one odd key stop the slide from rendering
+   }
    if (!nodes.length) {
       return svg;
    }
@@ -298,47 +304,57 @@ export class SlideRenderService {
             ...tables.map((t) => t.id),
             ...sequences.diagrams.map((d) => d.id),
          ]);
-         const plan = planAnimations(animations, targets, animationParts(animSource));
-         const maxStep = plan.groups.length;
-         const hiddenByStep: Array<ReadonlySet<string>> = [];
-         const stepSvgs: string[] = [];
-         const mixSvgs: string[] = [''];
-         if (maxStep > 0) {
-            const cache = new Map<string, string>();
-            const picture = async (hidden: ReadonlySet<string>): Promise<string> => {
-               const key = [...hidden].sort().join('|');
-               const hit = cache.get(key);
-               if (hit !== undefined) {
-                  return hit;
+         let plan = planAnimations(animations, targets, animationParts(animSource));
+         let maxStep = plan.groups.length;
+         let hiddenByStep: Array<ReadonlySet<string>> = [];
+         let stepSvgs: string[] = [];
+         let mixSvgs: string[] = [''];
+         // A slide whose animations can't be drawn still shows, without them (CL-6).
+         try {
+            if (maxStep > 0) {
+               const cache = new Map<string, string>();
+               const picture = async (hidden: ReadonlySet<string>): Promise<string> => {
+                  const key = [...hidden].sort().join('|');
+                  const hit = cache.get(key);
+                  if (hit !== undefined) {
+                     return hit;
+                  }
+                  const shown = partsApplied(elements, sequences.messages, hidden);
+                  const v = buildDiagramSvg(
+                     tables.filter((t) => !hidden.has(t.id)),
+                     relationships,
+                     shown.elements.filter((e) => !hidden.has(e.id)),
+                     {
+                        diagrams: sequences.diagrams.filter((d) => !hidden.has(d.id)),
+                        lifelines: sequences.lifelines.filter((l) => !hidden.has(l.diagramId)),
+                        // Messages not played yet stay in the layout (hidden below), so the
+                        // diagram's size never changes while its messages animate in.
+                        messages: sequences.messages.filter((m) => !hidden.has(m.diagramId)),
+                     },
+                     crop,
+                     imageData
+                  );
+                  const plain = hideParagraphs(v.svg, hidden);
+                  const markup = options.fonts ? await embedFonts(plain) : plain;
+                  cache.set(key, markup);
+                  return markup;
+               };
+               for (let k = 0; k <= maxStep; k += 1) {
+                  hiddenByStep.push(hiddenAtStep(plan, k));
+                  stepSvgs.push(await picture(hiddenByStep[k]));
                }
-               const shown = partsApplied(elements, sequences.messages, hidden);
-               const v = buildDiagramSvg(
-                  tables.filter((t) => !hidden.has(t.id)),
-                  relationships,
-                  shown.elements.filter((e) => !hidden.has(e.id)),
-                  {
-                     diagrams: sequences.diagrams.filter((d) => !hidden.has(d.id)),
-                     lifelines: sequences.lifelines.filter((l) => !hidden.has(l.diagramId)),
-                     // Messages not played yet stay in the layout (hidden below), so the
-                     // diagram's size never changes while its messages animate in.
-                     messages: sequences.messages.filter((m) => !hidden.has(m.diagramId)),
-                  },
-                  crop,
-                  imageData
-               );
-               const plain = hideParagraphs(v.svg, hidden);
-               const markup = options.fonts ? await embedFonts(plain) : plain;
-               cache.set(key, markup);
-               return markup;
-            };
-            for (let k = 0; k <= maxStep; k += 1) {
-               hiddenByStep.push(hiddenAtStep(plan, k));
-               stepSvgs.push(await picture(hiddenByStep[k]));
+               for (let k = 1; k <= maxStep; k += 1) {
+                  const both = new Set([...hiddenByStep[k - 1]].filter((id) => hiddenByStep[k].has(id)));
+                  mixSvgs.push(await picture(both));
+               }
             }
-            for (let k = 1; k <= maxStep; k += 1) {
-               const both = new Set([...hiddenByStep[k - 1]].filter((id) => hiddenByStep[k].has(id)));
-               mixSvgs.push(await picture(both));
-            }
+         } catch (err) {
+            console.error(`Slide ${index + 1}: animations skipped`, err);
+            plan = planAnimations([], targets, animationParts(animSource));
+            maxStep = 0;
+            hiddenByStep = [];
+            stepSvgs = [];
+            mixSvgs = [''];
          }
          out.push({
             originX: frame.x,
@@ -364,8 +380,21 @@ export class SlideRenderService {
             sequences: this.sequencesWithin(frame, sequences),
             imageData,
             media: this.mediaWithin(frame, elements),
-            ...(await this.scrollsWithin(frame, elements, built.pageColor ?? built.background, imageData, options.fonts, (hidden) =>
-               buildDiagramSvg(tables, relationships, elements.filter((e) => !hidden.has(e.id)), sequences, crop, imageData).svg
+            ...(await this.scrollsWithin(
+               frame,
+               elements,
+               built.pageColor ?? built.background,
+               imageData,
+               options.fonts,
+               (hidden) =>
+                  buildDiagramSvg(
+                     tables,
+                     relationships,
+                     elements.filter((e) => !hidden.has(e.id)),
+                     sequences,
+                     crop,
+                     imageData
+                  ).svg
             )),
          });
       }

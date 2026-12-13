@@ -47,16 +47,42 @@ describe('sanitizeSvgDom', () => {
       expect(href('html')).toBeNull();
       expect(href('frag')).toBe('#shape');
       expect(href('png')).toBe('data:image/png;base64,AAAA');
-      expect(href('web')).toBe('https://example.com/a.png');
+      // Images only ever come embedded (security round 2, CL-8): a web address is dropped.
+      expect(href('web')).toBeNull();
    });
 
-   it('removes SMIL elements that animate an href or handler', () => {
+   it('keeps only allow-listed SVG elements (security round 2, CL-8)', () => {
+      const root = parse(
+         `<svg ${NS}><g><rect width="1" height="1" /><text><tspan>t</tspan></text>` +
+            `<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>` +
+            `<iframe /><animate attributeName="opacity" /><discard /></g>` +
+            `<a id="link" href="https://example.com"><text>go</text></a></svg>`
+      );
+      sanitizeSvgDom(root);
+      const tags = Array.from(root.querySelectorAll('*')).map((e) => e.localName);
+      expect(tags).toEqual(['g', 'rect', 'text', 'tspan', 'a', 'text']);
+      expect(root.querySelector('#link')?.getAttribute('href')).toBe('https://example.com');
+   });
+
+   it('keeps embedded font sheets and drops ones that import or run anything', () => {
+      const root = parse(
+         `<svg ${NS}>` +
+            `<style id="fonts">@font-face{font-family:A;src:url(data:font/woff2;base64,AA) format('woff2')}</style>` +
+            `<style id="imp">@import url(https://evil.example/x.css);</style>` +
+            `<style id="js">text{background:url(javascript:alert(1))}</style>` +
+            `</svg>`
+      );
+      sanitizeSvgDom(root);
+      expect(Array.from(root.querySelectorAll('style')).map((s) => s.id)).toEqual(['fonts']);
+   });
+
+   it('removes every SMIL element (the builder never animates in markup)', () => {
       const root = parse(
          `<svg ${NS}><a href="#x"><set attributeName="href" to="javascript:alert(1)" /><animate attributeName="opacity" from="0" to="1" /></a></svg>`
       );
       sanitizeSvgDom(root);
       expect(root.getElementsByTagName('set').length).toBe(0);
-      expect(root.getElementsByTagName('animate').length).toBe(1);
+      expect(root.getElementsByTagName('animate').length).toBe(0);
    });
 });
 

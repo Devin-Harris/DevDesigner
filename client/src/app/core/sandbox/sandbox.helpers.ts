@@ -1,5 +1,6 @@
 import type { ProjectSummary, SchemaModel, TableModel } from '@devdesigner/shared';
-import { isColorValue } from '@devdesigner/shared';
+import { gridTextError, isAnimationPart, isColorValue, isEmbedUrl, isOwnOriginEmbed } from '@devdesigner/shared';
+import { runtimeConfig } from '../config/runtime-config';
 
 /** Project ids served by the sandbox backend instead of the API. */
 export const SANDBOX_PREFIX = 'sandbox-';
@@ -49,6 +50,35 @@ export function assertColors(value: unknown, path = 'body'): void {
       }
       if (!isColorKey) assertColors(v, `${path}.${key}`);
    }
+}
+
+/**
+ * Mirror of the server's content rules from security round 2 (CL-4, CL-6, CL-7), so a
+ * sandbox never holds what the real API refuses: animation parts must be a paragraph,
+ * the diff or an id; a grid's cell colors must be colors; a live frame's URL must be
+ * http(s) and not the app's own origin.
+ */
+export function assertContentRules(value: unknown, path = 'body'): void {
+   if (Array.isArray(value)) {
+      value.forEach((v, i) => assertContentRules(v, `${path}[${i}]`));
+      return;
+   }
+   if (!value || typeof value !== 'object') return;
+   const o = value as Dict;
+   if ('target' in o && o['part'] !== undefined && o['part'] !== null && !isAnimationPart(o['part'])) {
+      throw new SandboxError(400, `${path}.part is not a valid animation part.`);
+   }
+   if (o['type'] === 'grid' && typeof o['text'] === 'string') {
+      const error = gridTextError(o['text']);
+      if (error) throw new SandboxError(400, error);
+   }
+   if (o['type'] === 'embed' && typeof o['text'] === 'string' && o['text']) {
+      const url = o['text'];
+      if (!isEmbedUrl(url) || isOwnOriginEmbed(url, [globalThis.location?.origin, runtimeConfig.apiBaseUrl])) {
+         throw new SandboxError(400, `${path}.text is not a URL a live frame may show.`);
+      }
+   }
+   for (const [key, v] of Object.entries(o)) assertContentRules(v, `${path}.${key}`);
 }
 
 /** Mirror of the server's assertIdsInProject (security S2.3): refs must exist in this sandbox. */

@@ -63,6 +63,7 @@ export class CellEditorsService {
          color: st.color ?? themeColorCss(el.strokeColor) ?? el.strokeColor,
          align: st.align ?? el.textAlign ?? 'left',
          vAlign: st.vAlign ?? el.verticalAlign ?? 'top',
+         // An SVG pattern fill (url(#...)) has no CSS equivalent: the editor shows the surface.
          background: bg && bg !== 'none' && !bg.startsWith('url(') ? bg : 'var(--dd-surface)',
          value: g.cells[cell.row][cell.col],
       };

@@ -10,6 +10,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -26,6 +27,7 @@ import {
   type MediaClipStyle,
   type MediaConfig,
   type MediaPlayback,
+  ANIMATION_PART_PATTERN,
   MAX_ANIMATION_DELAY,
   MAX_ANIMATION_DURATION,
   MAX_SLIDE_ANIMATIONS,
@@ -123,9 +125,10 @@ export class SlideAnimationDto implements SlideAnimation {
   @IsIn([...SLIDE_DIRECTIONS])
   direction?: SlideDirection;
 
+  /** A paragraph (`p<n>`), the diff, or a message id; it ends up in a CSS selector (CL-6). */
   @IsOptional()
   @IsString()
-  @MaxLength(100)
+  @Matches(ANIMATION_PART_PATTERN)
   part?: string;
 
   @IsOptional()

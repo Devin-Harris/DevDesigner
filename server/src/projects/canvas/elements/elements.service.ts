@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { CanvasElementModel, MorphBy } from '@devdesigner/shared';
-import { MORPH_BY_OPTIONS, isEmbedUrl, isOwnOriginEmbed } from '@devdesigner/shared';
+import { MORPH_BY_OPTIONS, gridTextError, isEmbedUrl, isOwnOriginEmbed } from '@devdesigner/shared';
 import { Project } from '../../projects/project.entity';
 import { AccessService, bindingRefs, mergeRefs, type ProjectRefs } from '../../../collaboration/access/access.service';
 import { applyDefined } from '../../common/apply-patch';
@@ -51,6 +51,7 @@ export class ElementsService {
       throw new NotFoundException(`Project ${projectId} not found.`);
     }
     await this.quota.assertProjectRoom(projectId, { elements: 1 });
+    assertGridText(dto.type, dto.text);
     if (dto.type === 'embed') {
       assertEmbedUrl(dto.text);
       // A live frame's snapshot must be a file uploaded to THIS project.
@@ -149,6 +150,7 @@ export class ElementsService {
   ): Promise<CanvasElementModel> {
     await this.access.assertRefsInProject(elementRefs(dto), projectId);
     const element = await this.findOrThrow(projectId, elementId);
+    if (dto.text !== undefined) assertGridText(element.type, dto.text);
     if (element.type === 'embed' && dto.text !== undefined) {
       assertEmbedUrl(dto.text);
     }
@@ -272,6 +274,13 @@ export function assertEmbedUrl(url: string | null | undefined): void {
   if (url && isOwnOriginEmbed(url, ownOrigins)) {
     throw new BadRequestException("A live frame can't show DevDesigner itself.");
   }
+}
+
+/** A grid's stored JSON may only carry valid cell colors (security round 2, CL-7). */
+export function assertGridText(type: string, text: string | null | undefined): void {
+  if (type !== 'grid') return;
+  const error = gridTextError(text);
+  if (error) throw new BadRequestException(error);
 }
 
 /** What an element write points at: its slide frame and its arrow bindings (security L-7). */

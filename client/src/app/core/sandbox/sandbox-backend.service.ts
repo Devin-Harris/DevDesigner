@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { CodeBlockSizer } from './code-block-sizer';
 import type { CanvasElementModel, ProjectExportFile, ProjectGraphResponse, RelationshipModel, SchemaModel, TableModel } from '@devdesigner/shared';
 import { parseProjectExport } from '@devdesigner/shared';
-import { assertColors, type Dict, isSandboxId, patch, SANDBOX_PREFIX, SandboxError, type SandboxProject, uuid } from './sandbox.helpers';
+import { assertColors, assertContentRules, type Dict, isSandboxId, patch, SANDBOX_PREFIX, SandboxError, type SandboxProject, uuid } from './sandbox.helpers';
 import { diagramRoute, entityRoute, lifelineRoute, messageRoute, type SandboxEntityKind } from './sandbox-routes.helpers';
 import { applyBatch, applyClone, applyImportContent, fitCodeBlocks, normalizeSchema, remapFile } from './sandbox-schema.helpers';
 
@@ -168,6 +168,7 @@ export class SandboxBackendService {
       // stray run colors instead of refusing the file.
       if (method !== 'GET' && seg[seg.length - 1] !== 'import-content' && seg[seg.length - 1] !== 'import') {
          assertColors(b);
+         assertContentRules(b);
       }
 
       // GET /images/:id is handled by the interceptor (blob response).

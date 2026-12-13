@@ -50,7 +50,7 @@ import type {
   TextRun,
 } from '../models';
 import { MAX_COLOR_LENGTH, isColorValue } from '../palette';
-import { MAX_ANIMATION_DELAY, MAX_ANIMATION_DURATION, MAX_SLIDE_ANIMATIONS } from '../slides/animations';
+import { MAX_ANIMATION_DELAY, MAX_ANIMATION_DURATION, MAX_SLIDE_ANIMATIONS, isAnimationPart } from '../slides/animations';
 import { LAYOUT_KINDS } from '../slides/layout-kinds';
 import { THEME_COLOR_TOKENS } from '../slides/themes';
 import type { SlideTheme } from '../slides/themes';
@@ -297,7 +297,8 @@ function slideAnimations(value: unknown, path: string): SlideAnimation[] | undef
       duration: Math.min(MAX_ANIMATION_DURATION, Math.max(0, num(a, 'duration', p, 500))),
       delay: Math.min(MAX_ANIMATION_DELAY, Math.max(0, num(a, 'delay', p, 0))),
       direction: optOneOf(a, 'direction', p, SLIDE_DIRECTIONS),
-      ...(optStr(a, 'part', p, 100) ? { part: optStr(a, 'part', p, 100) } : {}),
+      // A part that isn't a paragraph, the diff or a message id is dropped (security round 2, CL-6).
+      ...(isAnimationPart(optStr(a, 'part', p, 100)) ? { part: optStr(a, 'part', p, 100) } : {}),
       ...(a['stagger'] === undefined || a['stagger'] === null ? {} : { stagger: stagger(a['stagger'], `${p}.stagger`) }),
     };
   });

@@ -990,7 +990,7 @@
             [style.padding.px]="gc.padding"
             [style.text-align]="gc.align"
             [style.color]="gc.color"
-            [style.background]="gc.background"
+            [style.background-color]="gc.background"
             (pointerdown)="$event.stopPropagation()"
             (keydown)="cellEditors.onGridCellKeydown($event)"
             (input)="grids.setEditingText($any($event.target).value); cellEditors.alignGridCellArea()"

@@ -50,6 +50,16 @@ export function effectFor(kind: SlideAnimationKind, effect: SlideAnimationEffect
 export const DIFF_PART = 'diff';
 
 /**
+ * What an animation `part` may be: a paragraph (`p<n>`), the diff, or a message id
+ * (security round 2, CL-6). Parts end up in CSS selectors on the client.
+ */
+export const ANIMATION_PART_PATTERN = /^(p\d{1,5}|diff|[A-Za-z0-9_-]{1,64})$/;
+
+export function isAnimationPart(value: unknown): value is string {
+  return typeof value === 'string' && ANIMATION_PART_PATTERN.test(value);
+}
+
+/**
  * What an animation shows or hides: the whole target (its id) or one piece of it
  * (`<target>#<part>`). Hidden sets (`hiddenAtStep`) hold these keys.
  */

@@ -1,4 +1,5 @@
-import type { TextAlign, VerticalAlign } from '../enums';
+import { TEXT_ALIGNS, VERTICAL_ALIGNS, type TextAlign, type VerticalAlign } from '../enums';
+import { isColorValue } from '../palette';
 import type { CanvasElementModel } from '../models';
 import { cleanGridMorph, remapGridMorph, type GridMorphTags } from './morph';
 
@@ -98,9 +99,8 @@ export function parseGrid(text: string | undefined): GridData {
   const styles: Record<string, GridCellStyle> = {};
   if (raw.styles && typeof raw.styles === 'object') {
     for (const [k, v] of Object.entries(raw.styles)) {
-      if (/^\d+,\d+$/.test(k) && v && typeof v === 'object') {
-        styles[k] = v as GridCellStyle;
-      }
+      const style = /^\d+,\d+$/.test(k) ? cleanCellStyle(v) : null;
+      if (style) styles[k] = style;
     }
   }
   const merges = cleanMerges(Array.isArray(raw.merges) ? raw.merges : [], rows.length, cols.length);
@@ -118,6 +118,50 @@ export function parseGrid(text: string | undefined): GridData {
     ...(borders ? { borders } : {}),
     ...(morph ? { morph } : {}),
   };
+}
+
+/**
+ * A cell style with only known keys and valid values (security round 2, CL-7): colors
+ * must pass `isColorValue`, so a stored style can't carry `url(...)` or break out of
+ * the CSS/SVG attribute it is drawn into. Null when nothing valid is left.
+ */
+export function cleanCellStyle(value: unknown): GridCellStyle | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const out: GridCellStyle = {};
+  if ((TEXT_ALIGNS as readonly unknown[]).includes(v['align'])) out.align = v['align'] as TextAlign;
+  if ((VERTICAL_ALIGNS as readonly unknown[]).includes(v['vAlign'])) out.vAlign = v['vAlign'] as VerticalAlign;
+  if (typeof v['bold'] === 'boolean') out.bold = v['bold'];
+  if (typeof v['italic'] === 'boolean') out.italic = v['italic'];
+  if (typeof v['color'] === 'string' && v['color'] && isColorValue(v['color'])) out.color = v['color'];
+  if (typeof v['fill'] === 'string' && v['fill'] && isColorValue(v['fill'])) out.fill = v['fill'];
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Why a grid element's stored JSON can't be saved as-is, or null (server writes, CL-7):
+ * a cell style with an unknown color value.
+ */
+export function gridTextError(text: string | null | undefined): string | null {
+  if (!text) return null;
+  let raw: { styles?: unknown } | null;
+  try {
+    raw = JSON.parse(text) as { styles?: unknown } | null;
+  } catch {
+    return null; // unreadable JSON is repaired into a default grid on read
+  }
+  const styles = raw && typeof raw === 'object' ? raw.styles : undefined;
+  if (!styles || typeof styles !== 'object') return null;
+  for (const [key, style] of Object.entries(styles as Record<string, unknown>)) {
+    if (!style || typeof style !== 'object') continue;
+    for (const prop of ['color', 'fill'] as const) {
+      const color = (style as Record<string, unknown>)[prop];
+      if (color !== undefined && color !== null && !isColorValue(color)) {
+        return `Grid cell ${key}: ${prop} is not a color.`;
+      }
+    }
+  }
+  return null;
 }
 
 /** Keep only in-bounds, multi-cell, non-overlapping merges. */

@@ -1,44 +1,94 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
 
-/** Elements that can run script or embed foreign documents; never needed by built slide SVG. */
-const BLOCKED_TAGS = new Set(['script', 'foreignobject', 'iframe', 'object', 'embed']);
-/** SMIL elements, which could otherwise animate an href or handler onto a node. */
-const ANIMATION_TAGS = new Set(['set', 'animate', 'animatetransform', 'animatemotion']);
+/**
+ * The only elements kept (security round 2, CL-8): what the slide builder draws, all in
+ * the SVG namespace. Anything else (script, foreignObject, iframe, SMIL animation, a
+ * stray HTML element) is removed with its subtree. An allow-list, so an element added
+ * to browsers later is dropped rather than trusted.
+ */
+const ALLOWED_TAGS = new Set([
+   'svg',
+   'g',
+   'defs',
+   'title',
+   'desc',
+   'rect',
+   'circle',
+   'ellipse',
+   'line',
+   'path',
+   'polygon',
+   'polyline',
+   'text',
+   'tspan',
+   'image',
+   'use',
+   'marker',
+   'pattern',
+   'clippath',
+   'mask',
+   'lineargradient',
+   'radialgradient',
+   'stop',
+   'a',
+   'style',
+]);
 
-/** Same-document fragments, embedded images, or plain http(s) links. */
-function isSafeHref(value: string): boolean {
-   // Browsers ignore ASCII whitespace/control chars inside schemes ("java\tscript:").
+/** Browsers ignore ASCII whitespace/control chars inside schemes ("java\tscript:"). */
+function squash(value: string): string {
    // eslint-disable-next-line no-control-regex -- stripping control characters is the point here
-   const v = value.replace(/[\u0000- ]+/g, '').toLowerCase();
-   return v.startsWith('#') || v.startsWith('data:image/') || v.startsWith('http://') || v.startsWith('https://');
+   return value.replace(/[\u0000- ]+/g, '').toLowerCase();
+}
+
+/** A same-document fragment or an embedded image: all an image/use/pattern may point at. */
+function isSafeResourceHref(value: string): boolean {
+   const v = squash(value);
+   return v.startsWith('#') || v.startsWith('data:image/');
+}
+
+/** A link in slide text: a fragment or a plain http(s) address. */
+function isSafeLinkHref(value: string): boolean {
+   const v = squash(value);
+   return v.startsWith('#') || v.startsWith('http://') || v.startsWith('https://');
 }
 
 /**
- * Strip anything executable from an SVG DOM tree in place: script / foreignObject (and
- * other embedding) elements, every `on*` attribute, and `href` / `xlink:href` values that
- * aren't a `#fragment`, a `data:image/…` URI or http(s).
+ * The builder's style sheets are embedded font faces: no `@import`, and every `url()` a
+ * `data:` URI, a fragment or a plain http(s) font file (a face's fallback sources keep
+ * their address), never `javascript:` or another scheme.
+ */
+function isSafeStyleSheet(css: string): boolean {
+   const v = squash(css);
+   if (v.includes('@import')) return false;
+   const urls = v.match(/url\(([^)]*)\)/g) ?? [];
+   return urls.every((u) => /^url\(['"]?(data:|#|https?:\/\/|\/)/.test(u));
+}
+
+/**
+ * Strip anything executable from an SVG DOM tree in place: elements outside the
+ * allow-list (and their subtrees), style sheets that load anything, every `on*`
+ * attribute, and `href` / `xlink:href` values other than a `#fragment` or a
+ * `data:image/…` URI (http(s) too on `<a>` links).
  */
 export function sanitizeSvgDom(root: Element): void {
    const all = [root, ...Array.from(root.querySelectorAll('*'))];
    for (const el of all) {
+      if (!el.isConnected && el !== root && !root.contains(el)) continue; // inside a removed subtree
       const tag = el.localName.toLowerCase();
-      if (BLOCKED_TAGS.has(tag)) {
+      if (el.namespaceURI !== SVG_NS || !ALLOWED_TAGS.has(tag)) {
          el.remove();
          continue;
       }
-      if (ANIMATION_TAGS.has(tag)) {
-         const target = (el.getAttribute('attributeName') ?? '').toLowerCase();
-         if (target.startsWith('on') || target === 'href' || target.endsWith(':href')) {
-            el.remove();
-            continue;
-         }
+      if (tag === 'style' && !isSafeStyleSheet(el.textContent ?? '')) {
+         el.remove();
+         continue;
       }
       for (const a of Array.from(el.attributes)) {
          const name = a.localName.toLowerCase();
          if (name.startsWith('on')) {
             el.removeAttributeNode(a);
-         } else if (name === 'href' && !isSafeHref(a.value)) {
+         } else if (name === 'href' && !(tag === 'a' ? isSafeLinkHref(a.value) : isSafeResourceHref(a.value))) {
             el.removeAttributeNode(a);
          }
       }
