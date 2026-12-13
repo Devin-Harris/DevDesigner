@@ -57,6 +57,19 @@ export const ProjectsStore = signalStore(
       selected: computed(() => projects().find((p) => p.id === selectedId()) ?? null),
    })),
    withMethods((store, service = inject(ProjectsApiService)) => ({
+      /**
+       * Re-read the list without the loading state (the cards stay up): the Projects
+       * dialog calls it on open so changed revisions rebuild their thumbnails. Errors
+       * are ignored; the list on screen stays.
+       */
+      async refreshQuietly(): Promise<void> {
+         try {
+            const projects = await firstValueFrom(service.list(store.showArchived()));
+            patchState(store, { projects: projects.filter((p) => p.description !== GUIDE_SANDBOX_MARK) });
+         } catch {
+            // Keep what's shown.
+         }
+      },
       /** Load projects for the current archived filter. Call with no argument. */
       loadProjects: rxMethod<void>(
          pipe(

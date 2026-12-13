@@ -87,9 +87,11 @@ export class ProjectsOverlayComponent {
    private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
    constructor() {
-      // Project content can change while the dialog is closed; rebuild previews
-      // (the cached pictures keep showing until the fresh ones arrive).
+      // Project content can change while the dialog is closed: re-read the list (its
+      // revisions say which previews are stale) and rebuild only those; the cached
+      // pictures keep showing until the fresh ones arrive (perf round 2, PN-6).
       this.thumbs.invalidate();
+      void this.store.refreshQuietly();
       void this.sync.refresh().catch(() => undefined);
       void this.loadShared();
       // Arrow keys start from the project that's open in the editor.

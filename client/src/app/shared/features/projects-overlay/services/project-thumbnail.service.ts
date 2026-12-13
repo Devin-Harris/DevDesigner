@@ -11,7 +11,12 @@ export type ThumbState =
 
 interface Entry {
    state: ThumbState;
-   /** Generation + theme the current state was built for; a mismatch triggers a rebuild. */
+   /**
+    * What the current state was built for: the project's revision (equal revisions mean
+    * an equal graph), else, for servers that don't send one, the generation; plus the
+    * theme. A mismatch triggers a rebuild.
+    */
+   revision: number | undefined;
    gen: number;
    dark: boolean;
    inFlight: boolean;
@@ -25,11 +30,13 @@ const LOADING: ThumbState = { status: 'loading' };
  * a project's graph and runs it through the same SVG builder the image export
  * uses, so the preview matches the canvas (tables, relationships, sequence
  * diagrams, shapes, text), then exposes the result as an object URL for an
- * <img> (so a stored SVG can never run script). Results are cached in memory
- * and refreshed stale-while-revalidate: `invalidate()` (called when the dialog
- * opens) makes every entry rebuild on its next request while the old picture
- * keeps showing. Builds run through a small queue so a long list never floods
- * the API or blocks the UI.
+ * <img> (so a stored SVG can never run script). Results are cached in memory,
+ * keyed by the project's revision (perf round 2, PN-6): a picture is rebuilt only
+ * when the project changed since it was drawn, and the old picture keeps showing
+ * meanwhile. Opening the dialog used to rebuild every one (a graph download each).
+ * Without a revision (older servers) `invalidate()` marks entries stale as before.
+ * Builds run through a small queue so a long list never floods the API or blocks
+ * the UI.
  */
 @Injectable({ providedIn: 'root' })
 export class ProjectThumbnailService {
@@ -51,24 +58,27 @@ export class ProjectThumbnailService {
       const map = this.states();
       const entry = this.entries.get(project.id);
       const dark = this.theme.dark$();
-      if (!entry || (!entry.inFlight && (entry.gen !== this.gen || entry.dark !== dark))) {
-         this.enqueue(project.id);
+      const stale = (e: Entry): boolean =>
+         e.dark !== dark || (project.revision === undefined ? e.gen !== this.gen : e.revision !== project.revision);
+      if (!entry || (!entry.inFlight && stale(entry))) {
+         this.enqueue(project.id, project.revision);
       }
       return map.get(project.id) ?? LOADING;
    }
 
-   /** Mark every cached thumbnail stale so it is rebuilt the next time it is shown. */
+   /** Mark thumbnails of projects without a revision stale (rebuilt the next time they're shown). */
    invalidate(): void {
       this.gen++;
    }
 
-   private enqueue(id: string): void {
+   private enqueue(id: string, revision: number | undefined): void {
       const existing = this.entries.get(id);
       if (existing?.inFlight) {
          return;
       }
       this.entries.set(id, {
          state: existing?.state ?? LOADING,
+         revision,
          gen: this.gen,
          dark: this.theme.dark$(),
          inFlight: true,
