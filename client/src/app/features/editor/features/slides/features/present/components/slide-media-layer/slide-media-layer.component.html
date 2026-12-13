@@ -18,7 +18,7 @@
          (click)="onClick(m, $event)"
       >
          @if (m.kind === 'embed') {
-            <dd-embed-frame [url]="m.url" [interacting]="true" [nonce]="(embeds.nonces$() | at: m.id) ?? 0"></dd-embed-frame>
+            <dd-embed-frame [url]="m.url" [askFirst]="embeds.sharedWithMe$()" [interacting]="true" [nonce]="(embeds.nonces$() | at: m.id) ?? 0"></dd-embed-frame>
          } @else if (m.kind === 'video') {
             @if (m.fileId | imageUrl; as src) {
                <dd-media-video

@@ -677,6 +677,7 @@
                            [style.--embed-stroke]="s.stroke"
                            [style.--embed-stroke-w]="s.strokeWidth + 'px'"
                            [url]="em.url"
+                           [askFirst]="embeds.sharedWithMe$()"
                            [editable]="interactive$() && content.canEdit$()"
                            [interacting]="embeds.interactingId$() === s.id"
                            [nonce]="(embeds.nonces$() | at: s.id) ?? 0"

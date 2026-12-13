@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, effect, untracked } from '@angular/core';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
-import { isEmbedUrl, normalizeEmbedUrl } from '@devdesigner/shared';
+import { isEmbedUrl, isLocalEmbedUrl, normalizeEmbedUrl } from '@devdesigner/shared';
 
 const LOAD_TIMEOUT_MS = 20000;
 
@@ -24,7 +24,20 @@ function embedHost(url: string | null | undefined): string {
    changeDetection: ChangeDetectionStrategy.OnPush,
    host: { class: 'embed-frame', '[class.interacting]': 'interacting$()' },
    template: `
-      @if (src$(); as s) {
+      @if (gated$()) {
+         <!-- Someone else's page: nothing is requested until this viewer asks (security round 2, CL-3). -->
+         <div class="state gate">
+            <div class="badge" aria-hidden="true">
+               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z" /></svg>
+            </div>
+            <p class="title">Live page</p>
+            <p class="sub url">{{ host$() }}</p>
+            @if (local$()) {
+               <p class="sub warn">This points at a private address. Loading it lets the page reach services on your own network.</p>
+            }
+            <button type="button" class="retry" (pointerdown)="$event.stopPropagation()" (click)="approve()">Load page</button>
+         </div>
+      } @else if (src$(); as s) {
          <!-- allow-same-origin keeps the page on its real origin: without it the origin is
               'null' and module scripts (Vite dev servers, most SPAs) fail CORS. -->
          @if (failed$()) {
@@ -49,8 +62,8 @@ function embedHost(url: string | null | undefined): string {
             <iframe
                title="Live frame"
                referrerpolicy="no-referrer"
-               allow="clipboard-read; clipboard-write; fullscreen; autoplay"
-               sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-same-origin"
+               allow="clipboard-write; fullscreen; autoplay"
+               sandbox="allow-scripts allow-forms allow-popups allow-same-origin"
                [class.ready]="loaded$() && !failed$()"
                [src]="s"
                (load)="onLoad($event)"
@@ -58,6 +71,10 @@ function embedHost(url: string | null | undefined): string {
          }
          <!-- The frame's own border, drawn over the page so its corners never look cut off. -->
          <div class="edge" aria-hidden="true"></div>
+         @if (askFirst$()) {
+            <!-- Whose page this is, always visible to viewers (it may look like part of the app). -->
+            <div class="host-label" aria-hidden="true">{{ host$() }}</div>
+         }
       } @else if (editable$() && !url$()) {
          <!-- Only the field and button take the pointer: the rest drags the frame. -->
          <form class="ask" (submit)="submit($event, field.value)">
@@ -155,6 +172,30 @@ function embedHost(url: string | null | undefined): string {
       }
       @keyframes spin {
          to { transform: rotate(360deg); }
+      }
+      .state.gate {
+         z-index: 2;
+      }
+      .state .warn {
+         max-width: 320px;
+         margin: 6px 0 0;
+         color: var(--dd-amber, #b45309);
+      }
+      .host-label {
+         position: absolute;
+         top: 6px;
+         left: 6px;
+         z-index: 4;
+         max-width: calc(100% - 12px);
+         padding: 2px 7px;
+         overflow: hidden;
+         text-overflow: ellipsis;
+         white-space: nowrap;
+         border-radius: 6px;
+         background: color-mix(in srgb, #000 62%, transparent);
+         color: #fff;
+         font: 11px/1.5 var(--dd-mono, ui-monospace, monospace);
+         pointer-events: none;
       }
       .badge.bad {
          background: color-mix(in srgb, var(--dd-danger, #dc2626) 14%, transparent);
@@ -286,6 +327,11 @@ export class EmbedFrameComponent {
    readonly url$ = input<string | null | undefined>(null, { alias: 'url' });
    /** Load the page (false = leave the placeholder underneath showing). */
    readonly live = input(true);
+   /**
+    * Not the owner's own frame: show the host and wait for a click before requesting
+    * anything from the address (security round 2, CL-3).
+    */
+   readonly askFirst$ = input(false, { alias: 'askFirst' });
    readonly interacting$ = input(false, { alias: 'interacting' });
    readonly editable$ = input(false, { alias: 'editable' });
    /** Change to reload the page. */
@@ -300,6 +346,17 @@ export class EmbedFrameComponent {
    protected readonly failed$ = signal(false);
    protected readonly retries$ = signal(0);
    protected readonly host$ = computed(() => embedHost(this.url$()));
+   protected readonly local$ = computed(() => isLocalEmbedUrl(this.url$()?.trim() ?? ''));
+   /** The address this viewer chose to load (a new address asks again). */
+   private readonly approvedUrl$ = signal<string | null>(null);
+   protected readonly gated$ = computed(() => {
+      const url = this.url$()?.trim();
+      return this.askFirst$() && this.live() && !!url && isEmbedUrl(url) && this.approvedUrl$() !== url;
+   });
+
+   protected approve(): void {
+      this.approvedUrl$.set(this.url$()?.trim() ?? null);
+   }
 
    constructor() {
       // A new address or a reload starts hidden again until the page loads.
@@ -308,9 +365,11 @@ export class EmbedFrameComponent {
          this.nonce$();
          this.retries$();
          const live = this.live();
+         const gated = this.gated$();
          this.loaded$.set(false);
          this.failed$.set(false);
-         if (!live || !url || !isEmbedUrl(url)) return;
+         // Nothing is requested from the address before the frame itself loads it.
+         if (!live || gated || !url || !isEmbedUrl(url)) return;
          // A cross-origin iframe never reports errors, so probe the address: a
          // no-cors fetch rejects when the server is down or the name won't resolve.
          let done = false;
@@ -354,7 +413,7 @@ export class EmbedFrameComponent {
 
    protected readonly src$ = computed<SafeResourceUrl | null>(() => {
       const url = this.url$()?.trim();
-      if (!this.live() || !url || !isEmbedUrl(url)) return null;
+      if (!this.live() || this.gated$() || !url || !isEmbedUrl(url)) return null;
       return this.sanitizer.bypassSecurityTrustResourceUrl(url);
    });
 

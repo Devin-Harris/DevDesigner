@@ -24,7 +24,7 @@ export class EmbedFramesService {
 
    readonly embeds$ = computed(() => this.store.elements().filter((e) => e.type === 'embed' && isEmbedUrl(e.text)));
    /** Opened through someone else's link (not the owner): their URLs may not load here. */
-   readonly sharedWithMe = computed(() => this.store.accessMode() !== 'OWNER');
+   readonly sharedWithMe$ = computed(() => this.store.accessMode() !== 'OWNER');
    readonly blocked$ = computed(() => {
       const id = this.store.projectId();
       return !!id && this.optedOut().has(id);
@@ -33,7 +33,7 @@ export class EmbedFramesService {
    /** Show the "this project has live frames" notice. */
    readonly noticeShown$ = computed(() => {
       const id = this.store.projectId();
-      return !!id && this.sharedWithMe() && this.embeds$().length > 0 && !this.dismissed().has(id);
+      return !!id && this.sharedWithMe$() && this.embeds$().length > 0 && !this.dismissed().has(id);
    });
 
    constructor() {
