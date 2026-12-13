@@ -482,3 +482,30 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Pages in live frames can't `alert()`, download files or open popups outside the sandbox.
 - Embedding DevDesigner's own URL in a live frame is refused.
 - Signing out reloads the app.
+
+## Wave 4: MCP and desktop hardening, load and caching
+
+### Security (`audit/security-r2`)
+- **RS4.1 / DS-6, DS-17: MCP tool work.**
+  - The SQL import tokenizer is linear (it was quadratic on unterminated quotes, brackets and comments).
+  - `render_preview` stays under 16 MP.
+  - Layout overlap checks sweep along x and stop after 4M comparisons.
+  - The image fetcher also blocks IPv4-compatible IPv6 (`::/96`), and a spec pins ipaddr.js ≥ 2.
+- **RS4.2 / DS-7: remote MCP front door.**
+  - The token is checked with the API (cached) before the body is read, and bad tokens are limited per address.
+  - Per-token bucket and concurrency line, a global cap, and timeouts.
+  - Optional `MCP_FORWARD_SECRET` lets the API apply per-IP limits per MCP caller.
+- **RS4.3 / AU-13, CL-9, AU-16:**
+  - Sync remotes need https, except this machine, `.local` / `.test` names and private-network addresses.
+  - The desktop opens project files up to 100 MB.
+  - No DevTools menu item in packaged builds.
+  - A Linux no-keyring warning.
+
+### Not done in Wave 4 (security)
+- RS4.4 code signing and fuses (needs certificates).
+- Desktop secrets over IPC instead of env (small gain; see the worklog).
+
+### Behavior changes to know
+- Adding a sync server at a public `http://` address is refused; use https.
+- The remote MCP answers 401 for a bad token before reading the request, and 429/503 when a token or the server is busy.
+- Desktop project files over 100 MB are refused.
