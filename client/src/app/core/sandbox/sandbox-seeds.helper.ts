@@ -49,6 +49,7 @@ export async function prepareSandbox(
    const file = (await load()).default as ProjectExportFile;
    // Code blocks are sized from the measured code font: make sure it has loaded.
    await waitForCodeFont();
+   await sandboxes.ready();
    const id = sandboxes.create(structuredClone(file), key, { viewOnly });
    writeStored(key, id);
    return id;

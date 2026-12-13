@@ -1,37 +1,31 @@
-import { HttpErrorResponse, HttpInterceptorFn, HttpResponse } from '@angular/common/http';
-import { inject } from '@angular/core';
-import { defer, of, throwError } from 'rxjs';
+import { HttpInterceptorFn } from '@angular/common/http';
+import { EnvironmentInjector, inject } from '@angular/core';
+import { from, switchMap } from 'rxjs';
 import { runtimeConfig } from '../config/runtime-config';
-import { SandboxBackendService, SandboxError } from './sandbox-backend.service';
+import { sandboxMayHandle } from './sandbox-presence';
+
+type SandboxRoute = typeof import('./sandbox-route');
+/** The backend module once imported (later requests are routed synchronously). */
+let loaded: SandboxRoute | null = null;
 
 /**
  * Serves API requests for the canvas guide's sandbox projects from the browser
  * (SandboxBackendService) so sandbox edits never reach the server. Everything
- * else passes through untouched.
+ * else passes through untouched. The backend is imported the first time a request
+ * may be a sandbox's, so it stays out of the startup bundle.
  */
 export const sandboxInterceptor: HttpInterceptorFn = (req, next) => {
    const base = runtimeConfig.apiBaseUrl;
    if (!req.url.startsWith(base)) return next(req);
    const path = req.url.slice(base.length);
-   const backend = inject(SandboxBackendService);
-
-   // Media for sandbox elements.
-   const img = /^\/images\/([^/?]+)/.exec(path);
-   if (img && req.method === 'GET') {
-      const blob = backend.image(img[1]);
-      return blob ? of(new HttpResponse({ status: 200, body: blob, url: req.url })) : next(req);
-   }
-
-   let result: { body: unknown } | undefined;
-   try {
-      result = backend.handle(req.method, path, req.body);
-   } catch (err) {
-      const status = err instanceof SandboxError ? err.status : 500;
-      const message = err instanceof Error ? err.message : 'Sandbox error';
-      return throwError(() => new HttpErrorResponse({ status, error: { message }, url: req.url }));
-   }
-   if (!result) return next(req);
-   const body = result.body;
-   // Async like a real request, so callers never see a synchronous emission.
-   return defer(() => Promise.resolve(new HttpResponse({ status: 200, body, url: req.url })));
+   if (!sandboxMayHandle(path)) return next(req);
+   const injector = inject(EnvironmentInjector);
+   const route = (m: SandboxRoute) => m.routeThroughSandbox(injector.get(m.SandboxBackendService), req, path, next);
+   if (loaded) return route(loaded);
+   return from(import('./sandbox-route')).pipe(
+      switchMap((m) => {
+         loaded = m;
+         return route(m);
+      })
+   );
 };

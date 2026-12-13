@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { CodeBlockSizer } from './code-block-sizer';
+import { markSandboxActive } from './sandbox-presence';
 import type { CanvasElementModel, ProjectExportFile, ProjectGraphResponse, RelationshipModel, SchemaModel, TableModel } from '@devdesigner/shared';
 import { parseProjectExport } from '@devdesigner/shared';
 import { assertColors, assertContentRules, type Dict, isSandboxId, patch, SANDBOX_PREFIX, SandboxError, type SandboxProject, uuid } from './sandbox.helpers';
@@ -21,7 +22,16 @@ export class SandboxBackendService {
    private readonly projects = new Map<string, SandboxProject>();
    private readonly saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+   constructor() {
+      markSandboxActive();
+   }
+
    // ------------------------------------------------------------------ lifecycle
+
+   /** Loads the code-block measurement `create()` uses; await it first. */
+   ready(): Promise<void> {
+      return this.codeSizer.ready();
+   }
 
    /** Create a sandbox project from a project export file (fresh ids, like a server import). */
    create(file: ProjectExportFile, key: string, opts: { viewOnly?: boolean } = {}): string {

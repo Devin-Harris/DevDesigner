@@ -1,4 +1,4 @@
-import { ApplicationConfig, inject, provideAppInitializer, provideZonelessChangeDetection } from '@angular/core';
+import { ApplicationConfig, inject, Injector, provideAppInitializer, provideZonelessChangeDetection } from '@angular/core';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
@@ -8,10 +8,11 @@ import { shareTokenInterceptor } from './core/http/interceptors/share-token.inte
 import { sandboxInterceptor } from './core/sandbox/sandbox.interceptor';
 import { provideErrorTelemetry } from './core/telemetry/error-telemetry';
 import { FontMetricsService } from './features/editor/services/font-metrics.service';
-import { EditorProjectPictureRenderer } from './features/editor/services/editor-project-picture-renderer.service';
-import { ProjectPictureRenderer } from './shared/features/projects-overlay/services/project-picture-renderer';
-import { CodeBlockSizer } from './core/sandbox/code-block-sizer';
-import { EditorCodeBlockSizer } from './features/editor/services/editor-code-block-sizer.service';
+import {
+   LazyProjectPictureRenderer,
+   ProjectPictureRenderer,
+} from './shared/features/projects-overlay/services/project-picture-renderer';
+import { CodeBlockSizer, LazyCodeBlockSizer } from './core/sandbox/code-block-sizer';
 
 /**
  * Application providers. Zoneless change detection is the default in Angular 22,
@@ -21,10 +22,31 @@ import { EditorCodeBlockSizer } from './features/editor/services/editor-code-blo
  */
 export const appConfig: ApplicationConfig = {
    providers: [
-      // Project thumbnails are drawn by the editor's renderer (shared/ only knows the abstraction).
-      { provide: ProjectPictureRenderer, useExisting: EditorProjectPictureRenderer },
+      // Project thumbnails are drawn by the editor's renderer (shared/ only knows the
+      // abstraction). Imported on first use: it stays out of the startup bundle.
+      {
+         provide: ProjectPictureRenderer,
+         useFactory: () => {
+            const injector = inject(Injector);
+            return new LazyProjectPictureRenderer(() =>
+               import('./features/editor/services/editor-project-picture-renderer.service').then((m) =>
+                  injector.get(m.EditorProjectPictureRenderer)
+               )
+            );
+         },
+      },
       // The sandbox (guide/home examples) sizes code blocks with the editor's measurement.
-      { provide: CodeBlockSizer, useExisting: EditorCodeBlockSizer },
+      {
+         provide: CodeBlockSizer,
+         useFactory: () => {
+            const injector = inject(Injector);
+            return new LazyCodeBlockSizer(() =>
+               import('./features/editor/services/editor-code-block-sizer.service').then((m) =>
+                  injector.get(m.EditorCodeBlockSizer)
+               )
+            );
+         },
+      },
       provideZonelessChangeDetection(),
       provideRouter(routes),
       provideAnimationsAsync(),

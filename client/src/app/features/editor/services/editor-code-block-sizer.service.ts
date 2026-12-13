@@ -6,6 +6,10 @@ import { codeElementContentSize } from '../helpers/render';
 /** The editor's code-block measurement, for the sandbox (bound in `app.config.ts`). */
 @Injectable({ providedIn: 'root' })
 export class EditorCodeBlockSizer extends CodeBlockSizer {
+   ready(): Promise<void> {
+      return Promise.resolve();
+   }
+
    size(el: CanvasElementModel): { width: number; height: number } {
       return codeElementContentSize(el);
    }
