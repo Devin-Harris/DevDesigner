@@ -156,12 +156,11 @@ export function withProjectElementsMethods() {
       type<ProjectInternalsWith<{ _placement: SlidePlacement }>>(),
       withProps((store) => ({ _elementOps: createElementOps(store) })),
       withMethods((store) => {
-         const { setSchema, mapElement, mapDiagram } = store._schema;
-         const { runSave, stage, patchTableLocal, patchDiagramLocal } = store._queue;
+         const { setSchema, mapElement } = store._schema;
+         const { stage, patchTableLocal, patchDiagramLocal } = store._queue;
          // Undo/redo can re-create an element under a new id; closures refer to the original id
          // and resolve it through the history alias chain at run time.
          const { push: pushHistory, rid, aliasTo } = store._history;
-         const { sequenceApi } = store._api;
          const { createElementRaw, updateElementRaw, deleteElementRaw } = store._elementOps;
 
          const methods = {
@@ -547,15 +546,8 @@ export function withProjectElementsMethods() {
                if (orderedIds.some((id, i) => id !== currentIds[i])) {
                   this.reorderElements(orderedIds);
                }
-               const projectId = store.projectId();
-               for (const c of changes) {
-                  mapDiagram(c.id, (d) => ({ ...d, zIndex: c.zIndex }));
-                  if (projectId) {
-                     void runSave(() =>
-                        firstValueFrom(sequenceApi.updateDiagram(projectId, c.id, { zIndex: c.zIndex }))
-                     );
-                  }
-               }
+               // Staged with the element reorder: one PATCH /batch, not one request per diagram (PN-8).
+               for (const c of changes) patchDiagramLocal(c.id, { zIndex: c.zIndex });
             },
          };
          return methods;

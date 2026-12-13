@@ -1,5 +1,4 @@
 import { patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals';
-import { firstValueFrom } from 'rxjs';
 import type { GroupAssignment, GroupItemKind } from '../models/project-state.model';
 import type { ProjectInternals } from './project-internals';
 
@@ -12,9 +11,8 @@ export function withProjectSelectionMethods() {
       type<ProjectInternals>(),
       withMethods((store) => {
          const { mapTable, mapElement, mapDiagram } = store._schema;
-         const { runSave } = store._queue;
+         const { stage } = store._queue;
          const { push: pushHistory, rid } = store._history;
-         const { tablesApi, elementsApi, sequenceApi } = store._api;
 
          interface Sel {
             tableIds: string[];
@@ -118,29 +116,22 @@ export function withProjectSelectionMethods() {
             return g ?? null;
          }
 
-         /** Apply group membership locally, then persist each item (no history). */
+         /**
+          * Apply group membership locally and stage it (no history): every item of a
+          * group/ungroup goes out in one PATCH /batch, rolled back together if refused (PN-8).
+          */
          async function applyGroupAssignments(list: GroupAssignment[]): Promise<void> {
-            const projectId = store.projectId();
             for (const a of list) {
                const value = a.groupId ?? undefined;
+               // Stage before the local change, so the checkpoint holds the old value.
+               stage(a.kind === 'table' ? 'tables' : a.kind === 'element' ? 'elements' : 'diagrams', a.id, {
+                  groupId: a.groupId,
+               });
                if (a.kind === 'table') mapTable(a.id, (t) => ({ ...t, groupId: value }));
                else if (a.kind === 'element') mapElement(a.id, (e) => ({ ...e, groupId: value }));
                else mapDiagram(a.id, (d) => ({ ...d, groupId: value }));
             }
-            await Promise.all(
-               list.map((a) => {
-                  const patch = { groupId: a.groupId };
-                  if (a.kind === 'table') {
-                     return runSave(() => firstValueFrom(tablesApi.update(a.id, patch)));
-                  }
-                  if (a.kind === 'element') {
-                     return runSave(() => firstValueFrom(elementsApi.update(a.id, patch)));
-                  }
-                  return projectId
-                     ? runSave(() => firstValueFrom(sequenceApi.updateDiagram(projectId, a.id, patch)))
-                     : Promise.resolve();
-               })
-            );
+            return Promise.resolve();
          }
 
          /** Keep the entered group only when the diagram being selected belongs to it. */

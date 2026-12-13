@@ -633,6 +633,29 @@ describe('ProjectStore optimistic saves', () => {
          expect(leave()).toBe(false);
       });
 
+      it('groups a selection in one PATCH /batch (PN-8)', async () => {
+         const { store, api } = createStore({ tables: [table('t1')], elements: [element('e1'), element('e2')] });
+         store.selectElement('e1');
+         store.selectElement('e2', true);
+         store.selectTable('t1', true);
+         await store.groupSelection();
+         await jest.advanceTimersByTimeAsync(400);
+
+         expect(api.projects.batch).toHaveBeenCalledTimes(1);
+         const body = api.projects.batch.mock.calls[0][1] as {
+            tables: { id: string; groupId: string }[];
+            elements: { id: string; groupId: string }[];
+         };
+         const gid = body.elements[0].groupId;
+         expect(gid).toEqual(expect.any(String));
+         expect(body.elements.map((e) => [e.id, e.groupId])).toEqual([
+            ['e1', gid],
+            ['e2', gid],
+         ]);
+         expect(body.tables).toEqual([{ id: 't1', groupId: gid }]);
+         expect(api.elements.update).not.toHaveBeenCalled();
+      });
+
       it('merges rapid moves of a row into one PATCH /batch after 400ms idle', async () => {
          const { store, api } = createStore({ elements: [element('e1')] });
          store.moveElement('e1', 10, 10);
