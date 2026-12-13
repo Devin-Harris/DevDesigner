@@ -28,6 +28,8 @@ export const RT_EVENTS = {
   // server -> clients
   roster: 'presence:roster',
   cursor: 'presence:cursor',
+  /** Every cursor that moved in a room during one tick, as ONE frame (perf round 2, PS-9). */
+  cursors: 'presence:cursors',
   selection: 'presence:selection',
   laser: 'presence:laser',
   present: 'presence:present',

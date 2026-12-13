@@ -65,6 +65,12 @@ export class SyncRelay {
         list.filter((p) => p && p.id !== socket.id),
       );
     });
+    // A server that coalesces cursors sends them as one list per tick (perf round 2, PS-9).
+    socket.on(RT_EVENTS.cursors, (list: Array<{ participantId?: unknown }>) => {
+      if (!Array.isArray(list)) return;
+      const others = list.filter((c) => c && c.participantId !== socket.id);
+      if (others.length) this.gateway.relayRemotePresence(projectId, RT_EVENTS.cursors, others);
+    });
     for (const event of [RT_EVENTS.cursor, RT_EVENTS.selection, RT_EVENTS.laser]) {
       socket.on(event, (payload: { participantId?: unknown }) => {
         if (payload && payload.participantId !== socket.id) {

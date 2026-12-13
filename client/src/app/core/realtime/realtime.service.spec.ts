@@ -124,3 +124,16 @@ describe('RealtimeService reconnect resync (perf round 2, PN-5)', () => {
       expect(sink.resync).toHaveBeenCalledTimes(1);
    });
 });
+
+describe('RealtimeService cursor frames (perf round 2, PS-9)', () => {
+   it("applies a room frame of cursors in one update and hides this tab's own", () => {
+      const rt = connect();
+      handlers.get(RT_EVENTS.roster)!([person('me'), person('a'), person('b')]);
+      handlers.get(RT_EVENTS.cursors)!([
+         { participantId: 'a', x: 1, y: 2 },
+         { participantId: 'b', x: 3, y: 4 },
+         { participantId: 'me', x: 9, y: 9 },
+      ]);
+      expect(rt.remoteCursors().map((c) => c.participantId).sort()).toEqual(['a', 'b']);
+   });
+});

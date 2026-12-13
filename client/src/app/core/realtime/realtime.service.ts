@@ -123,6 +123,15 @@ export class RealtimeService {
       socket.on(RT_EVENTS.cursor, (cursor: PresenceCursor) => {
          this._cursors.update((m) => ({ ...m, [cursor.participantId]: cursor }));
       });
+      // One frame per room tick with every cursor that moved (perf round 2, PS-9).
+      socket.on(RT_EVENTS.cursors, (list: PresenceCursor[]) => {
+         if (!Array.isArray(list) || !list.length) return;
+         this._cursors.update((m) => {
+            const next = { ...m };
+            for (const cursor of list) next[cursor.participantId] = cursor;
+            return next;
+         });
+      });
       socket.on(RT_EVENTS.selection, (selection: PresenceSelection) => {
          this._selections.update((m) => ({ ...m, [selection.participantId]: selection }));
       });

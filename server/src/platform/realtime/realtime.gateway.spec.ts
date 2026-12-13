@@ -20,6 +20,7 @@ import { ApiTokenService } from '../../identity/auth/api-token.service';
 import { originClientIdOf } from '../http/caller';
 import { RealtimeGateway } from './realtime.gateway';
 import { RealtimePublisher } from './realtime.publisher';
+import { CURSOR_TICK_MS } from './realtime-limits';
 
 /**
  * End-to-end gateway tests over a real socket.io server on an ephemeral port.
@@ -338,31 +339,48 @@ describe('RealtimeGateway', () => {
       const sender = await connect({ projectId: 'p1' });
       const peer = await connect({ projectId: 'p1' });
       const selections = collect(peer, RT_EVENTS.selection);
-      const cursors = collect(peer, RT_EVENTS.cursor);
+      const cursors = collect(peer, RT_EVENTS.cursors);
       sender.emit(RT_EVENTS.selection, { tableIds: [{ evil: true }], relationshipIds: [] });
       sender.emit(RT_EVENTS.selection, { tableIds: Array(501).fill('t'), relationshipIds: [] });
       sender.emit(RT_EVENTS.selection, { tableIds: ['x'.repeat(65)], relationshipIds: [] });
       sender.emit(RT_EVENTS.cursor, { x: 'NaN', y: 1 });
       sender.emit(RT_EVENTS.cursor, { x: Infinity, y: 1 });
       await settle();
+      await new Promise((r) => setTimeout(r, CURSOR_TICK_MS * 2));
       expect(selections).toHaveLength(0);
       expect(cursors).toHaveLength(0);
     });
 
-    it('caps a cursor flood at the burst size', async () => {
+    it('sends a cursor flood as a few per-room frames holding the latest position (PS-9)', async () => {
       const sender = await connect({ projectId: 'p1' });
       const peer = await connect({ projectId: 'p1' });
-      const cursors = collect(peer, RT_EVENTS.cursor);
-      // A selection sent after the flood is a marker: socket.io keeps order per socket and
-      // selections have their own bucket, so once the peer sees it every cursor relay the
-      // server made has arrived. No fixed sleep, so a slow machine can't make this flaky.
-      const marker = new Promise((r) => peer.once(RT_EVENTS.selection, r));
+      const frames = collect<Array<{ participantId: string; x: number }>>(peer, RT_EVENTS.cursors);
       for (let i = 0; i < 500; i++) sender.emit(RT_EVENTS.cursor, { x: i, y: i });
-      sender.emit(RT_EVENTS.selection, { tableIds: ['done'], relationshipIds: [] });
-      await marker;
-      expect(cursors.length).toBeGreaterThan(0);
-      // Burst 60 + refill while the flood is processed (generous for slow machines).
-      expect(cursors.length).toBeLessThan(500 / 2);
+      // Wait until a frame holds the last position the server accepted (it stops moving).
+      let last = -1;
+      for (let tries = 0; tries < 40; tries++) {
+        await new Promise((r) => setTimeout(r, CURSOR_TICK_MS * 2));
+        const x = frames.at(-1)?.[0]?.x ?? -1;
+        if (x === last && x >= 0) break;
+        last = x;
+      }
+      expect(frames.length).toBeGreaterThan(0);
+      // One frame per tick, not one per sample (and the per-socket bucket still caps samples).
+      expect(frames.length).toBeLessThan(40);
+      for (const frame of frames) expect(frame).toHaveLength(1);
+    });
+
+    it('puts every moving cursor in a room into one frame', async () => {
+      const a = await connect({ projectId: 'p1' });
+      const b = await connect({ projectId: 'p1' });
+      const watcher = await connect({ projectId: 'p1' });
+      const frames = collect<Array<{ participantId: string }>>(watcher, RT_EVENTS.cursors);
+      a.emit(RT_EVENTS.cursor, { x: 1, y: 1 });
+      b.emit(RT_EVENTS.cursor, { x: 2, y: 2 });
+      await new Promise((r) => setTimeout(r, CURSOR_TICK_MS * 4));
+      const seen = new Set(frames.flat().map((c) => c.participantId));
+      expect(seen.size).toBe(2);
+      expect(frames.length).toBeLessThanOrEqual(2);
     });
 
     it('coalesces a selection burst and still delivers the latest one', async () => {

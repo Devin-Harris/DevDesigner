@@ -29,6 +29,8 @@ export const HANDSHAKE_BUDGET = { rate: 1, burst: 60 } as const;
 const MAX_HANDSHAKE_BUCKETS = 10_000;
 /** A room's roster goes out at most once per this many ms; joins/leaves in between coalesce. */
 export const ROSTER_MIN_INTERVAL_MS = 250;
+/** Cursor samples are sent to a room at most this often, all of them in one frame (PS-9). */
+export const CURSOR_TICK_MS = 50;
 /** How often every open socket's access is re-checked (expired links, sessions). */
 export const REAUTHORIZE_INTERVAL_MS = 5 * 60_000;
 

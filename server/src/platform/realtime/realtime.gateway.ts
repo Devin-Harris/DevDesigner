@@ -44,6 +44,7 @@ import { track } from '../analytics/track';
 import {
   DEFLATE_THRESHOLD_BYTES,
   MAX_SOCKETS_PER_IP,
+  CURSOR_TICK_MS,
   MAX_SOCKETS_PER_PROJECT,
   MAX_SOCKETS_PER_SHARE_TOKEN,
   MAX_SOCKET_MESSAGE_BYTES,
@@ -170,6 +171,9 @@ export class RealtimeGateway
   /** Rooms whose roster went out less than ROSTER_MIN_INTERVAL_MS ago, and which changed since. */
   private readonly rosterTimers = new Map<string, NodeJS.Timeout>();
   private readonly rosterDirty = new Set<string>();
+  /** Each room's latest cursor per participant, sent on the next tick (perf round 2, PS-9). */
+  private readonly pendingCursors = new Map<string, Map<string, PresenceCursor>>();
+  private cursorTimer: NodeJS.Timeout | null = null;
   private reauthorizeTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -192,6 +196,8 @@ export class RealtimeGateway
     if (this.reauthorizeTimer) clearInterval(this.reauthorizeTimer);
     for (const timer of this.rosterTimers.values()) clearTimeout(timer);
     this.rosterTimers.clear();
+    if (this.cursorTimer) clearTimeout(this.cursorTimer);
+    this.pendingCursors.clear();
   }
 
   async handleConnection(client: Socket): Promise<void> {
@@ -355,11 +361,33 @@ export class RealtimeGateway
     }
     const payload: PresenceCursor = { participantId: data.participant.id, ...cursor };
     this.localPresence?.(data.projectId, RT_EVENTS.cursor, cursor);
-    data.limiter.relay(
-      'cursor',
-      () => client.to(roomOf(data.projectId)).emit(RT_EVENTS.cursor, payload),
-      false,
-    );
+    data.limiter.relay('cursor', () => this.queueCursor(data.projectId, payload), false);
+  }
+
+  /**
+   * Cursors go out once per CURSOR_TICK_MS per room, every participant's latest position
+   * in ONE frame (perf round 2, PS-9): with N people moving, each socket used to get
+   * N frames per sample period. The sender's own entry rides along; clients skip it.
+   */
+  private queueCursor(projectId: string, cursor: PresenceCursor): void {
+    let room = this.pendingCursors.get(projectId);
+    if (!room) {
+      room = new Map();
+      this.pendingCursors.set(projectId, room);
+    }
+    room.set(cursor.participantId, cursor);
+    if (!this.cursorTimer) {
+      this.cursorTimer = setTimeout(() => this.flushCursors(), CURSOR_TICK_MS);
+      this.cursorTimer.unref?.();
+    }
+  }
+
+  private flushCursors(): void {
+    this.cursorTimer = null;
+    for (const [projectId, room] of this.pendingCursors) {
+      this.server.to(roomOf(projectId)).emit(RT_EVENTS.cursors, [...room.values()]);
+    }
+    this.pendingCursors.clear();
   }
 
   /** Relay a laser-pointer sample to the room. Ephemeral: never stored or persisted. */
