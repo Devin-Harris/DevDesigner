@@ -6,8 +6,9 @@ set -e
 DB_FILE="${DATABASE_PATH:-devdesigner.sqlite}"
 
 if [ -n "$DB_ADMIN_PASSWORD" ]; then
-  READ_ONLY=""
-  [ "$DB_ADMIN_READ_ONLY" = "true" ] && READ_ONLY="--read-only"
+  # Read-only unless explicitly opened up with DB_ADMIN_READ_ONLY=false.
+  READ_ONLY="--read-only"
+  [ "$DB_ADMIN_READ_ONLY" = "false" ] && READ_ONLY=""
   SQLITE_WEB_PASSWORD="$DB_ADMIN_PASSWORD" /opt/sqlite-web/bin/sqlite_web "$DB_FILE" \
     --host 127.0.0.1 --port "${DB_ADMIN_PORT:-8081}" --url-prefix /_db \
     --password --no-browser $READ_ONLY &

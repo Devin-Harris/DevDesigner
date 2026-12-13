@@ -20,6 +20,12 @@ describe('validateEnv', () => {
     expect(env.ADMIN_EMAILS).toBe('');
   });
 
+  it('refuses a short DB_ADMIN_PASSWORD (security round 2, AZ-7)', () => {
+    expect(() => validateEnv({ DB_ADMIN_PASSWORD: 'hunter2' })).toThrow(/DB_ADMIN_PASSWORD/);
+    expect(() => validateEnv({ DB_ADMIN_PASSWORD: 'p'.repeat(32) })).not.toThrow();
+    expect(() => validateEnv({})).not.toThrow();
+  });
+
   it('normalizes ADMIN_EMAILS and rejects non-emails', () => {
     expect(
       validateEnv({ ADMIN_EMAILS: ' Ada@Example.com, ,bob@x.io,ada@example.com ' }).ADMIN_EMAILS,

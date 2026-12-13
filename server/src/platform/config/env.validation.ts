@@ -6,6 +6,8 @@
 
 export const DEFAULT_JWT_SECRET = 'change-me-in-production';
 const MIN_PROD_SECRET_LENGTH = 32;
+/** The /_db GUI's password guards the whole database: no short ones (security round 2, AZ-7). */
+export const MIN_DB_ADMIN_PASSWORD_LENGTH = 32;
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 const SAME_SITE = ['lax', 'strict', 'none'] as const;
 
@@ -139,6 +141,11 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     } else if (jwtSecret.length < MIN_PROD_SECRET_LENGTH) {
       errors.push(`JWT_SECRET must be at least ${MIN_PROD_SECRET_LENGTH} characters in production`);
     }
+  }
+
+  const dbAdminPassword = typeof raw['DB_ADMIN_PASSWORD'] === 'string' ? raw['DB_ADMIN_PASSWORD'] : '';
+  if (dbAdminPassword !== '' && dbAdminPassword.length < MIN_DB_ADMIN_PASSWORD_LENGTH) {
+    errors.push(`DB_ADMIN_PASSWORD must be at least ${MIN_DB_ADMIN_PASSWORD_LENGTH} characters (or unset to turn the database GUI off)`);
   }
 
   const fraction = (key: string, fallback: number): number => {
