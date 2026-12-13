@@ -14,6 +14,7 @@ import {
   StreamableFile,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ExportLimiter } from './export-limiter';
 import type {
   ImportIntoProjectResponse,
   ProjectExportFile,
@@ -48,6 +49,9 @@ import { UpdateThemesDto } from './dto/update-themes.dto';
  */
 @Controller('projects')
 export class ProjectsController {
+  /** One export per project and level at a time, two in all (security round 2, DS-5). */
+  private readonly exports = new ExportLimiter<ProjectExportFile>();
+
   constructor(
     private readonly projects: ProjectsService,
     private readonly graphs: GraphCache,
@@ -160,7 +164,7 @@ export class ProjectsController {
   export(
     @ProjectAccess() { projectId, accessLevel }: ResolvedProjectAccess,
   ): Promise<ProjectExportFile> {
-    return this.projects.exportProject(projectId, accessLevel);
+    return this.exports.run(`${projectId}:${accessLevel}`, () => this.projects.exportProject(projectId, accessLevel));
   }
 
   @Get(':projectId')
