@@ -147,3 +147,100 @@ Commits on `audit/perf-r2` (rebased onto security Wave 2). `npm run verify` gree
 ### Tested by hand
 - The keepalive probe above.
 - **Your :4242 tab is blank again** with `does not provide an export named 'scrubQueryString'`. It's the same stale Vite prebundle of `@devdesigner/shared`. To fix it: stop `ng serve`, delete `client/.angular/cache`, then start it again.
+
+## Wave 3 security (2026-12-13)
+
+Commits on `audit/security-r2`:
+- `aedad7e` RS3.1 realtime limits;
+- `a530451` RS3.2 live frames;
+- `fb094c1` RS3.3 same-origin embeds + desktop gesture gate;
+- `f58b332` RS3.4 content robustness;
+- `daf66fe` RS3.5 sign-out wipe.
+
+Done in a separate git worktree (in my scratchpad), so your dev servers kept serving `audit/perf-r2` the whole time. Switching branches in your checkout is what stopped `:3000` in Wave 2.
+
+### Choices made along the way
+- **RS3.1 handshake budget:** burst 60, then 1 per second per address. That is generous enough for an office behind one NAT reconnecting after a deploy, and it still stops a reconnect flood. The address now follows `TRUST_PROXY_HOPS` like Express. With 0 hops (self-host, desktop) `X-Forwarded-For` is ignored, so it can't be forged.
+- **Viewer caps:**
+  - 50 view-only sockets per share link.
+  - The last 20 of a room's 200 slots are kept for the owner and editors.
+  - Sockets that came in with an edit link aren't capped per link (editors are trusted more).
+- **Rosters** are coalesced to at most one per 250 ms per room. A presenter's slide change can reach followers up to 250 ms later when several things change at once. A single change still goes out at once.
+- **Not done in RS3.1:** roster diffs (every client would need a protocol change) and a per-room cursor/laser budget (that is perf RP3.12's coalescing).
+- **RS3.2 live frames:**
+  - Anyone but the owner sees a card with the page's host and a "Load page" button. Nothing is fetched until they click, and private/localhost addresses get a warning.
+  - Frames shown to non-owners keep a small host label.
+  - The sandbox lost `clipboard-read`, `allow-popups-to-escape-sandbox`, `allow-modals` and `allow-downloads`. If you embed something that needs `alert()` or downloads, it won't work in a frame any more. I didn't add an owner opt-in.
+  - The reachability probe stays for the owner and runs for viewers only after they click. The iframe makes the same request anyway at that point.
+- **RS3.3 same-origin embeds:**
+  - Refused on the client and on the server, against `CORS_ORIGIN`, `PUBLIC_APP_URL` and `PUBLIC_API_URL`.
+  - While there, I found that **batch patches skipped the live-frame URL check entirely**. They now apply the same rule. The client never framed a bad URL, so this wasn't exploitable through the app.
+  - Desktop: Electron doesn't say whether a `window.open` came from a gesture, so external links open only within 5 s of a click, tap or key press in the window.
+- **RS3.4 SVG sanitizer:**
+  - The audit asked for "no `<style>`" and "hrefs only `#` and `data:image/`". The slide builder itself emits `<style>` (embedded fonts) and `<a href="https://…">` (text links), so the literal version would break present mode.
+  - What I did instead:
+    - an allow-list of the builder's SVG elements (SMIL is gone entirely);
+    - `<style>` kept only without `@import` and with `data:`/`#`/http(s) urls only;
+    - image/use hrefs limited to `#` or `data:image/`;
+    - http(s) allowed only on `<a>`.
+- **RS3.4 grids:** bad cell styles are dropped on read (so old data can't hurt), and the server refuses writes with bad colors (single and batch). The sandbox backend mirrors all the new rules, and the guide/home seeds still parse.
+- **RS3.5 sign-out:** the simplest complete wipe is a fresh page load after signing out. Before it, browser storage forgets the last project, per-project views, live-frame choices and the OAuth nonce. Theme and toolbar layout stay.
+
+### Owner to-dos from this wave
+- **`frame-ancestors 'self'` for the hosted client:** its static host is configured in Railway, not in this repo. Add the header there, or decide D1 (the API serving the client same-origin), which covers it.
+
+### Deferred
+- The desktop 250 MB renderer-side file parse (CL-9, second half).
+
+### Rebase
+`audit/perf-r2` was rebased onto `audit/security-r2` after the Wave 3 security push. Every code commit applied cleanly. The only conflict was the order of sections in CHANGELOG.md.
+
+## Wave 3 performance (2026-12-13)
+
+Commits on `audit/perf-r2`:
+- `bd983c1` RP2.4 reconnect resync;
+- `7264db3` RP1.11 deflate;
+- `2d914c0` RP3.12 cursor frames;
+- `be32c51` RP2.8 revision in the transaction;
+- `ea3500d` RP2.9 batch write path;
+- the RP3.10 part (present window).
+
+### Choices made along the way
+- **RP2.4:**
+  - The `session` event carries the project's revision when the socket joined, and every broadcast carries the revision after it.
+  - A tab that reconnects and sees a revision it hasn't seen does three things in order:
+    1. sends its pending saves;
+    2. waits for the write chain to drain;
+    3. re-reads the graph, which is a 304 when nothing changed.
+  - The personal viewport is kept, and the shared home view and themes are refreshed.
+  - If the user edits while the re-read is in flight, the answer is dropped instead of overwriting their edit. The next reconnect or remote change catches up.
+  - A tab whose own write moved the revision while it was disconnected also re-reads, which is harmless.
+- **RP3.12:**
+  - Cursors go to a room once per 50 ms, every participant's latest position in one `presence:cursors` frame. The sender's own entry rides along and clients skip it.
+  - The per-socket sample limiter still applies.
+  - Laser samples are not coalesced, because trails need every point.
+  - The desktop relay forwards the list, and the client still understands the old single-cursor event (for an older server behind a desktop link).
+- **RP2.8:**
+  - `PATCH /batch` bumps the revision as the last statement of its transaction. The spec checks it really runs inside the open SQLite transaction.
+  - The single-entity routes still bump after commit. They're the rare path now that the editor stages through the batch.
+  - The `themesJson` split (the other half of PS-2) is RP5.1.
+- **RP2.9:**
+  - Rows that changed the same columns share one SQL text, prepared once per batch through the driver's statement cache.
+  - Values are converted by TypeORM's own `preparePersistentValue`, and `updatedAt` / `version` are set exactly as `EntityManager.update` sets them (I checked its source).
+  - Move and resize entries skip class-validator only when every key is one whose sole DTO rule is `@IsNumber()`, with a finite number. Anything else is still fully validated, and a spec covers the string and unknown-key cases.
+  - Measured on a 2,000-element move batch: about **215 ms down to about 85 ms**.
+- **RP3.10 (part):** present mode mounts only the current slide ±1. The rest of each deck's pictures stay as blob URLs, not decoded images.
+
+### Deferred, and why
+- **RP2.6, batch `creates`:**
+  - It needs each service's create checks (images/embeds/grids, quotas, refs, client ids) refactored into a form that runs inside the batch transaction. That is a new write surface the plan wants security to review.
+  - Its consumers, the rest of RP2.2 on the client and MCP PM-6, are not built yet.
+  - Best done together with the MCP work in Wave 4.
+- **RP3.10, the rest (progressive first-slide render, `decode()` ahead):** the present component assumes every slide is rendered, so this needs browser testing.
+- **RP3.11, morph persistent nodes:** L-sized, and the plan says to do it last. It needs the browser.
+
+### Not tested by hand
+- **Your :4242 is still serving the stale Vite prebundle** (now `does not provide an export named 'gridTextError'`), so I couldn't check the present window or a reconnect in the browser. Stop `ng serve`, delete `client/.angular/cache`, and start it again.
+- **Worth a quick check:**
+  - present a deck and step through, then jump from the grid;
+  - with two tabs open, take one offline (DevTools) and edit in the other, then bring the first back: it should catch up.

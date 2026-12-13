@@ -579,6 +579,17 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Embedding DevDesigner's own URL in a live frame is refused.
 - Signing out reloads the app.
 
+### Performance (`audit/perf-r2`)
+- **RP2.4 / PN-5:** a tab whose socket reconnects with a revision it hasn't seen sends its pending saves and then re-reads the project (a 304 when nothing changed). Changes made while it was offline used to never arrive.
+- **RP1.11 / PS-9:** socket compression without context takeover, at level 3. Idle sockets no longer each hold a zlib window.
+- **RP3.12 / PS-9:** cursors go to a room once per 50 ms, all in one frame.
+- **RP2.8 / PS-2 (part):** a batch edit and its revision bump commit together, once.
+- **RP2.9 / PS-7:** batch rows share prepared UPDATEs by changed-column set, moves skip class-validator, and analytics tallies a batch. A 2,000-element move went from ~215 ms to ~85 ms.
+- **RP3.10 (part) / PR-7:** present mode keeps only the current slide ±1 mounted.
+
+### Not done in Wave 3 (performance)
+- RP2.6 batch `creates` (security review; consumers come with Wave 4 MCP).
+- RP3.10 progressive deck render; RP3.11 morph persistent nodes (browser work).
 ## Wave 4: MCP and desktop hardening, load and caching
 
 ### Security (`audit/security-r2`)
