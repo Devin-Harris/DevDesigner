@@ -511,6 +511,40 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - A big upload, import or batch without `Content-Length` (chunked) gets 411. Browsers, the MCP server and the desktop app all send it.
 - An import that exceeds a cap fails with a message naming the array and its limit.
 
+### Performance (`audit/perf-r2`)
+
+**Server**
+- **RP1.5 / PN-1:** CORS preflights are cached for 2 h (`Access-Control-Max-Age: 7200`), so the hosted web app pays one per URL per 2 h instead of one per request.
+- **RP1.13 / PS-10:** the self-host/desktop static client is compressed, and hashed bundles (`main-AB12CD34.js`) are served `immutable` for a year.
+- **RP1.14 / PS-11:** uploads check the stored file by size instead of hashing it again (the sha256 is computed once on the way in). The media migration still checks hashes.
+- **RP1.10 / PS-7, PS-13:**
+  - Element, table and diagram creates no longer read the whole project row first.
+  - Batch delete checks load ids only.
+- **RP1.9 / PS-6:**
+  - Import inserts are multi-row (up to the 10,000 bound-variable limit) and skip TypeORM's re-select.
+  - The analytics purge deletes in batches of 5,000 and yields between them, instead of one long transaction.
+- **RP1.12 / PS-1, PS-16: desktop sync.**
+  - The forwarding proxy passes `If-None-Match` to the server and the server's `ETag` back, so reopening a server-backed project is a 304.
+  - A 10 s sync pass that finds nothing to do no longer rewrites the link row.
+
+**Client**
+- **RP2.1 / PN-3: deleting a selection is one request.** Deletes queued back to back go out as one `PATCH /batch { deletes }`. Any other write closes the group, so order is kept. If the batch is refused, each row falls back to its own DELETE, as before. A single delete still uses its own route.
+- **RP2.3 / PN-4 (part): edits survive closing the tab.**
+  - Hiding or closing the page sends the staged batch at once as a `keepalive` request, which the browser completes after the page is gone.
+  - The browser asks before leaving only while an ordinary write is still unsent. This prompt never appears on desktop.
+- **RP2.2 / PN-8 (part):** group/ungroup and diagram z-order are staged, so each is one `PATCH /batch` on the write queue with rollback. They used to be N parallel PATCHes outside the queue.
+- **RP1.12 / PN-13:** the desktop sync UI polls one endpoint instead of three, and only while the window is visible and a server is set up. It backs off to 60 s on errors and ignores identical answers.
+
+### Not done in Wave 2 (performance)
+- **RP2.2 rest:**
+  - column reorder as a batch section;
+  - `duplicateTable` and the undo restores through `/clone`;
+  - the sequence starter;
+  - deleting `duplicateSequence`.
+
+  These change how undo re-creates rows, which should be tested by hand.
+- **RP2.3:** staging long text/code/grid edits after 2 s idle (PN-7). It writes into the store while a contenteditable is being typed in.
+- **RP3.1–RP3.9:** the rendering restructure. Each step needs the RP0 harness and the canvas in a browser.
 ## Wave 3: realtime, client content, server write path
 
 ### Security (`audit/security-r2`)

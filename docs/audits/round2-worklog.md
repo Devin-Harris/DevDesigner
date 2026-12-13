@@ -71,3 +71,79 @@ Commits on `audit/perf-r2` (after rebasing onto security wave 1): `f98556d` serv
 ### Tested by hand
 - Live dev server (it reloads from this checkout) with your session, read-only: the project list returns only summary columns; project graphs load; `/health/ready` reports the event-loop gauge. SQLite EXPLAIN confirms the orphan query uses `idx_elements_file` and the elements-by-zIndex read uses `idx_elements_project_z` with no temp sort.
 - Client changes are covered by unit tests only, for the stale-cache reason above.
+
+## Wave 2 security (2026-12-13)
+
+Commits on `audit/security-r2`:
+- `cb1e73f` child-row scoping + 404 (RS2.5);
+- `76fedd4` large-body gate (RS2.1);
+- `259d190` file caps + image pixel caps (RS2.3, DS-15);
+- the row caps / share links commit (RS2.2);
+- `a40a02b` media GC;
+- the export limiter (RS2.4);
+- the CHANGELOG;
+- `62e929b` a flaky-test fix.
+
+`npm run verify` green: shared 229, server 413, MCP 59, desktop 24, client 420.
+
+### Choices made along the way
+- **404 for "no access":** a project you can't open answers 404 like a missing one, so ids can't be probed. A read-only collaborator trying to write still gets 403, because they know the project exists. Many specs changed from `ForbiddenException` to `NotFoundException` for this.
+- **Import stays at 200 MB.** The gate (Content-Length required, identified caller, write access, shared 320 MB budget, 2 per caller, 60 s to arrive) is what removes the anonymous memory risk, so the size itself didn't need to shrink.
+- **Caps** are generous (columns 1000/table, 50k total, etc.): a big real schema stays far below them. Over a cap → the message names the array and the limit. Labels that are too long are cut, not refused, so older files still import.
+- **Share links:** at most 50 active per project. Revoked ones don't count.
+- **Export limiter:** two requests for the same project and level share one run; at most 2 different exports at once (503 + Retry-After after that).
+- **Orphan media sweep** every 6 h. Failed imports release their files at once.
+
+### Deferred, and why
+- **Dormant guest-project purge:** it deletes people's data, so it needs your retention decision (how long, and whether to warn).
+- **Daily guest cap (20/address/day):** not added. The 30/h mint budget stays, because a daily cap would lock out schools and offices behind one address.
+- **Streamed export, per-project byte quota, DS-13 (aggregated 4xx analytics):** bigger changes with no urgent risk behind them.
+
+### Tested by hand
+On a throwaway server I started myself (`PORT=3999`, a copy of the dev DB in the scratchpad, stopped afterwards):
+- anonymous import → 401;
+- chunked body → 411;
+- brand-new guest batch → 401;
+- guest batch on its own project → 200;
+- batch on someone else's project → 404;
+- own raw upload and import pass the gate (then 400 from the route's own validation, as expected for the probe bodies).
+
+### Incidents
+- Your `:3000` dev server stopped when I switched branches mid-wave (it watches this checkout). I didn't restart it, since it's your process. It was back up later in the session.
+- `migrate-media.spec.ts` timed out once under the full verify load: a background run's status showed 0 while the log said exit 1, and the branch had already been pushed. It passes alone in about 1 s. I raised its timeout to 20 s on both branches, re-ran verify (exit 0) and pushed again. Since then I read the exit code from the log, not from the task status.
+
+## Wave 2 performance (2026-12-13)
+
+Commits on `audit/perf-r2` (rebased onto security Wave 2). `npm run verify` green: shared 229, server 430, MCP 63, desktop 24, client 439.
+- `89d3e25` RP1.5/1.13/1.14;
+- `f5ca773` RP1.9/1.10;
+- `8cba493` RP2.1;
+- `08c6201` RP1.12;
+- `cb95d3f` RP2.3 part;
+- `45ee785` RP2.2 part.
+
+### Choices made along the way
+- **RP2.1, how multi-delete batches:** there is no new "delete items" API.
+  - Each row keeps its own optimistic apply, rollback and undo entry, exactly as before.
+  - Deletes that are queued back to back join a group. The first one that reaches the head of the write chain sends one `PATCH /batch { deletes }` for all of them.
+  - Any other write enqueued in between closes the group, so nothing is reordered.
+  - The batch is all-or-nothing. If it's refused, each row falls back to its own DELETE, so one bad row fails alone, as it did before.
+  - A lone delete keeps its own route.
+- **RP2.3 keepalive:** I tested a credentialed, cross-origin keepalive PATCH with a preflight from your :4242 tab to :3000. It used an empty batch, which changes nothing, and returned 200. So the keepalive path works where it matters.
+  - If a browser refuses keepalive, the normal request is used.
+  - Bodies over 60 KiB use the normal request.
+  - Sandbox projects use the normal request.
+- **"Leave site?" prompt:** shown only while an ordinary (non-keepalive) write is unsent. It is skipped on desktop: in Electron a `beforeunload` that cancels silently stops the window from closing, with no dialog.
+- **RP1.12, the sync UI poll** now asks for `/sync/links` only:
+  - Servers and the default server change only through the app's own actions, which re-read everything, and the app also re-reads when the window comes back.
+- **`sync_links.lastSyncedAt`** now changes only when a sync pass actually did something. Nothing in the UI shows it.
+- **RP2.2, group/ungroup** used to send N parallel PATCHes outside the write queue, with no rollback. It is now one staged batch with rollback.
+
+### Deferred, and why
+- **RP2.2 rest** (column reorder, `duplicateTable`/restores via `/clone`, sequence starter, deleting `duplicateSequence`): these change how undo re-creates rows, which the unit tests cover only partly. Better done with the editor open.
+- **RP2.3, 2 s idle staging of long text edits:** it writes into the store while a contenteditable is being typed in. That needs hand testing for cursor jumps.
+- **RP3.1–3.9 rendering:** needs the browser and the RP0 harness.
+
+### Tested by hand
+- The keepalive probe above.
+- **Your :4242 tab is blank again** with `does not provide an export named 'scrubQueryString'`. It's the same stale Vite prebundle of `@devdesigner/shared`. To fix it: stop `ng serve`, delete `client/.angular/cache`, then start it again.
