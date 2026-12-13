@@ -16,6 +16,10 @@ import { configureDesktopHosts, desktopHostMiddleware } from './platform/http/de
 import { DB_ADMIN_PATH, dbAdminProxy } from './platform/http/db-admin-proxy';
 import { MEDIA_MIME_TYPES, TELEMETRY_MAX_BODY_BYTES } from '@devdesigner/shared';
 import { originGuard } from './platform/http/origin-guard';
+import { largeBodyGate } from './platform/http/large-body-gate';
+import { AuthService } from './identity/auth/auth.service';
+import { ApiTokenService } from './identity/auth/api-token.service';
+import { AccessService } from './collaboration/access/access.service';
 
 /**
  * JSON body limits. Body parsing runs before guards, so the global cap stays small;
@@ -37,6 +41,7 @@ const LARGE_BODY_ROUTES: Array<{ path: string; limit: string }> = [
   { path: '/api/projects/:projectId/themes', limit: '10mb' },
   { path: '/api/me/themes', limit: '10mb' },
 ];
+const RAW_UPLOAD_PATH = '/api/projects/:projectId/images/raw';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -89,10 +94,38 @@ async function bootstrap(): Promise<void> {
   // Guest identity comes from the server-issued httpOnly cookie (security L-2).
   app.use(guestCookieMiddleware(config));
 
+  // Large bodies are admitted (identified caller, write access, shared byte budget,
+  // 60 s deadline) before any of them is buffered (security round 2, DS-2).
+  const auth = app.get(AuthService);
+  const apiTokens = app.get(ApiTokenService);
+  const access = app.get(AccessService);
+  const gate = largeBodyGate({
+    identify: async (req) => {
+      const header = req.headers.authorization;
+      if (typeof header === 'string' && /^Bearer\s+/i.test(header)) {
+        const user = await apiTokens.verify(header.replace(/^Bearer\s+/i, '').trim());
+        if (!user) return null;
+        return { userId: user.id, tokenProjectId: user.viaToken?.projectId ?? null, readOnly: user.viaToken?.scope === 'read' };
+      }
+      return { userId: auth.verifySession(req.headers.cookie)?.id ?? null, tokenProjectId: null, readOnly: false };
+    },
+    canWrite: async (projectId, ownerId, shareToken) => {
+      try {
+        const level = await access.resolveProjectAccess(projectId, ownerId, shareToken);
+        return level === 'OWNER' || level === 'EDIT';
+      } catch {
+        return false;
+      }
+    },
+  });
+  for (const path of [...LARGE_BODY_ROUTES.map((r) => r.path), RAW_UPLOAD_PATH]) {
+    app.use(path, gate);
+  }
+
   // Route-scoped parsers first: once one has parsed a body, the global one skips it.
   // Raw media upload: the body is the file itself (40 MB video max, checked again in the service).
   app.use(
-    '/api/projects/:projectId/images/raw',
+    RAW_UPLOAD_PATH,
     // Media types only: anything else stays unparsed and the route refuses it, so a
     // plain cross-site form (text/plain, multipart) cannot reach it (round 2, AU-9).
     raw({
