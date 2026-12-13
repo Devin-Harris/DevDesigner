@@ -16,6 +16,8 @@ import { toElementModel } from '../canvas/elements/element.mapper';
 import { clientId } from '../common/client-id';
 import { BatchService } from './batch.service';
 import { batchResult } from './batch-ack';
+import { setRevisionStore } from '../../platform/http/project-revision';
+import { sqliteRevisionStore } from '../../platform/graph-cache/revision-store';
 
 describe('BatchService', () => {
   let ds: DataSource;
@@ -94,6 +96,30 @@ describe('BatchService', () => {
     const after = toElementModel(await ds.getRepository(ElementEntity).findOneByOrFail({ id: ids.eA }));
     const m = mutations[0] as unknown as Extract<RealtimeMutation, { kind: 'element.patched' }>;
     expect(applyModelPatch(before, m)).toEqual(after);
+  });
+
+  it('bumps the revision inside the write transaction and hands it to the broadcast (perf round 2, PS-2)', async () => {
+    const db = (ds.driver as unknown as { databaseConnection: { inTransaction: boolean } & Parameters<typeof sqliteRevisionStore>[0] })
+      .databaseConnection;
+    const inner = sqliteRevisionStore(db);
+    const seen: boolean[] = [];
+    setRevisionStore({ read: inner.read, bump: (id) => (seen.push(db.inTransaction), inner.bump(id)) });
+    const handed: Array<number | undefined> = [];
+    const svc = new BatchService(
+      ds,
+      { assertRefsInProject: jest.fn().mockResolvedValue(undefined) } as unknown as AccessService,
+      { emitMany: (_p: string, _m: RealtimeMutation[], _o: unknown, rev?: number) => handed.push(rev) } as unknown as RealtimePublisher,
+      { get: (_k: string, d: unknown) => d } as unknown as ConfigService,
+    );
+    try {
+      const before = inner.read(ids.pA)!;
+      await svc.apply(ids.pA, { elements: [{ id: ids.eA, x: 9 }] });
+      expect(seen).toEqual([true]);
+      expect(inner.read(ids.pA)).toBe(before + 1);
+      expect(handed).toEqual([before + 1]);
+    } finally {
+      setRevisionStore(null);
+    }
   });
 
   it("applies the live-frame URL rules to batch patches (security round 2, CL-4)", async () => {

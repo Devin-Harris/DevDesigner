@@ -39,8 +39,9 @@ export class RealtimePublisher {
     projectId: string,
     mutation: RealtimeMutation,
     originClientId: string | null = originClientId_(),
+    bumped?: number,
   ): void {
-    const revision = bumpProjectRevision(projectId);
+    const revision = bumped ?? bumpProjectRevision(projectId);
     // Patch kinds only travel when REALTIME_PATCH_MUTATIONS is on (see SchemaPatchMutation).
     // The revision lets a reconnecting client tell whether it missed anything (PN-5).
     const event: MutationEvent = {
@@ -52,22 +53,27 @@ export class RealtimePublisher {
     this.emitter.emit(PROJECT_MUTATION_EVENT, event);
   }
 
-  /** Broadcast many changes from one request as a single message (in order). */
+  /**
+   * Broadcast many changes from one request as a single message (in order). `bumped` is
+   * the revision the caller already took inside its write transaction (perf round 2,
+   * PS-2: one commit per edit); without it the revision is bumped here.
+   */
   emitMany(
     projectId: string,
     mutations: RealtimeMutation[],
     originClientId: string | null = originClientId_(),
+    bumped?: number,
   ): void {
     if (mutations.length === 0) {
       // Nothing to tell peers, but the caller did write: keep cached graphs honest.
-      bumpProjectRevision(projectId);
+      if (bumped === undefined) bumpProjectRevision(projectId);
       return;
     }
     if (mutations.length === 1) {
-      this.emit(projectId, mutations[0], originClientId);
+      this.emit(projectId, mutations[0], originClientId, bumped);
       return;
     }
-    const revision = bumpProjectRevision(projectId);
+    const revision = bumped ?? bumpProjectRevision(projectId);
     const event: MutationBatchEvent = {
       projectId,
       originClientId,

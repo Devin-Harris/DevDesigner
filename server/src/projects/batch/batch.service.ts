@@ -28,6 +28,7 @@ import { ElementEntity } from '../canvas/elements/element.entity';
 import { toElementModel } from '../canvas/elements/element.mapper';
 import { UpdateElementDto } from '../canvas/elements/dto/update-element.dto';
 import { applyElementPatch, assertEmbedUrl, assertGridText, elementRefs } from '../canvas/elements/elements.service';
+import { bumpProjectRevision } from '../../platform/http/project-revision';
 import { SequenceDiagramEntity } from '../canvas/sequence/sequence-diagram.entity';
 import { LifelineEntity } from '../canvas/sequence/lifeline.entity';
 import { SequenceMessageEntity } from '../canvas/sequence/sequence-message.entity';
@@ -224,6 +225,7 @@ export class BatchService {
     );
 
     const patchMode = this.patchMutations;
+    let revision: number | undefined;
     const mutations = await this.dataSource.transaction(async (m) => {
       const out: RealtimeMutation[] = [];
       const load = async <T extends ObjectLiteral & { id: string }>(
@@ -401,10 +403,13 @@ export class BatchService {
         await m.delete(TableEntity, { id: In(deletes.tables), projectId });
         for (const tableId of deletes.tables) out.push({ kind: 'table.deleted', tableId });
       }
+      // The revision bump runs on the same SQLite connection inside this transaction, so
+      // the edit and its revision commit together, once (perf round 2, PS-2).
+      revision = bumpProjectRevision(projectId);
       return out;
     });
 
-    this.realtime.emitMany(projectId, mutations);
+    this.realtime.emitMany(projectId, mutations, undefined, revision);
     // Patch kinds are only present when REALTIME_PATCH_MUTATIONS is on (see SchemaPatchMutation).
     return { mutations: mutations as SchemaMutation[] };
   }
