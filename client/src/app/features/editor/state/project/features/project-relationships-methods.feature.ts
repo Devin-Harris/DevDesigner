@@ -15,7 +15,7 @@ export function withProjectRelationshipsMethods() {
       type<ProjectInternals>(),
       withMethods((store) => {
          const { setSchema } = store._schema;
-         const { flushTimers, runSave, optimistic, createOptimistic, commitPatch, stage } = store._queue;
+         const { flushTimers, runSave, optimistic, createOptimistic, commitPatch, stage, deleteVia } = store._queue;
          const { relationshipsApi } = store._api;
          const { push: pushHistory, rid } = store._history;
 
@@ -213,7 +213,7 @@ export function withProjectRelationshipsMethods() {
                         selectedRelationshipIds: store.selectedRelationshipIds().filter((x) => x !== id),
                      });
                   },
-                  () => firstValueFrom(relationshipsApi.remove(id)),
+                  deleteVia('relationships', id, `rel:${id}`, () => firstValueFrom(relationshipsApi.remove(id))),
                   'delete the relationship'
                );
             },

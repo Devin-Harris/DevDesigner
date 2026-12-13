@@ -39,7 +39,7 @@ export function withProjectTablesMethods() {
       type<ProjectInternalsWith<{ _placement: SlidePlacement; _elementOps: ElementOps }>>(),
       withMethods((store) => {
          const { setSchema, mapTable } = store._schema;
-         const { debounce, flushTimers, runSave, optimistic, createOptimistic, stage, patchTableLocal } = store._queue;
+         const { debounce, flushTimers, runSave, optimistic, createOptimistic, stage, patchTableLocal, deleteVia } = store._queue;
          const { push: pushHistory, rid, aliasTo } = store._history;
          const { tablesApi, columnsApi, indexesApi, relationshipsApi } = store._api;
          const { shownSlideAt } = store._placement;
@@ -173,7 +173,7 @@ export function withProjectTablesMethods() {
                      selectedTableIds: store.selectedTableIds().filter((id) => id !== tableId),
                   });
                },
-               () => firstValueFrom(tablesApi.remove(tableId)),
+               deleteVia('tables', tableId, `table:${tableId}`, () => firstValueFrom(tablesApi.remove(tableId))),
                'delete the table'
             );
          }

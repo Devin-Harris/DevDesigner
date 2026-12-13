@@ -27,7 +27,7 @@ type ElementOpsHost = ProjectInternalsStore<{ _placement: SlidePlacement }>;
  */
 function createElementOps(store: ElementOpsHost) {
    const { setSchema, mapElement } = store._schema;
-   const { flushTimers, runSave, enqueue, queueSettling, failedCreates, notifyFailure, optimistic, stage, isStaged } =
+   const { flushTimers, runSave, enqueue, queueSettling, failedCreates, notifyFailure, optimistic, stage, isStaged, deleteVia } =
       store._queue;
    const { elementsApi } = store._api;
    const { shownSlideAt } = store._placement;
@@ -110,7 +110,7 @@ function createElementOps(store: ElementOpsHost) {
                selectedElementIds: store.selectedElementIds().filter((id) => id !== elementId),
             });
          },
-         () => firstValueFrom(elementsApi.remove(elementId)),
+         deleteVia('elements', elementId, `element:${elementId}`, () => firstValueFrom(elementsApi.remove(elementId))),
          'delete the element'
       );
       return true;

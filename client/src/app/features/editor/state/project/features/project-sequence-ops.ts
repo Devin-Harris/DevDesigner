@@ -11,7 +11,7 @@ export type SeqKind = 'message' | 'lifeline' | 'diagram';
  */
 export function createSequenceOps(store: ProjectInternalsStore) {
    const { setSchema } = store._schema;
-   const { flushTimers, runSave, optimistic } = store._queue;
+   const { flushTimers, runSave, optimistic, deleteVia } = store._queue;
    const { push: pushHistory, rid, aliasTo } = store._history;
    const { sequenceApi } = store._api;
 
@@ -153,7 +153,7 @@ export function createSequenceOps(store: ProjectInternalsStore) {
                   selectedMessageIds: store.selectedMessageIds().filter((x) => x !== id),
                });
             },
-            () => firstValueFrom(sequenceApi.deleteMessage(projectId, id)),
+            deleteVia('messages', id, `message:${id}`, () => firstValueFrom(sequenceApi.deleteMessage(projectId, id))),
             'delete the message'
          );
          return true;
@@ -172,7 +172,7 @@ export function createSequenceOps(store: ProjectInternalsStore) {
                   selectedLifelineIds: store.selectedLifelineIds().filter((x) => x !== id),
                });
             },
-            () => firstValueFrom(sequenceApi.deleteLifeline(projectId, id)),
+            deleteVia('lifelines', id, `lifeline:${id}`, () => firstValueFrom(sequenceApi.deleteLifeline(projectId, id))),
             'delete the participant'
          );
          return true;
@@ -193,7 +193,7 @@ export function createSequenceOps(store: ProjectInternalsStore) {
                selectedMessageIds: [],
             });
          },
-         () => firstValueFrom(sequenceApi.deleteDiagram(projectId, id)),
+         deleteVia('diagrams', id, `diagram:${id}`, () => firstValueFrom(sequenceApi.deleteDiagram(projectId, id))),
          'delete the sequence diagram'
       );
       return true;

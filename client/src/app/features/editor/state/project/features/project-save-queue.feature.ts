@@ -10,6 +10,9 @@ import type {
    UpdateTableDto,
 } from '@devdesigner/shared';
 import type { ProjectState } from '../models/project-state.model';
+
+/** Row kinds `PATCH /batch` can delete. */
+type DeleteSection = keyof NonNullable<BatchUpdateDto['deletes']>;
 import type { ProjectApis, SchemaWriter } from './project-props.feature';
 
 type QueueHost = WritableStateSource<ProjectState> & {
@@ -84,6 +87,8 @@ function createSaveQueue(store: QueueHost) {
    const queueDepth = new Map<string, number>();
 
    function enqueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
+      // Any other write closes the delete group, so no write ever runs out of order (PN-3).
+      if (deleteGroup && !deleteGroup.keys.has(key)) deleteGroup.open = false;
       const run = writeChain.catch(() => undefined).then(fn);
       const tail = run.catch(() => undefined);
       writeChain = tail;
@@ -380,6 +385,61 @@ function createSaveQueue(store: QueueHost) {
       });
    }
 
+   // ---- Multi-delete as one request (perf round 2, PN-3) ----
+   // Deleting a selection used to send one DELETE per item, one after another. Deletes
+   // queued back to back now join a group that goes out as ONE `PATCH /batch { deletes }`
+   // when the first of them reaches the head of the write chain; the others just wait
+   // for it. Each item keeps its own optimistic apply, rollback and history entry. If
+   // the batch is refused (it is all-or-nothing), every item falls back to its own
+   // DELETE, which is exactly what happened before.
+   interface DeleteGroup {
+      projectId: string;
+      ids: Map<DeleteSection, string[]>;
+      keys: Set<string>;
+      open: boolean;
+      sending: Promise<boolean> | null;
+   }
+   let deleteGroup: DeleteGroup | null = null;
+
+   /**
+    * The persist function for one row's delete, under queue key `queueKey`: joins the
+    * open delete group (call it right before `optimistic(queueKey, ...)`).
+    */
+   function deleteVia(
+      section: DeleteSection,
+      id: string,
+      queueKey: string,
+      single: () => Promise<unknown>
+   ): () => Promise<unknown> {
+      const projectId = store.projectId();
+      if (!projectId) return single;
+      if (!deleteGroup?.open || deleteGroup.projectId !== projectId) {
+         deleteGroup = { projectId, ids: new Map(), keys: new Set(), open: true, sending: null };
+      }
+      const group = deleteGroup;
+      group.ids.set(section, [...(group.ids.get(section) ?? []), id]);
+      group.keys.add(queueKey);
+      return async () => {
+         group.open = false;
+         if (deleteGroup === group) deleteGroup = null;
+         group.sending ??= sendDeleteGroup(group);
+         if (!(await group.sending)) return single();
+         return undefined;
+      };
+   }
+
+   async function sendDeleteGroup(group: DeleteGroup): Promise<boolean> {
+      let total = 0;
+      for (const ids of group.ids.values()) total += ids.length;
+      if (total < 2) return false; // One row: its own DELETE, as before.
+      try {
+         await firstValueFrom(projectsApi.batch(group.projectId, { deletes: Object.fromEntries(group.ids) }));
+         return true;
+      } catch {
+         return false;
+      }
+   }
+
    function patchTableLocal(tableId: string, patch: UpdateTableDto): void {
       stage('tables', tableId, patch);
       mapTable(tableId, (t) => ({ ...t, ...(patch as Partial<TableModel>) }));
@@ -396,6 +456,7 @@ function createSaveQueue(store: QueueHost) {
       flushTimers,
       runSave,
       enqueue,
+      deleteVia,
       queueSettling,
       failedCreates,
       checkpoint,

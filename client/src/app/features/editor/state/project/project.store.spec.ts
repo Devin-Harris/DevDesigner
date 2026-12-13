@@ -524,6 +524,47 @@ describe('ProjectStore optimistic saves', () => {
       ]);
    });
 
+   it('sends deletes queued together as one batch request (perf round 2, PN-3)', async () => {
+      const { store, api } = createStore({
+         tables: [table('t1')],
+         elements: [element('e1'), element('e2'), element('e3')],
+      });
+      await Promise.all([store.deleteElement('e1'), store.deleteElement('e2'), store.deleteTable('t1')]);
+      await settle();
+
+      expect(api.projects.batch).toHaveBeenCalledTimes(1);
+      expect(api.projects.batch).toHaveBeenCalledWith('p1', {
+         deletes: { elements: ['e1', 'e2'], tables: ['t1'] },
+      });
+      expect(api.elements.remove).not.toHaveBeenCalled();
+      expect(api.tables.remove).not.toHaveBeenCalled();
+      expect(store.schema()!.elements.map((e) => e.id)).toEqual(['e3']);
+      expect(store.saveStatus()).toBe('saved');
+   });
+
+   it('falls back to one DELETE per row when the batch is refused, failing only the bad row', async () => {
+      const { store, api } = createStore({ elements: [element('e1'), element('e2')] });
+      api.projects.batch.mockReturnValueOnce(throwError(() => new Error('404')));
+      api.elements.remove.mockImplementation((id?: unknown) =>
+         id === 'e2' ? throwError(() => new Error('404')) : of(undefined)
+      );
+      await Promise.all([store.deleteElement('e1'), store.deleteElement('e2')]);
+      await settle();
+      await settle();
+
+      expect(api.elements.remove).toHaveBeenCalledTimes(2);
+      // e1 is gone; e2's own delete failed, so it is back.
+      expect(store.schema()!.elements.map((e) => e.id)).toEqual(['e2']);
+   });
+
+   it('keeps a lone delete on its own endpoint', async () => {
+      const { store, api } = createStore({ elements: [element('e1')] });
+      await store.deleteElement('e1');
+      await settle();
+      expect(api.projects.batch).not.toHaveBeenCalled();
+      expect(api.elements.remove).toHaveBeenCalledWith('e1');
+   });
+
    it('reports saved after a successful delete', async () => {
       const { store } = createStore({ tables: [table('t1')] });
       await store.deleteTable('t1');
