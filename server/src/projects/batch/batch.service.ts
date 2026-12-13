@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ConfigService } from '@nestjs/config';
 import type { ClassConstructor } from 'class-transformer';
 import { DataSource, In, type EntityManager, type EntityTarget, type ObjectLiteral } from 'typeorm';
+import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
 import {
   diffModel,
   type BatchUpdateResponse,
@@ -58,10 +59,30 @@ const DELETE_SECTIONS = ['tables', 'columns', 'indexes', 'elements', 'relationsh
 
 type Entry = { id: string } & Record<string, unknown>;
 
-/** Validate one entry's patch against the granular DTO class (same rules as the single routes). */
+/**
+ * Element fields whose only rule in UpdateElementDto is `@IsOptional() @IsNumber()`.
+ * Keep in step with the DTO: a key listed here skips class-validator.
+ */
+const PLAIN_NUMBER_KEYS: Record<string, ReadonlySet<string>> = {
+  elements: new Set(['x', 'y', 'width', 'height', 'angle', 'zIndex']),
+};
+
+/**
+ * Validate one entry's patch against the granular DTO class (same rules as the single routes).
+ * Moves and resizes (only finite numbers in plain-number fields) and entries with nothing
+ * left to check skip class-validator, about 30 µs an entry (perf round 2, PS-7).
+ */
 function patchOf<T extends object>(cls: ClassConstructor<T>, section: string, entry: Entry, extra: string[] = []): T {
   const { id: _id, ...rest } = entry;
   for (const key of extra) delete rest[key];
+  const plain = PLAIN_NUMBER_KEYS[section];
+  const keys = Object.keys(rest);
+  if (
+    keys.length === 0 ||
+    (plain && keys.every((k) => plain.has(k) && typeof rest[k] === 'number' && Number.isFinite(rest[k])))
+  ) {
+    return Object.assign(new cls(), rest);
+  }
   return validated(cls, `${section}[${entry.id}]`, rest);
 }
 
@@ -112,20 +133,46 @@ function track<E extends object>(rows: Map<string, E>): Map<string, Tracked<E>> 
 }
 
 /**
- * Write the changed columns of each row with one UPDATE (no load-and-save re-select).
- * Rows whose patch changed nothing are not written at all.
+ * Write the changed columns of each row (no load-and-save re-select); rows whose patch
+ * changed nothing are not written at all. Rows that changed the same columns share one
+ * SQL text, so the driver's statement cache prepares it once per batch instead of a
+ * query builder compiling an UPDATE per row (perf round 2, PS-7). Values go through
+ * the driver's own conversion (transformers, booleans, dates), and the update-date and
+ * version columns are maintained the way `EntityManager.update` does.
  */
 async function persistChanged<E extends ObjectLiteral & { id: string }>(
   m: EntityManager,
   target: EntityTarget<E>,
   rows: Iterable<Tracked<E>>,
 ): Promise<void> {
+  const meta = m.connection.getMetadata(target);
+  const driver = m.connection.driver;
+  const sqlFor = new Map<string, string>();
+  const idColumn = meta.findColumnWithPropertyName('id')!;
   for (const { row, before } of rows) {
-    const changed: Record<string, unknown> = {};
+    const columns: ColumnMetadata[] = [];
     for (const key of Object.keys(row)) {
-      if (!sameValue(before[key], row[key])) changed[key] = row[key];
+      if (sameValue(before[key], row[key])) continue;
+      const column = meta.findColumnWithPropertyName(key);
+      if (!column || column.isUpdateDate || column.isVersion || column.isPrimary || !column.isUpdate) continue;
+      columns.push(column);
     }
-    if (Object.keys(changed).length) await m.update(target, { id: row.id } as never, changed as never);
+    if (!columns.length) continue;
+    const signature = columns.map((c) => c.databaseName).join(',');
+    let sql = sqlFor.get(signature);
+    if (!sql) {
+      const sets = columns.map((c) => `${driver.escape(c.databaseName)} = ?`);
+      if (meta.updateDateColumn) sets.push(`${driver.escape(meta.updateDateColumn.databaseName)} = CURRENT_TIMESTAMP`);
+      if (meta.versionColumn) {
+        const v = driver.escape(meta.versionColumn.databaseName);
+        sets.push(`${v} = ${v} + 1`);
+      }
+      sql = `UPDATE ${driver.escape(meta.tableName)} SET ${sets.join(', ')} WHERE ${driver.escape(idColumn.databaseName)} = ?`;
+      sqlFor.set(signature, sql);
+    }
+    const params = columns.map((c) => driver.preparePersistentValue(c.getEntityValue(row), c));
+    params.push(row.id);
+    await m.query(sql, params);
   }
 }
 

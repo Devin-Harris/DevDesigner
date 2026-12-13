@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { applyModelPatch, type RealtimeMutation } from '@devdesigner/shared';
 import type { AccessService } from '../../collaboration/access/access.service';
 import type { RealtimePublisher } from '../../platform/realtime/realtime.publisher';
@@ -96,6 +96,32 @@ describe('BatchService', () => {
     const after = toElementModel(await ds.getRepository(ElementEntity).findOneByOrFail({ id: ids.eA }));
     const m = mutations[0] as unknown as Extract<RealtimeMutation, { kind: 'element.patched' }>;
     expect(applyModelPatch(before, m)).toEqual(after);
+  });
+
+  describe('write path (perf round 2, PS-7)', () => {
+    it('still rejects a move whose value is not a number (no fast path for it)', async () => {
+      await expect(service(true).apply(ids.pA, { elements: [{ id: ids.eA, x: '5' }] })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service(true).apply(ids.pA, { elements: [{ id: ids.eA, x: 1, bogus: 2 }] })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('writes grouped rows with the right values and types', async () => {
+      const e2 = await ds.getRepository(ElementEntity).save({
+        ...(await ds.getRepository(ElementEntity).findOneByOrFail({ id: ids.eA })),
+        id: undefined,
+      } as unknown as Partial<ElementEntity>);
+      await service(true).apply(ids.pA, {
+        elements: [
+          { id: ids.eA, x: 11, y: 12 },
+          { id: e2.id, x: 21, y: 22 },
+        ],
+        columns: [{ id: ids.cA, isNullable: false, name: 'renamed' }],
+      });
+      const rows = await ds.getRepository(ElementEntity).findBy({ id: In([ids.eA, e2.id]) });
+      expect(rows.map((r) => [r.x, r.y]).sort()).toEqual([[11, 12], [21, 22]]);
+      const column = await ds.getRepository(ColumnEntity).findOneByOrFail({ id: ids.cA });
+      expect(column.isNullable).toBe(false);
+      expect(column.name).toBe('renamed');
+    });
   });
 
   it('bumps the revision inside the write transaction and hands it to the broadcast (perf round 2, PS-2)', async () => {

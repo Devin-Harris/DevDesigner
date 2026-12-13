@@ -51,8 +51,18 @@ export class AnalyticsListeners {
   @OnEvent(PROJECT_MUTATIONS_EVENT)
   onMutations(event: MutationBatchEvent): void {
     if (!this.analytics.enabled) return;
+    // Tally first, then one count per (kind, element type): a 2,000-entry batch used to
+    // build 2,000 aggregate keys for a handful of distinct rows (perf round 2, PS-7).
+    const tally = new Map<string, { props: ReturnType<typeof mutationDims>; n: number }>();
     for (const mutation of event.mutations) {
-      this.countWrite(event.projectId, mutation as unknown as { kind: string } & Record<string, unknown>);
+      const props = mutationDims(mutation as unknown as { kind: string } & Record<string, unknown>);
+      const key = `${props.kind}\u0001${props.elementType ?? ''}`;
+      const seen = tally.get(key);
+      if (seen) seen.n++;
+      else tally.set(key, { props, n: 1 });
+    }
+    for (const { props, n } of tally.values()) {
+      this.analytics.count({ name: 'entity.write', props, projectId: event.projectId, count: n });
     }
   }
 

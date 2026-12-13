@@ -184,6 +184,21 @@ describe('AnalyticsListeners', () => {
     });
   });
 
+  it('counts a big batch as one row per kind and element type (perf round 2, PS-7)', async () => {
+    const { emitter, sink, service } = wire();
+    const count = jest.spyOn(service, 'count');
+    const mutations = [
+      ...Array.from({ length: 300 }, (_, i) => ({ kind: 'element.patched', elementId: `e${i}`, patch: { x: i } })),
+      ...Array.from({ length: 200 }, (_, i) => ({ kind: 'table.updated', table: { id: `t${i}` } })),
+    ];
+    runWithRequestContext(requestCtx(), () => {
+      emitter.emit(PROJECT_MUTATIONS_EVENT, { projectId: 'p1', originClientId: null, mutations });
+    });
+    await service.flush();
+    expect(count).toHaveBeenCalledTimes(2);
+    expect(sink.rows.map((r) => r.count).sort((a, b) => a - b)).toEqual([200, 300]);
+  });
+
   it('turns domain emits into rows and counts share-link uses once per client and hour', async () => {
     const { emitter, sink, service } = wire();
     runWithRequestContext(requestCtx({ actorType: 'anon', actorId: null }), () => {
