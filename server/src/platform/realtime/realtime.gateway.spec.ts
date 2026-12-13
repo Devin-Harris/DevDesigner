@@ -213,6 +213,17 @@ describe('RealtimeGateway', () => {
     });
   });
 
+  it('coalesces a burst of joins into at most one more roster per room (security round 2, DS-8)', async () => {
+    const first = await connect({ projectId: 'p-roster' });
+    await settle(300); // let the first join's window close
+    const rosters = collect<unknown[]>(first, RT_EVENTS.roster);
+    await Promise.all([1, 2, 3, 4].map(() => connect({ projectId: 'p-roster' })));
+    await settle(400);
+    // One immediate roster for the first arrival, one trailing one for the rest.
+    expect(rosters.length).toBeLessThanOrEqual(2);
+    expect(rosters.at(-1)).toHaveLength(5);
+  });
+
   it('broadcasts to everyone when the change has no origin tab (MCP, server)', async () => {
     const a = await connect({ projectId: 'p1' });
     const seen = collect(a, RT_EVENTS.mutations);

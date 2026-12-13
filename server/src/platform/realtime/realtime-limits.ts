@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { isDesktopHostAllowed } from '../http/desktop-host';
+import { ipBucket } from '../http/ip-bucket';
 
 /**
  * Guards for the realtime gateway (security M-3, L-6; perf S13): origin check,
@@ -15,6 +16,19 @@ export const DEFLATE_THRESHOLD_BYTES = 2048;
 export const MAX_SOCKETS_PER_IP = 50;
 /** Open sockets allowed in one project room. */
 export const MAX_SOCKETS_PER_PROJECT = 200;
+/**
+ * Room slots only the owner and editors may take: view-only sockets are refused once
+ * the room is this close to full (security round 2, DS-8).
+ */
+export const RESERVED_EDITOR_SLOTS = 20;
+/** View-only sockets per share link: a link posted publicly can't fill rooms alone (DS-8). */
+export const MAX_SOCKETS_PER_SHARE_TOKEN = 50;
+/** New realtime connections per client address: steady rate per second and burst (DS-8). */
+export const HANDSHAKE_BUDGET = { rate: 1, burst: 60 } as const;
+/** Addresses whose handshake budget is remembered (least recently used dropped first). */
+const MAX_HANDSHAKE_BUCKETS = 10_000;
+/** A room's roster goes out at most once per this many ms; joins/leaves in between coalesce. */
+export const ROSTER_MIN_INTERVAL_MS = 250;
 /** How often every open socket's access is re-checked (expired links, sessions). */
 export const REAUTHORIZE_INTERVAL_MS = 5 * 60_000;
 
@@ -86,7 +100,34 @@ export function allowRealtimeRequest(
     isDesktopHostAllowed(req.headers.host) &&
     (isAllowedOrigin(req.headers.origin, req.headers.host) ||
       (!req.headers.origin && bearerToken(req.headers.authorization) !== null));
-  callback(ok ? null : 'origin not allowed', ok);
+  if (!ok) return callback('origin not allowed', false);
+  // Only new sessions reach here (engine.io skips it for requests that carry a sid).
+  if (!allowHandshake(clientIp(req.headers, req.socket?.remoteAddress ?? ''))) {
+    return callback('too many connections', false);
+  }
+  callback(null, true);
+}
+
+const handshakeBuckets = new Map<string, TokenBucket>();
+
+/** Spend one handshake from the address's budget (security round 2, DS-8). */
+export function allowHandshake(ip: string, now: () => number = Date.now): boolean {
+  let bucket = handshakeBuckets.get(ip);
+  if (bucket) {
+    handshakeBuckets.delete(ip); // re-inserted below: most recently used last
+  } else {
+    bucket = new TokenBucket(HANDSHAKE_BUDGET.rate, HANDSHAKE_BUDGET.burst, now);
+    if (handshakeBuckets.size >= MAX_HANDSHAKE_BUCKETS) {
+      handshakeBuckets.delete(handshakeBuckets.keys().next().value as string);
+    }
+  }
+  handshakeBuckets.set(ip, bucket);
+  return bucket.take();
+}
+
+/** Tests: forget every address's handshake budget. */
+export function resetHandshakeBudgets(): void {
+  handshakeBuckets.clear();
 }
 
 /**
@@ -100,10 +141,21 @@ export function bearerToken(header: string | string[] | undefined): string | nul
   return match ? match[1] : null;
 }
 
+/** Proxy hops in front of the server, as for Express `trust proxy` (TRUST_PROXY_HOPS). */
+let trustProxyHops = 1;
+
+/** Set from the validated TRUST_PROXY_HOPS (the gateway does this at construction). */
+export function configureTrustProxy(hops: number | undefined): void {
+  trustProxyHops = Number.isInteger(hops) && (hops as number) >= 0 ? (hops as number) : 1;
+}
+
 /**
- * The client's IP for connection caps. Behind a proxy (Railway) every socket comes
- * from the proxy, so the right-most X-Forwarded-For entry (the one the proxy added)
- * is used when present; otherwise the socket's own address.
+ * The client's address bucket for connection caps, by the same rule as Express's
+ * `trust proxy` with a hop count (security round 2, AU-12): with N trusted hops the
+ * client is the N-th address counted back from the socket's own, through
+ * X-Forwarded-For. With 0 hops (self-host without a proxy, desktop) the header is
+ * ignored, so it can't be forged to dodge the caps. IPv6 is bucketed by /64, like
+ * the login throttle, so one host can't rotate through its own addresses.
  */
 export function clientIp(
   headers: Record<string, string | string[] | undefined>,
@@ -111,12 +163,13 @@ export function clientIp(
 ): string {
   const xff = headers['x-forwarded-for'];
   const raw = Array.isArray(xff) ? xff.join(',') : xff;
-  const last = raw
-    ?.split(',')
+  const forwarded = (raw ?? '')
+    .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-    .pop();
-  return last || address;
+    .reverse();
+  const chain = [address, ...forwarded];
+  return ipBucket(chain[Math.min(trustProxyHops, chain.length - 1)] || address);
 }
 
 // --- payload shapes ----------------------------------------------------------

@@ -45,13 +45,17 @@ import {
   DEFLATE_THRESHOLD_BYTES,
   MAX_SOCKETS_PER_IP,
   MAX_SOCKETS_PER_PROJECT,
+  MAX_SOCKETS_PER_SHARE_TOKEN,
   MAX_SOCKET_MESSAGE_BYTES,
   REAUTHORIZE_INTERVAL_MS,
+  RESERVED_EDITOR_SLOTS,
+  ROSTER_MIN_INTERVAL_MS,
   RelayLimiter,
   allowRealtimeRequest,
   bearerToken,
   allowedOrigins,
   configureAllowedOrigins,
+  configureTrustProxy,
   clientIp,
   parseCursor,
   parseLaser,
@@ -81,6 +85,8 @@ const PRESENCE_PALETTE = [
 interface SocketData {
   /** Set first, so a socket refused mid-handshake still releases its IP slot. */
   ip: string;
+  /** The share link this view-only socket counts against (released on disconnect). */
+  viewToken: string | null;
   projectId: string;
   participant: Participant;
   /** Server-assigned id (L-1); writes carrying it as X-Client-Id skip this socket. */
@@ -151,6 +157,11 @@ export class RealtimeGateway
   private readonly colorCounters = new Map<string, number>();
   /** Open sockets per client IP. */
   private readonly perIp = new Map<string, number>();
+  /** Open view-only sockets per share link (DS-8). */
+  private readonly perShareToken = new Map<string, number>();
+  /** Rooms whose roster went out less than ROSTER_MIN_INTERVAL_MS ago, and which changed since. */
+  private readonly rosterTimers = new Map<string, NodeJS.Timeout>();
+  private readonly rosterDirty = new Set<string>();
   private reauthorizeTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -161,6 +172,7 @@ export class RealtimeGateway
     @Optional() private readonly events?: EventEmitter2,
   ) {
     configureAllowedOrigins(config.get<string>('CORS_ORIGIN'));
+    configureTrustProxy(config.get<number>('TRUST_PROXY_HOPS'));
   }
 
   onModuleInit(): void {
@@ -170,11 +182,13 @@ export class RealtimeGateway
 
   onModuleDestroy(): void {
     if (this.reauthorizeTimer) clearInterval(this.reauthorizeTimer);
+    for (const timer of this.rosterTimers.values()) clearTimeout(timer);
+    this.rosterTimers.clear();
   }
 
   async handleConnection(client: Socket): Promise<void> {
     const ip = clientIp(client.handshake.headers, client.handshake.address);
-    client.data = { ip } satisfies Partial<SocketData>;
+    client.data = { ip, viewToken: null } satisfies Partial<SocketData>;
     const fromIp = (this.perIp.get(ip) ?? 0) + 1;
     this.perIp.set(ip, fromIp);
     if (fromIp > MAX_SOCKETS_PER_IP) {
@@ -211,6 +225,29 @@ export class RealtimeGateway
       return;
     }
 
+    // Viewers can't take the last slots of a room, nor more than their share of one
+    // link's (security round 2, DS-8): a link posted publicly can't lock editors out.
+    if (!client.connected) return; // left while access was checked
+    const editor = accessLevel === 'OWNER' || accessLevel === 'EDIT';
+    if (!editor) {
+      const inRoom = this.rooms.get(projectId)?.size ?? 0;
+      if (inRoom >= MAX_SOCKETS_PER_PROJECT - RESERVED_EDITOR_SLOTS) {
+        this.logger.warn('Refusing view-only socket: room slots left are kept for editors');
+        client.disconnect(true);
+        return;
+      }
+      if (token) {
+        const viaLink = (this.perShareToken.get(token) ?? 0) + 1;
+        if (viaLink > MAX_SOCKETS_PER_SHARE_TOKEN) {
+          this.logger.warn('Refusing socket: too many open through one share link');
+          client.disconnect(true);
+          return;
+        }
+        this.perShareToken.set(token, viaLink);
+        (client.data as Partial<SocketData>).viewToken = token;
+      }
+    }
+
     const participant = await this.buildParticipant(client.id, projectId, user, accessLevel);
     if (!client.connected) {
       return; // left while we were checking; handleDisconnect already ran
@@ -219,6 +256,7 @@ export class RealtimeGateway
     const clientId = mintRealtimeClientId();
     const data: SocketData = {
       ip,
+      viewToken: (client.data as Partial<SocketData>).viewToken ?? null,
       projectId,
       participant,
       clientId,
@@ -259,6 +297,11 @@ export class RealtimeGateway
       const left = (this.perIp.get(data.ip) ?? 1) - 1;
       if (left > 0) this.perIp.set(data.ip, left);
       else this.perIp.delete(data.ip);
+    }
+    if (data?.viewToken) {
+      const left = (this.perShareToken.get(data.viewToken) ?? 1) - 1;
+      if (left > 0) this.perShareToken.set(data.viewToken, left);
+      else this.perShareToken.delete(data.viewToken);
     }
     data?.limiter?.dispose();
     if (data?.clientId) unregisterRealtimeClient(data.clientId);
@@ -591,7 +634,26 @@ export class RealtimeGateway
     return room;
   }
 
+  /**
+   * Send the room's roster now, or once the room's ROSTER_MIN_INTERVAL_MS window ends
+   * (security round 2, DS-8): a burst of joins, leaves or presenting steps used to send
+   * the whole roster to the whole room each time (N² frames for N arrivals).
+   */
   private broadcastRoster(projectId: string): void {
+    if (this.rosterTimers.has(projectId)) {
+      this.rosterDirty.add(projectId);
+      return;
+    }
+    this.sendRoster(projectId);
+    const timer = setTimeout(() => {
+      this.rosterTimers.delete(projectId);
+      if (this.rosterDirty.delete(projectId)) this.broadcastRoster(projectId);
+    }, ROSTER_MIN_INTERVAL_MS);
+    timer.unref?.();
+    this.rosterTimers.set(projectId, timer);
+  }
+
+  private sendRoster(projectId: string): void {
     // Read without creating: the last socket leaving must not leave an empty room behind.
     const participants = [
       ...(this.rooms.get(projectId)?.values() ?? []),

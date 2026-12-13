@@ -1,8 +1,12 @@
 import {
+  HANDSHAKE_BUDGET,
   RelayLimiter,
   TokenBucket,
+  allowHandshake,
   clientIp,
   configureAllowedOrigins,
+  configureTrustProxy,
+  resetHandshakeBudgets,
   isAllowedOrigin,
   parseCursor,
   parseLaser,
@@ -123,6 +127,45 @@ describe('realtime limits', () => {
         '203.0.113.9',
       );
       expect(clientIp({}, '10.0.0.1')).toBe('10.0.0.1');
+    });
+
+    describe('trust proxy hops (security round 2, AU-12)', () => {
+      afterEach(() => configureTrustProxy(undefined));
+
+      it('ignores X-Forwarded-For with no trusted proxy (self-host, desktop)', () => {
+        configureTrustProxy(0);
+        expect(clientIp({ 'x-forwarded-for': '203.0.113.9' }, '10.0.0.1')).toBe('10.0.0.1');
+      });
+
+      it('counts back N hops, like Express', () => {
+        configureTrustProxy(2);
+        expect(clientIp({ 'x-forwarded-for': 'spoofed, 198.51.100.7, 10.0.0.2' }, '10.0.0.1')).toBe(
+          '198.51.100.7',
+        );
+        // Fewer entries than hops: the left-most one.
+        expect(clientIp({ 'x-forwarded-for': '198.51.100.7' }, '10.0.0.1')).toBe('198.51.100.7');
+      });
+
+      it('buckets IPv6 by /64 and unwraps IPv4-mapped addresses', () => {
+        configureTrustProxy(0);
+        expect(clientIp({}, '2001:db8:1:2:aaaa::1')).toBe(clientIp({}, '2001:db8:1:2:bbbb::9'));
+        expect(clientIp({}, '::ffff:192.0.2.4')).toBe('192.0.2.4');
+      });
+    });
+  });
+
+  describe('handshake budget (security round 2, DS-8)', () => {
+    afterEach(() => resetHandshakeBudgets());
+
+    it('allows a burst per address, then about one per second', () => {
+      let t = 0;
+      const now = (): number => t;
+      for (let i = 0; i < HANDSHAKE_BUDGET.burst; i++) expect(allowHandshake('198.51.100.1', now)).toBe(true);
+      expect(allowHandshake('198.51.100.1', now)).toBe(false);
+      expect(allowHandshake('198.51.100.2', now)).toBe(true); // other addresses unaffected
+      t += 1000;
+      expect(allowHandshake('198.51.100.1', now)).toBe(true);
+      expect(allowHandshake('198.51.100.1', now)).toBe(false);
     });
   });
 });
