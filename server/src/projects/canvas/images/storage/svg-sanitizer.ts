@@ -78,12 +78,37 @@ const SAFE_DATA_URL = /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=\s]*$/i
 /** Plain CSS only: no escapes, imports, script URLs, legacy IE hooks or external url()s. */
 export function cssIsSafe(css: string): boolean {
   if (/[\\]|@import|expression\s*\(|javascript\s*:|vbscript\s*:|behavior\s*:|-moz-binding/i.test(css)) return false;
-  return !/url\s*\(\s*(?!['"]?\s*#)/i.test(css);
+  return urlRefsAreLocal(css);
 }
 
-function urlRefsAreLocal(value: string): boolean {
-  return !/url\s*\(\s*(?!['"]?\s*#)/i.test(value);
+const isSpace = (c: string | undefined): boolean =>
+  c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+
+/**
+ * Every `url(` reference points inside the document (`url(#id)`, optionally quoted).
+ * A linear scan: the equivalent regex (`url\s*\(\s*(?!['"]?\s*#)`) backtracks
+ * quadratically on long whitespace runs, which let one upload stall the server
+ * (security round 2, DS-1).
+ */
+export function urlRefsAreLocal(value: string): boolean {
+  const lower = value.toLowerCase();
+  for (let at = lower.indexOf('url'); at !== -1; at = lower.indexOf('url', at + 3)) {
+    let i = at + 3;
+    while (isSpace(lower[i])) i++;
+    if (lower[i] !== '(') continue;
+    i++;
+    while (isSpace(lower[i])) i++;
+    if (lower[i] === '"' || lower[i] === "'") i++;
+    while (isSpace(lower[i])) i++;
+    if (lower[i] !== '#') return false;
+  }
+  return true;
 }
+
+/** Deepest element nesting accepted; real drawings stay far below this. */
+export const MAX_SVG_DEPTH = 256;
+/** Most elements accepted in one document (bounds the work per upload). */
+export const MAX_SVG_ELEMENTS = 200_000;
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
@@ -172,9 +197,15 @@ export function sanitizeSvg(input: string): string {
   let out = '';
   let i = 0;
   let rootSeen = false;
+  let elements = 0;
   /** Open elements: name, and whether it is written to the output. */
   const stack: Array<{ name: string; kept: boolean; unwrap: boolean }> = [];
-  const dropping = (): boolean => stack.some((s) => !s.kept && !s.unwrap);
+  /**
+   * How many open elements are dropped with their content. A counter, not a scan of
+   * the stack per node: scanning made deep nesting quadratic (security round 2, DS-1).
+   */
+  let droppedOpen = 0;
+  const dropping = (): boolean => droppedOpen > 0;
   const inStyle = (): boolean => stack.length > 0 && /^(svg:)?style$/.test(stack[stack.length - 1].name);
   let styleText = '';
 
@@ -213,6 +244,7 @@ export function sanitizeSvg(input: string): string {
       const name = src.slice(lt + 2, end).trim();
       const open = stack.pop();
       if (!open || open.name !== name) throw new SvgRejectedError('is not well-formed');
+      if (!open.kept && !open.unwrap) droppedOpen--;
       const local = open.name.startsWith('svg:') ? open.name.slice(4) : open.name;
       if (open.kept) {
         // A style sheet is kept whole or emptied: never partially.
@@ -225,6 +257,7 @@ export function sanitizeSvg(input: string): string {
     }
     const { tag, end } = parseTag(src, lt + 1);
     i = end;
+    if (++elements > MAX_SVG_ELEMENTS) throw new SvgRejectedError('has too many elements');
     if (!rootSeen) {
       if (tag.name !== 'svg' && tag.name !== 'svg:svg') throw new SvgRejectedError('is not an SVG document');
       rootSeen = true;
@@ -245,7 +278,11 @@ export function sanitizeSvg(input: string): string {
       }
       out += `<${local}${attrs}${tag.selfClosing ? '/>' : '>'}`;
     }
-    if (!tag.selfClosing) stack.push({ name: tag.name, kept, unwrap });
+    if (!tag.selfClosing) {
+      if (stack.length >= MAX_SVG_DEPTH) throw new SvgRejectedError('is nested too deeply');
+      stack.push({ name: tag.name, kept, unwrap });
+      if (!kept && !unwrap) droppedOpen++;
+    }
   }
   if (!rootSeen) throw new SvgRejectedError('is not an SVG document');
   if (stack.length) throw new SvgRejectedError('is not well-formed');

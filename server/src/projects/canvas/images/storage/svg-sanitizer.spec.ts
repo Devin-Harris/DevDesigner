@@ -1,4 +1,4 @@
-import { sanitizeSvg, SvgRejectedError } from './svg-sanitizer';
+import { MAX_SVG_DEPTH, sanitizeSvg, SvgRejectedError, urlRefsAreLocal } from './svg-sanitizer';
 
 const wrap = (inner: string): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${inner}</svg>`;
 
@@ -73,5 +73,58 @@ describe('sanitizeSvg (allow-list)', () => {
   it('re-escapes what it decoded, so output never reopens markup', () => {
     const out = sanitizeSvg(wrap('<text x="1">&lt;script&gt;alert(1)&lt;/script&gt;</text>'));
     expect(out).toBe(wrap('<text x="1">&lt;script&gt;alert(1)&lt;/script&gt;</text>'));
+  });
+
+  describe('stays linear on hostile input (security round 2, DS-1)', () => {
+    const timed = (fn: () => void): number => {
+      const t = performance.now();
+      fn();
+      return performance.now() - t;
+    };
+
+    it('rejects nesting deeper than the cap without walking the whole document', () => {
+      const deep = '<svg xmlns="http://www.w3.org/2000/svg">' + '<g>'.repeat(1_700_000);
+      let error: unknown;
+      const ms = timed(() => {
+        try {
+          sanitizeSvg(deep);
+        } catch (e) {
+          error = e;
+        }
+      });
+      expect(error).toBeInstanceOf(SvgRejectedError);
+      expect(ms).toBeLessThan(500);
+    });
+
+    it('handles nesting at the cap inside a dropped element quickly', () => {
+      const depth = MAX_SVG_DEPTH - 2;
+      const body = '<foreignObject>' + '<g>'.repeat(depth) + '<rect/>' + '</g>'.repeat(depth) + '</foreignObject>';
+      const many = body.repeat(700); // ~180k elements, under the element cap
+      let out = '';
+      const ms = timed(() => {
+        out = sanitizeSvg(wrap(many));
+      });
+      expect(out).toBe(wrap(''));
+      expect(ms).toBeLessThan(1_000);
+    });
+
+    it('scans url( with long whitespace runs linearly', () => {
+      const css = 'a{fill:url(' + ' '.repeat(2_000_000) + '#a)}';
+      let ok = false;
+      const ms = timed(() => {
+        ok = urlRefsAreLocal(css);
+      });
+      expect(ok).toBe(true);
+      expect(ms).toBeLessThan(200);
+    });
+
+    it('still classifies url() references', () => {
+      expect(urlRefsAreLocal('url(#a)')).toBe(true);
+      expect(urlRefsAreLocal('URL ( "#a" )')).toBe(true);
+      expect(urlRefsAreLocal("url(' #a')")).toBe(true);
+      expect(urlRefsAreLocal('url(https://evil.example/x)')).toBe(false);
+      expect(urlRefsAreLocal('fill:url(#a);stroke:url( data:x)')).toBe(false);
+      expect(urlRefsAreLocal('curly: 1')).toBe(true);
+    });
   });
 });
