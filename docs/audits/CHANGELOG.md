@@ -369,3 +369,39 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 ### Behavior changes to know
 - Editing a desktop sync remote to point at a different server without pasting a token now fails with a message asking for the token.
 - A collaborator with an edit link gets 403 on mirror-content (no client used it that way).
+
+## Wave 1: identity, sessions, guest identity
+
+### Security (`audit/security-r2`)
+- **RS1.1 / AZ-1: OAuth account takeover.**
+  - A Google/GitHub sign-in whose verified email matches an existing password account no longer links silently. It returns `?oauth_link=` and the sign-in dialog asks for that account's password once (`POST /auth/oauth/link`).
+  - This is the interim from decision D2: there is no email provider, so ownership is proven by the password.
+  - New `users.emailVerifiedAt` column (migration; OAuth accounts with an email are backfilled as verified).
+  - `POST /auth/password` sets or changes the password and revokes every other session. Account settings has the UI.
+- **RS1.2 / AZ-2: admin bootstrap.**
+  - `ADMIN_EMAILS` promotes only accounts with a verified email. Boot warns about unverified or missing ones (emails masked).
+  - Self-hosted servers no longer make the first account the admin. Boot prints a one-time `/?setup=<token>` link; the account created through it becomes admin.
+- **RS1.3 / AZ-6: OAuth login CSRF.**
+  - Sign-in start sends the SHA-256 of a per-tab nonce (kept in sessionStorage). The code that comes back can only be exchanged by presenting the nonce, so it can't be redeemed in another browser.
+  - The urlencoded body parser is gone (form-POST login CSRF).
+- **RS1.4 / AU-4:** share-link create/list/revoke and shared-with-me are `@SessionOnly()`. API tokens get 403, so a leaked token can't mint edit links.
+- **RS1.5 / AU-8: login backoff.** Keyed by (email, client address with IPv6 grouped by /64): 5 free failures. A higher per-email cap (30) applies only to clients that failed on that email themselves, so an attacker can't lock the real owner out.
+- **RS1.6 / AU-9, DS-7:** an Origin guard on `/api` refuses unsafe methods whose Origin is foreign, or that have no Origin but `Sec-Fetch-Site: cross-site`. Scripts, MCP and the desktop main process (no Origin) still work. Raw upload bodies are parsed only for media types.
+- **RS1.7 / AZ-8, DS-3: guest identity.**
+  - The guest id is now only the httpOnly `dd_guest` cookie, minted by the server on a cookie-less caller's first write (30 per address per hour). `X-Guest-Id` from clients is ignored, sockets included.
+  - Older clients' localStorage ids move into the cookie once via `POST /projects/adopt-guest`, only if that id owns projects and the browser's current one doesn't.
+- **RS1.8 / AU-14, AZ-9, AU-16: hygiene.**
+  - One shared `scrubUrl` (share paths; `code`, `state`, `token`, `oauth_*`, `setup` values) for pino, server Sentry (events, transactions, breadcrumbs) and client Sentry.
+  - Account deletion also deletes the shared-with-me visits (sealed share tokens).
+  - "Sign out everywhere" can also revoke all API tokens.
+  - A deleted account's session cookie stays invalid after a restart: all accounts' session versions load on boot. Before, deletion was forgotten on restart.
+  - No email in the session JWT.
+  - `COOKIE_SECURE` defaults to true when `PUBLIC_APP_URL` is https.
+- **RS1.9 / AU-2 part 2: desktop session.** `/auth/desktop` needs the per-launch control token only the Electron main process holds. Main mints the session and sets the cookie in the window's jar before loading the app, and again over IPC if it expires while open. Loopback alone no longer means signed in.
+
+### Behavior changes to know
+- Signing in with Google/GitHub on an email that already has a password asks for the password once.
+- Self-hosted first run: open the `/?setup=` link from the server log to create the admin account.
+- Older tabs keep working: `X-Guest-Id` stays in the CORS allow-list for one release (ignored by the server) and can be removed after.
+- Desktop builds need the matching Electron main (`desktop/`) for the new session flow; an old main with a new server would show the app signed out.
+- Dev: after pulling, rebuild shared and clear `client/.angular/cache/*/client/vite` before `ng serve` (new shared exports).
