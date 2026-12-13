@@ -11,6 +11,8 @@ export interface DesktopBridge {
    wsBaseUrl: string;
    /** How an MCP client launches the MCP server bundled with the desktop app. */
    mcp?: { command: string; args: string[]; env: Record<string, string> };
+   /** Ask the main process to re-mint the local session cookie (it expired while open). */
+   refreshSession?: () => Promise<boolean>;
 }
 
 function readBridge(): DesktopBridge | null {

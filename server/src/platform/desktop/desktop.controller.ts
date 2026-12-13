@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import {
   Body,
@@ -17,9 +16,9 @@ import type { Request } from 'express';
 import { DataSource } from 'typeorm';
 import { Project } from '../../projects/projects/project.entity';
 import { Public } from '../../collaboration/access/access-policy';
-import { isLoopback } from '../http/loopback';
+import { assertDesktopControl } from '../http/desktop-control';
 
-export const DESKTOP_CONTROL_HEADER = 'x-desktop-control';
+export { DESKTOP_CONTROL_HEADER } from '../http/desktop-control';
 
 export class DesktopBackupDto {
   @IsString()
@@ -69,14 +68,6 @@ export class DesktopController {
   }
 
   private assertControl(req: Request): void {
-    const expected = this.config.get<string>('DESKTOP_CONTROL_TOKEN', '');
-    const given = req.header(DESKTOP_CONTROL_HEADER) ?? '';
-    const ok =
-      this.config.get<string>('DESKTOP') === 'true' &&
-      isLoopback(req.socket.remoteAddress) &&
-      expected.length >= 32 &&
-      given.length === expected.length &&
-      timingSafeEqual(Buffer.from(given), Buffer.from(expected));
-    if (!ok) throw new NotFoundException();
+    assertDesktopControl(this.config, req);
   }
 }

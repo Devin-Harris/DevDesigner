@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   safeStorage,
+  session,
   shell,
   type MenuItemConstructorOptions,
 } from 'electron';
@@ -104,6 +105,41 @@ ipcMain.on('dd:title-bar-colors', (event, colors: { background: string; text: st
     height: TITLE_BAR_HEIGHT - 1, // leave the title bar's 1px bottom border visible
   });
 });
+
+// --- Desktop session (security round 2, AU-2) ---
+
+/**
+ * Sign the window in as the local account: only this process holds the per-launch
+ * control token the server's /auth/desktop asks for, and the session goes straight
+ * into the window's cookie jar. Nothing reachable from a page or another local
+ * process can mint one.
+ */
+async function signInPage(): Promise<boolean> {
+  try {
+    const res = await fetch(`${origin}/api/auth/desktop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Desktop-Control': controlToken },
+      body: '{}',
+    });
+    if (!res.ok) return false;
+    const { token, maxAgeMs } = (await res.json()) as { token: string; maxAgeMs: number };
+    await session.defaultSession.cookies.set({
+      url: `${origin}/`,
+      name: 'access_token',
+      value: token,
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      ...(maxAgeMs > 0 ? { expirationDate: Math.floor((Date.now() + maxAgeMs) / 1000) } : {}),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The page asks again when its session expired (the app stayed open past it).
+ipcMain.handle('dd:session:refresh', (event) => (fromPage(event) ? signInPage() : false));
 
 // --- Settings page (client core/desktop/settings) ---
 
@@ -307,6 +343,7 @@ async function start(): Promise<void> {
   }
   recordVersion(paths.dataDir, version);
   ready = true;
+  await signInPage();
   void mainWindow?.loadURL(`${origin}/`);
   for (const arg of process.argv.slice(1)) handleLaunch(parseLaunchArg(arg));
   void refreshMenu();

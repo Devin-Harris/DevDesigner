@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('devdesigner', {
   wsBaseUrl: config.origin,
   version: config.version,
   mcp: config.mcp,
+  /** Re-mint the local session cookie (main process; the page never sees the token). */
+  refreshSession: () => ipcRenderer.invoke('dd:session:refresh') as Promise<boolean>,
   /** The page draws the window's title bar (see core/desktop/title-bar). */
   window: {
     platform: process.platform,
