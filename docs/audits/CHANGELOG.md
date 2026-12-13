@@ -425,6 +425,49 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Desktop builds need the matching Electron main (`desktop/`) for the new session flow; an old main with a new server would show the app signed out.
 - Dev: after pulling, rebuild shared and clear `client/.angular/cache/*/client/vite` before `ng serve` (new shared exports).
 
+### Performance (`audit/perf-r2`)
+**Server**
+- **RP1.1 / PS-3, PS-12: indexes** (migration `CompositeIndexes`).
+  - `(projectId, zIndex)`, `(projectId, y)`, `(projectId, orderIndex)` and `(projectId, name)` replace the single-column `projectId` indexes on elements, sequence messages, lifelines and tables. The sorted graph reads no longer build temp B-trees.
+  - A partial index on `elements(fileId)`. The admin Storage/Hygiene orphan query was O(images × elements); it is now one index seek per image (checked with EXPLAIN).
+  - `project_images(sha256)` and `shared_project_visits(shareLinkId)` (an FK cascade) are new; the two indexes they made redundant are dropped.
+- **RP1.2 / PS-4: graph cache.**
+  - Storing a graph evicts only other revisions, so the owner's and link viewers' copies of one revision coexist.
+  - A viewport save patches cached bodies on their next read instead of evicting them.
+- **RP1.3 / PS-5: shared links.** Opening a link records the shared-with-me visit as one upsert, at most every 10 minutes per user and link, using the cached link id. 304 revalidations are no longer tracked as opens.
+- **RP1.4 / PS-8:** the project list selects only summary columns. Express already sends it a weak ETag.
+- **RP1.15 / PS-14: per-request overhead.**
+  - The session JWT is verified once per request (both guards needed it).
+  - API tokens are cached for 30 s. Every revoke path clears the cache: single revoke, revoke-all, account deletion. Tokens of an account being deleted are refused at once.
+  - The gateway's per-room counters and the image prune map are bounded.
+  - `AccessService.readProject` (unused) is gone.
+- **RP1.16 / PS-15:** SQLite `journal_size_limit` 64 MB, `mmap_size` 256 MB, and `PRAGMA optimize` at open and every 6 h.
+- **RP0.2 fix:** the event-loop gauge reported the sampling interval itself (about 20 ms on Linux, 31 ms on Windows) as delay. It now subtracts the idle baseline.
+
+**Client**
+- **RP1.20 / PN-4: lost edits on project switch.** `load`/`loadShared` send every pending debounced save first, and the staged batch keeps the project id it was staged in. Edits made less than 400 ms before switching projects used to be sent to the new project and lost.
+- **RP1.19 / PR-5:** undo history resets on load and keeps at most 200 steps.
+- **RP1.21 / PN-12:** a failed image fetch is retried with backoff (1 s up to 60 s, 5 tries). It used to stay blank for the whole session.
+- **RP1.22 / PN-14:** new `SessionScope.userId`. The personal theme library is keyed on it: a different account never sees the previous one's themes, and a failed load is retried.
+- **RP1.23 / PN-17:** cursor broadcasts skip sub-pixel moves and always send where the cursor stopped.
+- **RP1.17 (part):**
+  - `shownElements` is a computed, with a top-first copy for hit tests (two callers used to reverse it in place).
+  - A no-op item move keeps the schema identity.
+  - The eraser rejects strokes by bounding box before any per-point work.
+  - Baseline font metrics are cached.
+  - The home showcase holds while off screen or in a background tab.
+  - `pointercancel` ends grid-cell and diff-split drags.
+
+**MCP (RP1.24 part)**
+- Batch writes send `?return=none`.
+- Results are compact JSON (indentation was about a third of the tokens).
+- 30 s request timeout.
+- 429s are retried for any method, honoring Retry-After (capped at 10 s). 502/503/504 and network errors are retried only for idempotent methods. 3 tries.
+
+### Not done in Wave 1 (moved later)
+- RP1.17 snap-target cache, RP1.18 thumbnail index/`picture` render, the rest of RP1.24 (compact project summary, region-only render images, auto_layout/connect_items batching, raw image upload, HTTP endpoint limits). Reasons are in the [work log](round2-worklog.md).
+- RP0.1 baseline harness run.
+
 ## Wave 2: resource limits and child-row scoping
 
 ### Security (`audit/security-r2`)

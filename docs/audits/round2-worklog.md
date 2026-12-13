@@ -43,3 +43,31 @@ Commits on `audit/security-r2`: `625d389` origin guard, `6e67a6f` session-only, 
 - Login backoff: the 7th wrong password for one email from one client gets 429.
 - Form-encoded login POST gets 400. `/auth/desktop` on the web server gets 404.
 - **Client UI not checked in the browser:** your `ng serve` on :4242 serves a stale prebundled `@devdesigner/shared` (new `scrubUrl` export), so the page is blank until you clear `client/.angular/cache/*/client/vite` and restart it. I didn't restart your process. Things to click once it's up: Account settings → Password section and the "Also revoke all API tokens" box; sign-in with GitHub on an email that has a password.
+
+## Wave 1 performance (2026-12-13)
+
+Commits on `audit/perf-r2` (after rebasing onto security wave 1): `f98556d` server indexes/cache/visits/list/pragmas, `b7ea6d1` per-request auth + token cache, `710fc8b` client, MCP commit, event-loop gauge fix. `npm run verify` green: shared 226, server 410, MCP 63, desktop 24, client 429.
+
+### Choices made along the way
+- **RP1.12, RP1.14 and RP1.15 were planned for Wave 2** ("after RS0.x/RS1.8 merge"). Their security prerequisites are already on this branch, so RP1.15 was done now; RP1.12 and RP1.14 are still open.
+- **Project list ETag:** Express already adds a weak ETag (body hash) to every JSON response, so RP1.4 only needed the column selection.
+- **Viewport in the graph cache:** cached bodies are patched on their next read (parse + stringify, no DB) rather than evicted. Keying on a viewport version would still have meant a full rebuild after every pan.
+- **Visits throttle is in memory:** after a restart the first open of each link writes once again. That is harmless (an upsert).
+- **API-token cache (30 s):** revoke, revoke-all and account deletion clear it immediately, so the 30 s is only how long a row edited directly in the DB (an expiry change) takes to show. Expiry itself is checked on every hit.
+- **History cap is 200 steps;** older steps fall off silently.
+- **Project switch flush:** pending saves are sent immediately, not awaited, so a slow network doesn't delay opening the next project. Edge case: when you switch away from a *shared-link* project with edits queued behind a slow request, the queued request goes out after the share token was swapped and may be refused (the edit is rolled back with the usual "couldn't save" toast). That is the same as before for the token; the project id part is fixed.
+- **Event-loop gauge on Windows** still idles around 10-15 ms (timer intervals there jitter between about 20 and 31 ms). On Linux (Railway) the baseline is stable, so prod readings are real delay.
+
+### Deferred, and why
+- **RP1.17 snap-target cache** and **RP1.18 thumbnails**: they change canvas rendering in ways the unit tests don't cover, and the browser couldn't load the app this session (the stale Vite cache noted under Wave 1 security). Better done with the canvas in view.
+- **RP1.24 remainder**:
+  - Compact project summary with filters (PM-5): changes what agents see. It needs the evals to confirm agents still find column ids.
+  - Region-only render images and bundled fonts (PM-7).
+  - auto_layout/connect_items through batch (PM-6): needs the server batch `creates` section from RP2.6.
+  - Raw image upload (PM-14).
+  - HTTP endpoint limits (PM-15): `mcp/src/http.ts` is security-owned and goes first.
+- **RP0.1 baseline run**: still not done. It needs the P0 "small"/"big" scratch projects and a browser that can load the app.
+
+### Tested by hand
+- Live dev server (it reloads from this checkout) with your session, read-only: the project list returns only summary columns; project graphs load; `/health/ready` reports the event-loop gauge. SQLite EXPLAIN confirms the orphan query uses `idx_elements_file` and the elements-by-zIndex read uses `idx_elements_project_z` with no temp sort.
+- Client changes are covered by unit tests only, for the stale-cache reason above.
