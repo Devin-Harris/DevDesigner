@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { baseCookieOptions, durationMs, readCookie } from './cookies';
-import { guestCookieMiddleware, GUEST_COOKIE, presentedGuestId } from './guest-id';
+import { guestCookieMiddleware, GUEST_COOKIE, GuestMintLimiter, presentedGuestId } from './guest-id';
 
 const config = (values: Record<string, string>) => ({
   get: <T>(key: string, fallback: T): T => (values[key] as T) ?? fallback,
@@ -34,40 +34,54 @@ describe('cookies', () => {
   });
 });
 
-describe('guest cookie', () => {
+describe('guest cookie (security round 2, AZ-8)', () => {
   const id = 'abcdefghijklmnop1234';
   const other = 'zzzzzzzzzzzzzzzz9999';
 
-  function run(headers: Record<string, string>): { req: { headers: Record<string, unknown> }; res: { cookie: jest.Mock } } {
-    const req = { headers: { ...headers } as Record<string, unknown> };
+  function run(
+    method: string,
+    headers: Record<string, string>,
+    limiter = new GuestMintLimiter(),
+  ): { req: { headers: Record<string, unknown> }; res: { cookie: jest.Mock } } {
+    const req = { method, ip: '203.0.113.5', headers: { ...headers } as Record<string, unknown> };
     const res = { cookie: jest.fn() };
     const next = jest.fn();
-    guestCookieMiddleware(config({}))(req as unknown as Request, res as unknown as Response, next);
+    guestCookieMiddleware(config({}), limiter)(req as unknown as Request, res as unknown as Response, next);
     expect(next).toHaveBeenCalled();
     return { req, res };
   }
 
-  it('adopts a header-only guest id into an httpOnly cookie', () => {
-    const { req, res } = run({ 'x-guest-id': id });
-    expect(res.cookie).toHaveBeenCalledWith(GUEST_COOKIE, id, expect.objectContaining({ httpOnly: true }));
-    expect(req.headers['x-guest-id']).toBe(id);
-  });
-
-  it('lets the cookie win over a different header', () => {
-    const { req, res } = run({ cookie: `${GUEST_COOKIE}=${id}`, 'x-guest-id': other });
-    expect(res.cookie).not.toHaveBeenCalled();
-    expect(req.headers['x-guest-id']).toBe(id);
-  });
-
-  it('drops a malformed header', () => {
-    const { req, res } = run({ 'x-guest-id': 'short' });
+  it('never trusts a header-only guest id', () => {
+    const { req, res } = run('GET', { 'x-guest-id': id });
     expect(res.cookie).not.toHaveBeenCalled();
     expect(req.headers['x-guest-id']).toBeUndefined();
   });
 
-  it('resolves socket handshakes the same way', () => {
-    expect(presentedGuestId(`${GUEST_COOKIE}=${id}`, other)).toBe(id);
-    expect(presentedGuestId(undefined, other)).toBe(other);
-    expect(presentedGuestId(undefined, 'bad')).toBeNull();
+  it('mints a fresh cookie on the first write, ignoring the header', () => {
+    const { req, res } = run('POST', { 'x-guest-id': id });
+    const minted = res.cookie.mock.calls[0][1] as string;
+    expect(res.cookie).toHaveBeenCalledWith(GUEST_COOKIE, expect.any(String), expect.objectContaining({ httpOnly: true }));
+    expect(minted).not.toBe(id);
+    expect(req.headers['x-guest-id']).toBe(minted);
+  });
+
+  it('lets the cookie win over a different header', () => {
+    const { req, res } = run('POST', { cookie: `${GUEST_COOKIE}=${id}`, 'x-guest-id': other });
+    expect(res.cookie).not.toHaveBeenCalled();
+    expect(req.headers['x-guest-id']).toBe(id);
+  });
+
+  it('caps new guest identities per address', () => {
+    const limiter = new GuestMintLimiter(2);
+    expect(run('POST', {}, limiter).res.cookie).toHaveBeenCalled();
+    expect(run('POST', {}, limiter).res.cookie).toHaveBeenCalled();
+    const third = run('POST', {}, limiter);
+    expect(third.res.cookie).not.toHaveBeenCalled();
+    expect(third.req.headers['x-guest-id']).toBeUndefined();
+  });
+
+  it('resolves socket handshakes from the cookie only', () => {
+    expect(presentedGuestId(`${GUEST_COOKIE}=${id}`)).toBe(id);
+    expect(presentedGuestId(undefined)).toBeNull();
   });
 });

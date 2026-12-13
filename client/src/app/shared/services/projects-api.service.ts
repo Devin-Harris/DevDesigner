@@ -39,6 +39,11 @@ export class ProjectsApiService {
    }
 
    /** POST /projects/claim-guest : move this browser's guest projects into the account. */
+   /** Move a guest id an older client kept in localStorage into the guest cookie (once). */
+   adoptGuest(guestId: string): Observable<{ adopted: boolean }> {
+      return this.api.post<{ adopted: boolean }>('/projects/adopt-guest', { guestId });
+   }
+
    claimGuest(): Observable<{ count: number }> {
       return this.api.post<{ count: number }>('/projects/claim-guest', {});
    }

@@ -89,7 +89,6 @@ export class RealtimeService {
       const auth: RealtimeHandshakeAuth = {
          projectId,
          token: this.session.token() ?? undefined,
-         guestId: this.session.guestId,
       };
       const socket = io(`${runtimeConfig.wsBaseUrl}${REALTIME_NAMESPACE}`, {
          withCredentials: true,

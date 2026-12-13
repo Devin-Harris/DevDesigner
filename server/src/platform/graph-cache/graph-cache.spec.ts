@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { gunzipSync } from 'node:zlib';
 import { StreamableFile } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
+import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
 import type { ProjectGraphResponse } from '@devdesigner/shared';
@@ -52,7 +52,7 @@ describe('ProjectsController graph ETag + graph cache', () => {
     resetProjectRevisionsForTests();
     service = { getGraph: jest.fn().mockResolvedValue(graph) };
     cache = cacheOf();
-    controller = new ProjectsController(service as unknown as ProjectsService, cache);
+    controller = new ProjectsController(service as unknown as ProjectsService, cache, new ConfigService({}));
   });
 
   it('serves 200 with an ETag, then 304 while nothing changed', async () => {
@@ -111,7 +111,7 @@ describe('ProjectsController graph ETag + graph cache', () => {
 
   it('is bounded by bytes and can be invalidated per project', async () => {
     const small = cacheOf(20_000);
-    const c = new ProjectsController(service as unknown as ProjectsService, small);
+    const c = new ProjectsController(service as unknown as ProjectsService, small, new ConfigService({}));
     for (const id of ['a', 'b', 'c', 'd', 'e']) await c.get({ projectId: id, accessLevel: 'OWNER' }, req(), res());
     expect(small.totalBytes).toBeLessThanOrEqual(20_000);
     expect(small.size).toBeLessThan(5);

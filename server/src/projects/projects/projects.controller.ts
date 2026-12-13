@@ -20,6 +20,9 @@ import type {
   ProjectSummary,
 } from '@devdesigner/shared';
 import type { Request, Response } from 'express';
+import { ConfigService } from '@nestjs/config';
+import { GUEST_COOKIE, GUEST_COOKIE_MAX_AGE_MS, guestOwnerId } from '../../identity/auth/guest-id';
+import { baseCookieOptions } from '../../identity/auth/cookies';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
 import {
   CallerScoped,
@@ -32,6 +35,7 @@ import { Caller } from '../../platform/http/caller';
 import { RateLimit } from '../../platform/throttle/rate-limit';
 import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
+import { AdoptGuestDto } from './dto/adopt-guest.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateViewportDto } from './dto/update-viewport.dto';
 import { UpdateHomeDto } from './dto/update-home.dto';
@@ -47,6 +51,7 @@ export class ProjectsController {
   constructor(
     private readonly projects: ProjectsService,
     private readonly graphs: GraphCache,
+    private readonly config: ConfigService,
   ) {}
 
   @Get()
@@ -76,6 +81,29 @@ export class ProjectsController {
       return { count: 0 };
     }
     return { count: await this.projects.countOwnedBy(caller.guestId) };
+  }
+
+  /**
+   * One-time move of a guest id an older client kept in localStorage into the
+   * httpOnly cookie (security round 2, AZ-8). Accepted only when that id owns
+   * projects and this browser's current guest identity owns none, so it cannot be
+   * used to swap a working guest identity or to mint arbitrary ones.
+   */
+  @Post('adopt-guest')
+  @CallerScoped()
+  @RateLimit('login')
+  async adoptGuest(
+    @Body() dto: AdoptGuestDto,
+    @Caller() caller: Caller,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ adopted: boolean }> {
+    const legacy = guestOwnerId(dto.guestId);
+    if (!legacy) return { adopted: false };
+    if (caller.guestId === legacy) return { adopted: true };
+    if (caller.guestId && (await this.projects.countOwnedBy(caller.guestId)) > 0) return { adopted: false };
+    if ((await this.projects.countOwnedBy(legacy)) === 0) return { adopted: false };
+    res.cookie(GUEST_COOKIE, dto.guestId, baseCookieOptions(this.config, GUEST_COOKIE_MAX_AGE_MS));
+    return { adopted: true };
   }
 
   /** Move this browser's guest projects into the signed-in account. */

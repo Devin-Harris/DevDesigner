@@ -35,14 +35,15 @@ describe('shareTokenInterceptor', () => {
    it('sends no client id before the realtime socket has one', () => {
       const h = headersOf();
       expect(h.clientId).toBeNull();
-      expect(h.guestId).toBe(session.guestId);
+      // The guest identity is an httpOnly cookie now (security round 2, AZ-8).
+      expect(h.guestId).toBeNull();
       expect(h.token).toBeNull();
    });
 
    it('sends the server-assigned client id and the share token once known', () => {
       session.setClientId('server-id');
       session.setToken('link');
-      expect(headersOf()).toEqual({ clientId: 'server-id', guestId: session.guestId, token: 'link' });
+      expect(headersOf()).toEqual({ clientId: 'server-id', guestId: null, token: 'link' });
 
       session.setClientId(null);
       expect(headersOf().clientId).toBeNull();

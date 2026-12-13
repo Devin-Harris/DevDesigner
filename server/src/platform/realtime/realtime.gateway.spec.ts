@@ -87,7 +87,11 @@ describe('RealtimeGateway', () => {
       auth,
       forceNew: true,
       reconnection: false,
-      extraHeaders: { origin: opts.origin ?? 'http://localhost:4242' },
+      extraHeaders: {
+        origin: opts.origin ?? 'http://localhost:4242',
+        // Guests are identified by the httpOnly cookie only (security round 2, AZ-8).
+        ...(typeof auth.guestId === 'string' ? { cookie: `dd_guest=${auth.guestId}` } : {}),
+      },
     });
     open.push(socket);
     socket.once(RT_EVENTS.session, (session: RealtimeSession) =>

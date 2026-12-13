@@ -186,7 +186,7 @@ export class RealtimeGateway
     const auth = (client.handshake.auth ?? {}) as Partial<RealtimeHandshakeAuth>;
     const projectId = typeof auth.projectId === 'string' ? auth.projectId : null;
     const token = typeof auth.token === 'string' ? auth.token : null;
-    const guestId = guestOwnerId(presentedGuestId(client.handshake.headers.cookie, auth.guestId));
+    const guestId = guestOwnerId(presentedGuestId(client.handshake.headers.cookie));
     if (!projectId) {
       client.disconnect(true);
       return;

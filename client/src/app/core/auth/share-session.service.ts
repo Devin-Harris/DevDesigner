@@ -1,29 +1,27 @@
 import { Injectable, signal } from '@angular/core';
 
-/** A random id (UUID where available). */
-function mintId(): string {
+const GUEST_ID_KEY = 'dd.guestId';
+
+/**
+ * A guest id an older build of this app kept in localStorage (the server now keeps
+ * the guest identity in an httpOnly cookie only, security round 2 AZ-8). Read once at
+ * startup to move it into the cookie (POST /projects/adopt-guest), then deleted.
+ */
+export function legacyGuestId(): string | null {
    try {
-      return globalThis.crypto?.randomUUID() ?? `c_${Math.random().toString(36).slice(2)}`;
+      const stored = localStorage.getItem(GUEST_ID_KEY);
+      return stored && /^[A-Za-z0-9_-]{16,64}$/.test(stored) ? stored : null;
    } catch {
-      return `c_${Math.random().toString(36).slice(2)}`;
+      return null;
    }
 }
 
-const GUEST_ID_KEY = 'dd.guestId';
-
-/** A random id for this browser, persisted so its guest projects stay its own. */
-function loadGuestId(): string {
-   const fresh = mintId().replace(/[^A-Za-z0-9_-]/g, '');
+export function forgetLegacyGuestId(): void {
    try {
-      const stored = localStorage.getItem(GUEST_ID_KEY);
-      if (stored && /^[A-Za-z0-9_-]{16,64}$/.test(stored)) {
-         return stored;
-      }
-      localStorage.setItem(GUEST_ID_KEY, fresh);
+      localStorage.removeItem(GUEST_ID_KEY);
    } catch {
-      // Storage blocked: fall back to a per-load id.
+      // ignore
    }
-   return fresh;
 }
 
 /**
@@ -45,9 +43,6 @@ export class ShareSessionService {
     */
    private readonly _clientId = signal<string | null>(null);
    readonly clientId = this._clientId.asReadonly();
-
-   /** Per-browser guest id (X-Guest-Id); owns projects made without an account. */
-   readonly guestId = loadGuestId();
 
    setToken(token: string | null): void {
       this._token.set(token);

@@ -21,7 +21,7 @@ jest.mock('socket.io-client', () => ({
 const person = (id: string): Participant => ({ id, name: id, color: '#000000' }) as Participant;
 
 const store = { applyRemote: jest.fn(), applyRemoteBatch: jest.fn() };
-const session = { token: signal(null), guestId: 'g', setClientId: jest.fn() };
+const session = { token: signal(null), setClientId: jest.fn() };
 
 function connect(): RealtimeService {
    TestBed.configureTestingModule({
