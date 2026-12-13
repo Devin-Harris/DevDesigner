@@ -9,6 +9,7 @@ import type { ProjectEntityKind } from './entity-project-resolver';
 import {
   ACCESS_POLICY_KEY,
   PROJECT_TOKEN_OK_KEY,
+  SESSION_ONLY_KEY,
   type AccessPolicy,
   type RequestWithProjectAccess,
   type RequiredAccess,
@@ -76,6 +77,13 @@ export const CallerScoped = (): MethodDecorator & ClassDecorator =>
  * narrows what it returns to the token's project (e.g. the project list).
  */
 export const ProjectTokenOk = (): MethodDecorator & ClassDecorator => SetMetadata(PROJECT_TOKEN_OK_KEY, true);
+
+/**
+ * The route returns or creates credentials (share-link URLs): an API token may never
+ * call it, whatever its scope, so a leaked read-only token cannot be turned into an
+ * edit link (security round 2, AU-4). Enforced by OptionalAuthGuard.
+ */
+export const SessionOnly = (): MethodDecorator & ClassDecorator => SetMetadata(SESSION_ONLY_KEY, true);
 
 /** The route sits behind AdminGuard (declare it next to `@UseGuards(AdminGuard)`). */
 export const AdminRoute = (): MethodDecorator & ClassDecorator =>

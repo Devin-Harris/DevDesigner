@@ -10,6 +10,7 @@ import type { Request } from 'express';
 import {
   ACCESS_POLICY_KEY,
   PROJECT_TOKEN_OK_KEY,
+  SESSION_ONLY_KEY,
   type AccessPolicy,
 } from '../../collaboration/access/access-policy.types';
 import { AuthService } from './auth.service';
@@ -47,6 +48,9 @@ export class OptionalAuthGuard implements CanActivate {
       const user = await this.apiTokens.verify(header.replace(/^Bearer\s+/i, '').trim());
       if (!user) {
         throw new UnauthorizedException('Invalid, expired or revoked API token.');
+      }
+      if (this.reflector.getAllAndOverride<boolean>(SESSION_ONLY_KEY, [context.getHandler(), context.getClass()])) {
+        throw new ForbiddenException('Share links can only be managed from a signed-in browser, not with an API token.');
       }
       if (user.viaToken?.scope === 'read' && !READ_METHODS.has(request.method)) {
         throw new ForbiddenException('This API token is read-only.');

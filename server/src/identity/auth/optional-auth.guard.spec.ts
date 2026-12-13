@@ -1,6 +1,6 @@
 import { ForbiddenException, UnauthorizedException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ACCESS_POLICY_KEY, PROJECT_TOKEN_OK_KEY, type AccessPolicy } from '../../collaboration/access/access-policy.types';
+import { ACCESS_POLICY_KEY, PROJECT_TOKEN_OK_KEY, SESSION_ONLY_KEY, type AccessPolicy } from '../../collaboration/access/access-policy.types';
 import { OptionalAuthGuard } from './optional-auth.guard';
 import type { AuthService } from './auth.service';
 import type { ApiTokenService } from './api-token.service';
@@ -76,5 +76,13 @@ describe('OptionalAuthGuard', () => {
     expect(await run('GET', auth, route({ kind: 'caller' }, true)).promise).toBe(true);
     await expect(run('POST', auth, route({ kind: 'caller' })).promise).rejects.toBeInstanceOf(ForbiddenException);
     await expect(run('GET', auth, route({ kind: 'admin' })).promise).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('keeps every API token off session-only routes, even on GET (security round 2, AU-4)', async () => {
+    const handler = route({ kind: 'project', access: 'owner', from: 'project', param: 'projectId' });
+    Reflect.defineMetadata(SESSION_ONLY_KEY, true, handler);
+    await expect(run('GET', { authorization: 'Bearer dd_read' }, handler).promise).rejects.toBeInstanceOf(ForbiddenException);
+    // The browser session still works.
+    await expect(run('GET', { cookie: 'access_token=ok' }, handler).promise).resolves.toBe(true);
   });
 });

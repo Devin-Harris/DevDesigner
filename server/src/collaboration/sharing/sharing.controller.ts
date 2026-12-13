@@ -17,7 +17,7 @@ import { SharingService } from './sharing.service';
 import { SharedWithMeService } from './shared-with-me.service';
 import { Caller } from '../../platform/http/caller';
 import { CreateShareLinkDto } from './dto/create-share-link.dto';
-import { CallerScoped, ProjectAccess, Public, RequiresAccess, type ResolvedProjectAccess } from '../access/access-policy';
+import { CallerScoped, ProjectAccess, Public, RequiresAccess, SessionOnly, type ResolvedProjectAccess } from '../access/access-policy';
 import { RateLimit } from '../../platform/throttle/rate-limit';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
 
@@ -37,6 +37,7 @@ export class SharingController {
 
   @Post('projects/:projectId/share')
   @RequiresAccess('owner')
+  @SessionOnly()
   @RateLimit('shareCreate')
   create(
     @ProjectAccess() { projectId }: ResolvedProjectAccess,
@@ -47,12 +48,14 @@ export class SharingController {
 
   @Get('projects/:projectId/share')
   @RequiresAccess('owner')
+  @SessionOnly()
   list(@ProjectAccess() { projectId }: ResolvedProjectAccess): Promise<ShareLinkResponse[]> {
     return this.sharing.list(projectId);
   }
 
   @Delete('projects/:projectId/share/:linkId')
   @RequiresAccess('owner')
+  @SessionOnly()
   @HttpCode(HttpStatus.NO_CONTENT)
   revoke(
     @ProjectAccess() { projectId }: ResolvedProjectAccess,
@@ -82,6 +85,7 @@ export class SharingController {
   /** Projects the signed-in user opened through share links that are still valid. */
   @Get('shared-with-me')
   @CallerScoped()
+  @SessionOnly()
   async listSharedWithMe(@Caller() caller: Caller): Promise<SharedProjectEntry[]> {
     if (!caller.userId || caller.viaToken) return [];
     return this.sharedWithMe.list(caller.userId);
