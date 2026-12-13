@@ -19,11 +19,33 @@ export function normalizeRemoteUrl(input: string): string {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error('The remote URL must be http(s).');
   }
+  // The API token travels with every request: plain http only to this machine or a
+  // local test name (security round 2, AU-13).
+  if (url.protocol === 'http:' && !cleartextAllowed(url.hostname)) {
+    throw new Error('Use https for a remote server (plain http only works on this machine or a local network).');
+  }
   const path = url.pathname.replace(/\/+$/, '');
   url.pathname = path.endsWith('/api') ? path : `${path}/api`;
   url.search = '';
   url.hash = '';
   return url.toString().replace(/\/+$/, '');
+}
+
+/**
+ * Hosts a token may be sent to over plain http: this machine (loopback, `.localhost`),
+ * local names (`.local`, `.test`), and private-network address literals (10/8, 172.16/12,
+ * 192.168/16, 100.64/10 as used by Tailscale, IPv6 ULA), so a server self-hosted on the
+ * LAN keeps working. Any other host must use https (security round 2, AU-13).
+ */
+export function cleartextAllowed(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (host === 'localhost' || host === '::1' || /\.(localhost|local|test)$/.test(host)) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return /^f[cd][0-9a-f]{0,2}:/.test(host);
 }
 
 /** The server origin (for the realtime socket) from an API base. */

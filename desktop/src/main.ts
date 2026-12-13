@@ -75,7 +75,11 @@ type DesktopMessage =
   | { type: 'open-settings' }
   | { type: 'navigate'; path: string };
 
-const MAX_PROJECT_FILE_BYTES = 250 * 1024 * 1024;
+/**
+ * Largest project file opened from disk. The page parses it as one JSON string, so a
+ * 250 MB file took over a gigabyte of renderer memory (security round 2, CL-9).
+ */
+const MAX_PROJECT_FILE_BYTES = 100 * 1024 * 1024;
 let rendererReady = false;
 const outbox: DesktopMessage[] = [];
 
@@ -242,7 +246,9 @@ function handleLaunch(request: LaunchRequest | null): void {
 
 function openProjectFile(path: string): void {
   try {
-    if (statSync(path).size > MAX_PROJECT_FILE_BYTES) throw new Error('The file is too large.');
+    if (statSync(path).size > MAX_PROJECT_FILE_BYTES) {
+      throw new Error(`The file is larger than ${MAX_PROJECT_FILE_BYTES / 1024 / 1024} MB.`);
+    }
     sendToPage({ type: 'open-file', name: basename(path), text: readFileSync(path, 'utf8') });
     app.addRecentDocument(path);
   } catch (err) {
@@ -362,7 +368,22 @@ function hostedUrl(): string {
   }
 }
 
+/**
+ * On Linux without a keyring, Electron "encrypts" with a built-in password, so the sync
+ * token key is as readable as a plain file. Say so in the log (security round 2, AU-16).
+ */
+function warnIfNoKeyring(): void {
+  if (process.platform !== 'linux') return;
+  const backend = (safeStorage as { getSelectedStorageBackend?: () => string }).getSelectedStorageBackend?.();
+  if (backend === 'basic_text' || !safeStorage.isEncryptionAvailable()) {
+    console.warn(
+      'No keyring (libsecret / kwallet) found: sync API tokens are stored with a key anyone who can read your profile folder can use.',
+    );
+  }
+}
+
 async function startServer(): Promise<void> {
+  warnIfNoKeyring();
   const port = await pickPort();
   origin = `http://127.0.0.1:${port}`;
   server = new ServerHost(
@@ -658,7 +679,8 @@ function buildMenu(recent: RecentProject[]): Menu {
       submenu: [
         { role: 'reload' },
         { role: 'forceReload' },
-        { role: 'toggleDevTools' },
+        // Developer tools only in development builds (security round 2, AU-10/AU-16).
+        ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

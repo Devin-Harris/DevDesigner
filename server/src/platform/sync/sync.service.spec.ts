@@ -3,13 +3,25 @@ import { ConfigService } from '@nestjs/config';
 import type { Repository } from 'typeorm';
 import type { Project } from '../../projects/projects/project.entity';
 import type { ProjectsService } from '../../projects/projects/projects.service';
-import { RemoteClient } from './remote-client';
+import { normalizeRemoteUrl, RemoteClient } from './remote-client';
 import type { SyncRelay } from './sync-relay';
 import type { SyncLinkEntity, SyncRemoteEntity } from './sync.entity';
 import { SyncService } from './sync.service';
 import { TokenCipher } from './token-cipher';
 
 /** Security round 2, AU-3: a stored token never follows the remote to a new server. */
+describe('remote URLs (security round 2, AU-13)', () => {
+  it('needs https unless the server is on this machine or a local test name', () => {
+    expect(() => normalizeRemoteUrl('http://devdesigner.example.com')).toThrow(/https/);
+    expect(() => normalizeRemoteUrl('http://203.0.113.5:3000')).toThrow(/https/);
+    expect(() => normalizeRemoteUrl('http://172.32.0.1')).toThrow(/https/);
+    expect(normalizeRemoteUrl('https://devdesigner.example.com')).toBe('https://devdesigner.example.com/api');
+    for (const ok of ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000', 'http://box.local', 'http://app.test', 'http://a.localhost', 'http://192.168.1.20:3000', 'http://10.0.0.5', 'http://100.101.1.2', 'http://[fd12::1]']) {
+      expect(normalizeRemoteUrl(ok)).toMatch(/\/api$/);
+    }
+  });
+});
+
 describe('SyncService.updateRemote', () => {
   const remote = {
     id: 'r1',
