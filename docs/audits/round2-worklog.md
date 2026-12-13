@@ -347,7 +347,7 @@ Commits on `audit/perf-r2`, after rebasing onto the Wave 4 security work:
   - Its layout set saved itself along the way: the element is on a layout frame, so the moves were layout edits.
 
 ### Your :3000 API
-- Your `npm run start:dev` on :3000 had exited when I came to test (I did not stop it).
+- The server process of your `npm run start:dev` on :3000 had exited when I came to test (its watcher stayed up; see Wave 5). I did not stop it.
 - I started my own on :3000 with the same `.env` and database, and CORS for :4242 and :4300.
 - I restarted it once, to pick up the rebuilt shared package.
 - I'll stop it when I'm done. Start yours again as usual.
@@ -384,9 +384,9 @@ Commits on `audit/perf-r2`:
 
 ### Your dev database (please read)
 - **What happened:**
-  - Your `nest start --watch` on :3000 (started 11:12) was still running. Its server process had crashed earlier, which is why :3000 looked dead and I ran my own.
-  - When I edited server files, your watcher rebuilt and restarted on this branch's code, so the RP5.1 boot step ran on your `devdesigner.sqlite`.
-  - It moved 7 projects' theme libraries (77 KB) into the new `project_themes` table.
+  - My own server on :3000 used your database. Its file watcher restarted it with the RP5.1 code, and the boot step moved 7 projects' theme libraries (77 KB) into the new `project_themes` table.
+  - Your `nest start --watch` (started 11:12) was also still running. Only its server process had crashed earlier, which is why :3000 looked dead and I ran my own.
+  - After I stopped mine, your watcher restarted on this branch's code (my edits trigger it) and ran the move again.
 - **What I did:**
   - I copied them back into `projects.themesJson` (twice, the second time after your watcher restarted again).
   - Both copies are there now. This branch reads the old column first, and other branches read it as before, so your themes show everywhere.
