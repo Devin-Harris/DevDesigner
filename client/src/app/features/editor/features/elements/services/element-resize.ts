@@ -502,7 +502,7 @@ export class ElementResize {
          }
       }
       // Topmost element first (elements render in ascending zIndex order).
-      const elements = this.host.canvasView.shownElements().reverse();
+      const elements = this.host.canvasView.shownElementsTopFirst();
       for (const el of elements) {
          if (el.id === excludeElementId || el.type === 'line' || el.type === 'arrow' || el.type === 'frame') {
             continue;

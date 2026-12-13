@@ -21,15 +21,27 @@ export function shiftSequenceIn(s: SchemaModel, shift: SequenceShift): SchemaMod
 /** Move many rows in one pass per collection; rows already in place keep their identity. */
 export function applyItemMoves(s: SchemaModel, moves: ItemMoves): SchemaModel {
    let next = s;
-   const at = <T extends { id: string; x: number; y: number }>(rows: T[], to?: ReadonlyMap<string, PointModel>): T[] =>
-      to?.size
-         ? rows.map((r) => {
-              const p = to.get(r.id);
-              return p && (p.x !== r.x || p.y !== r.y) ? { ...r, x: p.x, y: p.y } : r;
-           })
-         : rows;
-   if (moves.elements?.size) next = { ...next, elements: at(next.elements, moves.elements) };
-   if (moves.tables?.size) next = { ...next, tables: at(next.tables, moves.tables) };
+   // Arrays (and the schema) are only replaced when a row really moved, so a
+   // no-op move frame triggers no recompute downstream (perf round 2, PR-10).
+   const at = <T extends { id: string; x: number; y: number }>(rows: T[], to?: ReadonlyMap<string, PointModel>): T[] => {
+      if (!to?.size) return rows;
+      let changed = false;
+      const out = rows.map((r) => {
+         const p = to.get(r.id);
+         if (!p || (p.x === r.x && p.y === r.y)) return r;
+         changed = true;
+         return { ...r, x: p.x, y: p.y };
+      });
+      return changed ? out : rows;
+   };
+   if (moves.elements?.size) {
+      const elements = at(next.elements, moves.elements);
+      if (elements !== next.elements) next = { ...next, elements };
+   }
+   if (moves.tables?.size) {
+      const tables = at(next.tables, moves.tables);
+      if (tables !== next.tables) next = { ...next, tables };
+   }
    const wps = moves.waypoints;
    if (wps?.size) {
       next = {

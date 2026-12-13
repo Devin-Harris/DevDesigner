@@ -30,6 +30,7 @@ import { ShareLinksApiService } from '../../services/share-links-api.service';
 import { ShareSessionService } from '../../../../core/auth/share-session.service';
 import { TablesApiService } from '../../../../shared/services/tables-api.service';
 import { ProjectStore } from './project.store';
+import { MAX_UNDO_STEPS } from './features/project-history.feature';
 
 // ---- factories ---------------------------------------------------------------------------------
 
@@ -555,6 +556,18 @@ describe('ProjectStore optimistic saves', () => {
          });
       });
 
+      it('sends a move made just before switching projects to the project it was made in (PN-4)', async () => {
+         const { store, api } = createStore({ elements: [element('e1')] });
+         api.projects.getGraph.mockReturnValue(of({ schema: schema(), accessLevel: 'OWNER', project: { id: 'p2' } }));
+         store.moveElement('e1', 10, 10);
+         const loading = store.load('p2');
+         await jest.advanceTimersByTimeAsync(400);
+         await loading;
+         expect(api.projects.batch).toHaveBeenCalledTimes(1);
+         expect(api.projects.batch).toHaveBeenCalledWith('p1', { elements: [{ id: 'e1', x: 10, y: 10 }] });
+         expect(store.projectId()).toBe('p2');
+      });
+
       it('merges rapid moves of a row into one PATCH /batch after 400ms idle', async () => {
          const { store, api } = createStore({ elements: [element('e1')] });
          store.moveElement('e1', 10, 10);
@@ -682,6 +695,24 @@ describe('ProjectStore optimistic table creates (P3.2)', () => {
 describe('ProjectStore history', () => {
    beforeEach(() => jest.useFakeTimers());
    afterEach(() => jest.useRealTimers());
+
+   it('starts every load with an empty history (PR-5)', async () => {
+      const { store, api } = createStore({ elements: [element('e1', { strokeColor: '#111111' })] });
+      api.projects.getGraph.mockReturnValue(of({ schema: schema(), accessLevel: 'OWNER', project: { id: 'p2' } }));
+      await store.updateElement('e1', { strokeColor: '#222222' });
+      expect(store.undoDepth()).toBe(1);
+      await store.load('p2');
+      expect(store.undoDepth()).toBe(0);
+      expect(store.redoDepth()).toBe(0);
+   });
+
+   it('keeps at most MAX_UNDO_STEPS undo steps (PR-5)', async () => {
+      const { store } = createStore({ elements: [element('e1')] });
+      for (let i = 0; i < MAX_UNDO_STEPS + 5; i++) {
+         await store.updateElement('e1', { strokeWidth: i + 1 });
+      }
+      expect(store.undoDepth()).toBe(MAX_UNDO_STEPS);
+   });
 
    it('undoes and redoes a single element update', async () => {
       const { store } = createStore({ elements: [element('e1', { strokeColor: '#111111' })] });

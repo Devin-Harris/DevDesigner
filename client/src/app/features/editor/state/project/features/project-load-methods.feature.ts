@@ -46,6 +46,10 @@ export function withProjectLoadMethods() {
 
          return {
             async load(projectId: string): Promise<void> {
+               // Pending saves go out for the project they were made in, and its
+               // undo steps don't follow us into this one (PN-4, PR-5).
+               store._queue.flushAll();
+               store._history.reset();
                // Owner/anonymous-open load: never carry a share token from a prior visit.
                shareSession.setToken(null);
                patchState(store, {
@@ -71,6 +75,8 @@ export function withProjectLoadMethods() {
 
             /** Open a project from a /shared/:token link (no account). */
             async loadShared(token: string): Promise<void> {
+               store._queue.flushAll();
+               store._history.reset();
                shareSession.setToken(token);
                patchState(store, {
                   loading: true,

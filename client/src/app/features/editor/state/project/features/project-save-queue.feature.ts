@@ -220,6 +220,21 @@ function createSaveQueue(store: QueueHost) {
          });
    }
 
+   /**
+    * Send every pending debounced save now, before the store switches to another
+    * project (perf round 2, PN-4): edits made just before a switch used to go out
+    * after it, against the new project id, and were lost.
+    */
+   function flushAll(): void {
+      for (const [key, handle] of [...timers]) {
+         const fn = timerFns.get(key);
+         clearTimeout(handle);
+         timers.delete(key);
+         timerFns.delete(key);
+         fn?.();
+      }
+   }
+
    /** Send (instead of waiting out) pending debounced saves, e.g. before a delete. */
    function flushTimers(...keys: string[]): void {
       for (const key of ['batch', ...keys]) {
@@ -317,6 +332,8 @@ function createSaveQueue(store: QueueHost) {
       BATCH_SECTIONS.map((k) => [k, new Map()])
    );
    const stagedCheckpoints = new Map<string, () => () => void>();
+   /** The project the staged rows belong to, captured when the first one was staged (PN-4). */
+   let stagedProjectId: string | null = null;
 
    /** True while a row has edits staged but not yet sent. */
    function isStaged(section: BatchSection, id: string): boolean {
@@ -335,11 +352,13 @@ function createSaveQueue(store: QueueHost) {
       }
       const rows = staged.get(section)!;
       rows.set(id, { ...(rows.get(id) ?? {}), ...patch });
+      stagedProjectId ??= store.projectId();
       debounce('batch', flushBatch, ms);
    }
 
    function flushBatch(): void {
-      const projectId = store.projectId();
+      const projectId = stagedProjectId ?? store.projectId();
+      stagedProjectId = null;
       const body: BatchUpdateDto = {};
       let count = 0;
       for (const section of BATCH_SECTIONS) {
@@ -373,6 +392,7 @@ function createSaveQueue(store: QueueHost) {
 
    return {
       debounce,
+      flushAll,
       flushTimers,
       runSave,
       enqueue,

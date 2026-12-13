@@ -12,6 +12,9 @@ import { runtimeConfig } from '../../../core/config/runtime-config';
 import { ApiClientService } from '../../../core/http/api-client.service';
 import { isSandboxId } from '../../../core/sandbox/sandbox.helpers';
 
+/** Fetch tries per file before a failure is final for this session. */
+const MAX_FETCH_ATTEMPTS = 5;
+
 /** What a file is: a still picture, an animated GIF, or a video. */
 export type MediaKind = 'image' | 'gif' | 'video';
 
@@ -36,6 +39,10 @@ export class ElementImagesService {
    /** fileId -> object URL, for files that have finished loading. */
    private readonly urls = signal<ReadonlyMap<string, string>>(new Map());
    private readonly blobs = new Map<string, Promise<Blob | null>>();
+   /** Failed fetches so far per file (perf round 2, PN-12: a failure used to stick forever). */
+   private readonly failures = new Map<string, number>();
+   /** Bumped when a failed file may be fetched again, so readers of url()/kind() ask again. */
+   private readonly retryTick = signal(0);
    /** fileId -> kind, for files that have finished loading. */
    private readonly kinds = signal<ReadonlyMap<string, MediaKind>>(new Map());
    /** fileId -> object URL of the first frame (GIFs and videos), once made. */
@@ -57,6 +64,7 @@ export class ElementImagesService {
       }
       const url = this.urls().get(fileId);
       if (!url) {
+         this.retryTick();
          void this.blob(fileId);
       }
       return url ?? null;
@@ -69,6 +77,7 @@ export class ElementImagesService {
       }
       const kind = this.kinds().get(fileId);
       if (!kind) {
+         this.retryTick();
          void this.blob(fileId);
       }
       return kind ?? null;
@@ -167,13 +176,34 @@ export class ElementImagesService {
             this.http.get(`${runtimeConfig.apiBaseUrl}/images/${fileId}`, { responseType: 'blob' })
          )
             .then((blob) => {
+               this.failures.delete(fileId);
                this.publish(fileId, blob);
                return blob;
             })
-            .catch(() => null);
+            .catch(() => {
+               this.scheduleRetry(fileId);
+               return null;
+            });
          this.blobs.set(fileId, pending);
       }
       return pending;
+   }
+
+   /**
+    * Forget a failed fetch after a backoff (1 s, 2 s, 4 s ... up to 60 s, at most
+    * MAX_FETCH_ATTEMPTS tries), then nudge readers so the file is asked for again.
+    */
+   private scheduleRetry(fileId: string): void {
+      const attempts = (this.failures.get(fileId) ?? 0) + 1;
+      this.failures.set(fileId, attempts);
+      if (attempts >= MAX_FETCH_ATTEMPTS) return;
+      const delay = Math.min(60_000, 1000 * 2 ** (attempts - 1));
+      setTimeout(() => {
+         this.blobs.delete(fileId);
+         this.posterBlobs.delete(fileId);
+         this.stillDataUrls.delete(fileId);
+         this.retryTick.update((n) => n + 1);
+      }, delay);
    }
 
    /** Remember a just-uploaded file so showing it needs no round trip. */

@@ -84,8 +84,7 @@ export class CanvasDblClickService {
       }
       const world = this.viewport.toWorld(clientX, clientY);
       const hits = this.canvasView
-         .shownElements()
-         .reverse()
+         .shownElementsTopFirst()
          .filter((e) => this.frameScroll.hits(e, world));
       // What is under the pointer, in order of intent: the item just clicked (selected),
       // then text (slide text often sits over a card or picture), then the topmost item.

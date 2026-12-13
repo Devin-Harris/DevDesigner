@@ -25,7 +25,7 @@ export class HomeShowcaseScript {
       if (this.host.showcase[this.host.active$()].id === 'more') {
          await this.playLanes(abort);
          await this.playFinale(abort);
-         for (let held = 0; held < 4200 || this.host.paused(); held += 100) {
+         for (let held = 0; held < 4200 || this.host.holding(); held += 100) {
             if (abort.aborted) return;
             await sleep(100);
          }
@@ -56,7 +56,7 @@ export class HomeShowcaseScript {
       await done;
       // Slides end on the played transition, so move straight on; the others hold their result.
       const hold = this.host.showcase[this.host.active$()].id === 'slides' ? 300 : 3500;
-      for (let held = 0; held < hold || this.host.paused(); held += 100) {
+      for (let held = 0; held < hold || this.host.holding(); held += 100) {
          if (abort.aborted) return;
          await sleep(100);
       }

@@ -16,7 +16,7 @@ import { GridTableService } from '../../../services/grid-table.service';
 import { defaultGrid, serializeGrid } from '../../../helpers/grid-table.helper';
 import { NODE_WIDTH } from '../../../shared/constants/canvas.constants';
 import { framePreset } from '../../../shared/constants/frame-presets';
-import { absolutePoints, elementBox, hitTestElement, toRelative } from '../../../helpers/element-geometry.helper';
+import { absolutePoints, elementBox, toRelative } from '../../../helpers/element-geometry.helper';
 import { snapToGrid } from '../../../helpers/node-metrics.helper';
 import type { EditorTool } from '../../../models/editor-tool.model';
 import { densify, distanceToSegment, segDistance } from '../helpers/erase-geometry.helper';
@@ -238,17 +238,17 @@ export class DrawToolService {
       for (const el of this.store.elements()) {
          if (el.type !== 'freedraw') continue;
          const reach = r + el.strokeWidth;
-         if (!hitTestElement(el, p, reach) && !hitTestElement(el, from, reach)) {
-            // Cheap reject unless the eraser segment crosses the stroke's box.
-            const b = elementBox(el);
-            if (
-               Math.max(p.x, from.x) < b.x0 - reach ||
-               Math.min(p.x, from.x) > b.x1 + reach ||
-               Math.max(p.y, from.y) < b.y0 - reach ||
-               Math.min(p.y, from.y) > b.y1 + reach
-            )
-               continue;
-         }
+         // Box reject first (perf round 2, PR-15). A point within `reach` of the stroke is
+         // always inside its box grown by `reach`, so the per-point hit tests that used
+         // to run first could never keep a stroke this check drops.
+         const b = elementBox(el);
+         if (
+            Math.max(p.x, from.x) < b.x0 - reach ||
+            Math.min(p.x, from.x) > b.x1 + reach ||
+            Math.max(p.y, from.y) < b.y0 - reach ||
+            Math.min(p.y, from.y) > b.y1 + reach
+         )
+            continue;
          if (!this.erased.has(el.id)) this.erased.set(el.id, el);
          // Subdivide only the segments the eraser touches, so a cut can land between
          // widely spaced samples. (Densifying the whole stroke would make the brush

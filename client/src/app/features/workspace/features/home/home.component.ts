@@ -117,6 +117,10 @@ export class HomeComponent {
 
    readonly active$ = signal(0);
    readonly paused = signal(false);
+   /** The showcase is scrolled out of view or the tab is hidden (perf round 2, PR-17). */
+   readonly offscreen$ = signal(false);
+   /** Hold the current step: hovered, off screen or in a background tab. */
+   readonly holding = computed(() => this.paused() || this.offscreen$());
    private readonly sandboxes = inject(SandboxBackendService);
    /** Sandbox project behind the current showcase tab (the guide's seeded examples). */
    protected readonly sandboxId$ = signal<string | null>(null);
@@ -311,6 +315,21 @@ export class HomeComponent {
          );
          els.forEach((el) => io.observe(el));
          destroyRef.onDestroy(() => io.disconnect());
+
+         // Keep watching the showcase itself: the player waits while nobody can see it.
+         const showcaseEl = els.find((el) => el.classList.contains('showcase'));
+         let inView = true;
+         const update = (): void => this.offscreen$.set(!inView || document.visibilityState === 'hidden');
+         const watch = new IntersectionObserver((entries) => {
+            for (const e of entries) inView = e.isIntersecting;
+            update();
+         });
+         if (showcaseEl) watch.observe(showcaseEl);
+         document.addEventListener('visibilitychange', update);
+         destroyRef.onDestroy(() => {
+            watch.disconnect();
+            document.removeEventListener('visibilitychange', update);
+         });
       });
    }
 

@@ -5,6 +5,9 @@ import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { ProjectStore } from '../state/project/project.store';
 import type { Point } from '../models/geometry.model';
 import type { SequenceStart } from '../models/sequence-start.model';
+/** Minimum gap between cursor broadcasts (~25 fps). */
+const CURSOR_INTERVAL_MS = 40;
+
 /**
  * State shared by the editor's canvas pointer gestures: what the current drag is doing, where it
  * started, the live modifier keys and the last pointer event.
@@ -50,18 +53,43 @@ export class PointerGestureService {
    noBindHeld = false;
 
    private lastCursorSent = 0;
+   private lastCursorPos: Point | null = null;
+   private trailingCursor: ReturnType<typeof setTimeout> | null = null;
 
-   /** Send our cursor position (world coords) to the room, throttled to ~25fps. */
+   /**
+    * Send our cursor position (world coords) to the room, throttled to ~25fps.
+    * Moves under 1 world px are skipped, and the last position inside a throttle
+    * window is sent when it closes, so peers see where the cursor stopped
+    * (perf round 2, PN-17).
+    */
    broadcastCursor(event: PointerEvent): void {
       if (!this.realtime.hasPeers()) {
          return;
       }
-      const now = Date.now();
-      if (now - this.lastCursorSent < 40) {
+      const world = this.viewport.toWorld(event.clientX, event.clientY);
+      const last = this.lastCursorPos;
+      if (last && Math.abs(world.x - last.x) < 1 && Math.abs(world.y - last.y) < 1) {
          return;
       }
-      this.lastCursorSent = now;
-      const world = this.viewport.toWorld(event.clientX, event.clientY);
+      const wait = CURSOR_INTERVAL_MS - (Date.now() - this.lastCursorSent);
+      if (wait > 0) {
+         if (this.trailingCursor) clearTimeout(this.trailingCursor);
+         this.trailingCursor = setTimeout(() => {
+            this.trailingCursor = null;
+            this.sendCursorNow(world);
+         }, wait);
+         return;
+      }
+      this.sendCursorNow(world);
+   }
+
+   private sendCursorNow(world: Point): void {
+      if (this.trailingCursor) {
+         clearTimeout(this.trailingCursor);
+         this.trailingCursor = null;
+      }
+      this.lastCursorSent = Date.now();
+      this.lastCursorPos = world;
       this.realtime.sendCursor(world.x, world.y);
    }
 

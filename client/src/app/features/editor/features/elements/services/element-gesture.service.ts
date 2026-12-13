@@ -160,11 +160,14 @@ export class ElementGestureService {
    private selectCellOnClick(id: string, cell: { row: number; col: number }, down: PointerEvent): void {
       const up = (e: PointerEvent): void => {
          window.removeEventListener('pointerup', up);
-         if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) {
+         window.removeEventListener('pointercancel', up);
+         if (e.type === 'pointerup' && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) {
             this.grids.selectCell({ id, ...cell });
          }
       };
       window.addEventListener('pointerup', up);
+      // A cancelled pointer (touch turned into a scroll, OS gesture) ends it too (PR-18).
+      window.addEventListener('pointercancel', up);
    }
 
    /** Extend a grid's cell selection to whatever cell the pointer is dragged over. */
@@ -179,9 +182,11 @@ export class ElementGestureService {
       const up = (): void => {
          window.removeEventListener('pointermove', move);
          window.removeEventListener('pointerup', up);
+         window.removeEventListener('pointercancel', up);
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
    }
 
    /** Start moving the current element selection, grabbed by `el`. */

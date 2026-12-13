@@ -17,16 +17,29 @@ const measureCtx: CanvasRenderingContext2D | null =
  * the SVG glyphs exactly where the contenteditable editor draws them.
  */
 export function baselineInLine(cssFont: string, fontSize: number, lineHeight: number): number {
-   if (measureCtx) {
-      measureCtx.font = cssFont;
-      const m = measureCtx.measureText('Hg');
-      const asc = m.fontBoundingBoxAscent;
-      const desc = m.fontBoundingBoxDescent;
-      if (Number.isFinite(asc) && Number.isFinite(desc) && asc + desc > 0) {
-         return (lineHeight - (asc + desc)) / 2 + asc;
-      }
-   }
+   const metrics = fontMetrics(cssFont);
+   if (metrics) return (lineHeight - (metrics.asc + metrics.desc)) / 2 + metrics.asc;
    return lineHeight / 2 + fontSize * 0.175;
+}
+
+/**
+ * A font's ascent and descent, measured once per CSS font string (perf round 2,
+ * PR-11: measuring set the canvas font and measured on every text render).
+ * Cleared with the other measurements when web fonts load.
+ */
+const fontMetricsCache = new LruCache<string, { asc: number; desc: number } | null>(500);
+
+function fontMetrics(cssFont: string): { asc: number; desc: number } | null {
+   if (!measureCtx) return null;
+   const hit = fontMetricsCache.get(cssFont);
+   if (hit !== undefined) return hit;
+   measureCtx.font = cssFont;
+   const m = measureCtx.measureText('Hg');
+   const asc = m.fontBoundingBoxAscent;
+   const desc = m.fontBoundingBoxDescent;
+   const metrics = Number.isFinite(asc) && Number.isFinite(desc) && asc + desc > 0 ? { asc, desc } : null;
+   fontMetricsCache.set(cssFont, metrics);
+   return metrics;
 }
 
 /** (font, text) -> width. Wrapping measures the same words over and over. */
@@ -38,6 +51,7 @@ const widthCache = new LruCache<string, number>(8000);
  */
 export function clearShapeRenderCaches(): void {
    widthCache.clear();
+   fontMetricsCache.clear();
 }
 
 export function measureWidth(text: string, cssFont: string): number {

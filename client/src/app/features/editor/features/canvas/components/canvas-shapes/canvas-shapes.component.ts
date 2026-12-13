@@ -249,12 +249,15 @@ export class CanvasShapesComponent {
       const up = (): void => {
          window.removeEventListener('pointermove', move);
          window.removeEventListener('pointerup', up);
+         window.removeEventListener('pointercancel', up);
          if (split !== start && split != null) {
             void this.content.updateElement(id, { diffSplit: split });
          }
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      // Without this a cancelled pointer left the move listener attached (PR-18).
+      window.addEventListener('pointercancel', up);
    }
 
    /** A control dot on a code block's title bar. */

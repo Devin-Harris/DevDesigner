@@ -6,6 +6,9 @@ import type { HistoryEntry, ProjectState } from '../models/project-state.model';
  * broadcast mutation (collaboration-safe). Remote edits and the undo/redo application itself
  * never push new entries. Method features record through `store._history.push`.
  */
+/** Undo steps kept per project (perf round 2, PR-5): older ones are dropped. */
+export const MAX_UNDO_STEPS = 200;
+
 function createHistory(store: WritableStateSource<ProjectState>) {
    const undoStack: HistoryEntry[] = [];
    const redoStack: HistoryEntry[] = [];
@@ -28,7 +31,17 @@ function createHistory(store: WritableStateSource<ProjectState>) {
          return;
       }
       undoStack.push(entry);
+      if (undoStack.length > MAX_UNDO_STEPS) undoStack.splice(0, undoStack.length - MAX_UNDO_STEPS);
       redoStack.length = 0;
+      syncHistoryDepth();
+   }
+
+   /** Forget every step (a different project, or the same one reloaded). */
+   function reset(): void {
+      undoStack.length = 0;
+      redoStack.length = 0;
+      idAlias.clear();
+      historyBatch = null;
       syncHistoryDepth();
    }
 
@@ -129,7 +142,7 @@ function createHistory(store: WritableStateSource<ProjectState>) {
       void runHistory(() => entry.redo());
    }
 
-   return { push: pushHistory, rid, aliasTo, batchHistory, batchHistorySync, undo, redo };
+   return { push: pushHistory, rid, aliasTo, batchHistory, batchHistorySync, undo, redo, reset };
 }
 
 export type ProjectHistory = ReturnType<typeof createHistory>;

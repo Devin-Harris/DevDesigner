@@ -68,12 +68,19 @@ export class CanvasViewService {
    /** What the canvas leaves out because it belongs to another (stacked) slide. */
    readonly focusHidden = this.store.hiddenBySlides;
 
-   /** The elements on the canvas right now (not collapsed away with another slide). */
-   shownElements(): CanvasElementModel[] {
+   /**
+    * The elements on the canvas right now (not collapsed away with another slide),
+    * bottom first. Computed once per change instead of per pointer event (perf
+    * round 2, PR-13). Shared: callers must not mutate it (use `shownElementsTopFirst`).
+    */
+   readonly shownElements = computed((): readonly CanvasElementModel[] => {
       const hide = this.focusHidden();
       const locked = this.store.layoutItemIds();
       return this.store.elements().filter((e) => !hide?.elementIds.has(e.id) && !locked.has(e.id));
-   }
+   });
+
+   /** `shownElements` topmost first, for hit tests. */
+   readonly shownElementsTopFirst = computed(() => [...this.shownElements()].reverse());
 
    /** Tables that are on the canvas right now (focus mode collapses other slides' tables). */
    readonly visibleTables = computed(() => {
