@@ -9,6 +9,8 @@ import { imageHash } from '../image-hash';
 import { FsMediaStore } from './fs-media-store';
 import { collectMediaGarbage, migrateMedia, type SqliteLike } from './migrate-media';
 
+// Real SQLite + filesystem work: under a loaded full verify one INSERT can take >1 s.
+jest.setTimeout(20_000);
 describe('npm run media:migrate', () => {
   let ds: DataSource;
   let dir: string;
