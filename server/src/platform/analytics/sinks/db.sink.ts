@@ -23,6 +23,9 @@ const COLUMNS = [
   'durationMs', 'count', 'props', 'mcpTool', 'ipHash', 'ua', 'requestId',
 ] as const;
 
+/** Rows per purge statement. */
+const PURGE_BATCH = 5_000;
+
 /**
  * Writes flushed rows into analytics.sqlite through the 'analytics' connection's
  * native better-sqlite3 handle: one prepared INSERT, one transaction per batch of
@@ -50,9 +53,23 @@ export class DbAnalyticsSink implements AnalyticsSink {
     }
   }
 
-  purge(beforeTs: number): number {
+  /**
+   * Delete raw events older than `beforeTs`, a few thousand rows per statement with a
+   * yield in between (perf round 2, PS-6): one unbounded DELETE froze every request
+   * for as long as it ran.
+   */
+  async purge(beforeTs: number, batchSize = PURGE_BATCH): Promise<number> {
     const db = this.native();
-    const removed = db.prepare('DELETE FROM analytics_event WHERE ts < ?').run(beforeTs).changes;
+    const step = db.prepare(
+      'DELETE FROM analytics_event WHERE rowid IN (SELECT rowid FROM analytics_event WHERE ts < ? LIMIT ?)',
+    );
+    let removed = 0;
+    for (;;) {
+      const changes = step.run(beforeTs, batchSize).changes;
+      removed += changes;
+      if (changes < batchSize) break;
+      await new Promise((r) => setImmediate(r));
+    }
     if (removed > 0) db.exec('PRAGMA incremental_vacuum');
     return removed;
   }

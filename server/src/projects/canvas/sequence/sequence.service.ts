@@ -59,9 +59,7 @@ export class SequenceService {
     dto: CreateSequenceDiagramDto,
   ): Promise<SequenceDiagramModel> {
     await this.access.assertIdsInProject('element', [dto.slideId], projectId);
-    if (!(await this.projects.findOne({ where: { id: projectId } }))) {
-      throw new NotFoundException(`Project ${projectId} not found.`);
-    }
+    // The access guard already proved the project exists (perf round 2, PS-13).
     const entity = this.diagrams.create({
       ...(await clientId(this.diagrams, dto.id, 'Sequence diagram')),
       projectId,

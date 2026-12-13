@@ -2,16 +2,30 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager, EntityTarget, ObjectLiteral } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
-// Keeps each multi-row INSERT under SQLite's bound-variable limit even for wide rows.
-const CHUNK = 25;
+/**
+ * Bound variables per multi-row INSERT. SQLite allows 32,766; staying well under it,
+ * rows per statement follow from the table's width (perf round 2, PS-6: a fixed 25
+ * rows per INSERT made big imports issue thousands of statements).
+ */
+const MAX_BOUND_VARIABLES = 10_000;
 
 export async function insertAll<T extends ObjectLiteral>(
   manager: EntityManager,
   target: EntityTarget<T>,
   rows: QueryDeepPartialEntity<T>[],
 ): Promise<void> {
-  for (let i = 0; i < rows.length; i += CHUNK) {
-    await manager.insert(target, rows.slice(i, i + CHUNK));
+  if (!rows.length) return;
+  const width = Math.max(1, manager.connection.getMetadata(target).columns.length);
+  const chunk = Math.max(1, Math.floor(MAX_BOUND_VARIABLES / width));
+  for (let i = 0; i < rows.length; i += chunk) {
+    // updateEntity(false): no re-SELECT of generated columns nobody reads.
+    await manager
+      .createQueryBuilder()
+      .insert()
+      .into(target)
+      .values(rows.slice(i, i + chunk))
+      .updateEntity(false)
+      .execute();
   }
 }
 

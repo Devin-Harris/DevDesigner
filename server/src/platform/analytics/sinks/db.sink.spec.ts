@@ -60,8 +60,15 @@ describe('DbAnalyticsSink', () => {
 
   it('purges raw events older than the cutoff', async () => {
     sink.write([row(0, { ts: 1_000 }), row(1, { ts: 5_000 })]);
-    expect(sink.purge(2_000)).toBe(1);
+    expect(await sink.purge(2_000)).toBe(1);
     const [{ c }] = (await ds.query('SELECT COUNT(*) c FROM analytics_event')) as Array<{ c: number }>;
     expect(c).toBe(1);
+  });
+
+  it('purges in batches until nothing old is left (perf round 2, PS-6)', async () => {
+    sink.write(Array.from({ length: 7 }, (_, i) => row(i, { ts: 1_000 + i })));
+    expect(await sink.purge(2_000, 3)).toBe(7);
+    const [{ c }] = (await ds.query('SELECT COUNT(*) c FROM analytics_event')) as Array<{ c: number }>;
+    expect(c).toBe(0);
   });
 });

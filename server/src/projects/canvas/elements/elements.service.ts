@@ -46,10 +46,7 @@ export class ElementsService {
     dto: CreateElementDto,
   ): Promise<CanvasElementModel> {
     await this.access.assertRefsInProject(elementRefs(dto), projectId);
-    const project = await this.projects.findOne({ where: { id: projectId } });
-    if (!project) {
-      throw new NotFoundException(`Project ${projectId} not found.`);
-    }
+    // The access guard already proved the project exists (perf round 2, PS-13).
     await this.quota.assertProjectRoom(projectId, { elements: 1 });
     assertGridText(dto.type, dto.text);
     if (dto.type === 'embed') {

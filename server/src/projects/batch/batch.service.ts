@@ -230,10 +230,13 @@ export class BatchService {
         target: EntityTarget<T>,
         ids: string[],
         what: string,
+        idsOnly = false,
       ): Promise<Map<string, T>> => {
         if (ids.length === 0) return new Map();
         const rows = await m.getRepository(target).find({
           where: { id: In(ids), projectId } as never,
+          // Existence checks before a delete need no row bodies (perf round 2, PS-7).
+          ...(idsOnly ? { select: { id: true } as never } : {}),
         });
         return found(rows, ids, what);
       };
@@ -242,11 +245,12 @@ export class BatchService {
         target: EntityTarget<T>,
         ids: string[],
         what: string,
+        idsOnly = false,
       ): Promise<Map<string, T>> => {
         if (ids.length === 0) return new Map();
-        const rows = await m
-          .getRepository(target)
-          .createQueryBuilder('row')
+        const query = m.getRepository(target).createQueryBuilder('row');
+        if (idsOnly) query.select(['row.id', 'row.tableId']);
+        const rows = await query
           .innerJoin(TableEntity, 't', 't.id = row.tableId')
           .where('row.id IN (:...ids)', { ids })
           .andWhere('t.projectId = :projectId', { projectId })
@@ -348,14 +352,14 @@ export class BatchService {
       }
 
       // ---- Deletes (children first so nothing dangles mid-way) ----
-      await load(SequenceMessageEntity, deletes.messages, 'message(s)');
-      await load(LifelineEntity, deletes.lifelines, 'participant(s)');
-      await load(RelationshipEntity, deletes.relationships, 'relationship(s)');
-      const deletedIndexes = await loadViaTable(IndexEntity, deletes.indexes, 'index(es)');
-      const deletedColumns = await loadViaTable(ColumnEntity, deletes.columns, 'column(s)');
-      await load(ElementEntity, deletes.elements, 'element(s)');
-      await load(SequenceDiagramEntity, deletes.diagrams, 'sequence diagram(s)');
-      await load(TableEntity, deletes.tables, 'table(s)');
+      await load(SequenceMessageEntity, deletes.messages, 'message(s)', true);
+      await load(LifelineEntity, deletes.lifelines, 'participant(s)', true);
+      await load(RelationshipEntity, deletes.relationships, 'relationship(s)', true);
+      const deletedIndexes = await loadViaTable(IndexEntity, deletes.indexes, 'index(es)', true);
+      const deletedColumns = await loadViaTable(ColumnEntity, deletes.columns, 'column(s)', true);
+      await load(ElementEntity, deletes.elements, 'element(s)', true);
+      await load(SequenceDiagramEntity, deletes.diagrams, 'sequence diagram(s)', true);
+      await load(TableEntity, deletes.tables, 'table(s)', true);
 
       if (deletes.messages.length) {
         await m.delete(SequenceMessageEntity, { id: In(deletes.messages), projectId });

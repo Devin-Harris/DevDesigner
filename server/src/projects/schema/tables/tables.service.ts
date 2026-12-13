@@ -37,10 +37,7 @@ export class TablesService {
     dto: CreateTableDto,
   ): Promise<TableModel> {
     await this.access.assertIdsInProject('element', [dto.slideId], projectId);
-    const project = await this.projects.findOne({ where: { id: projectId } });
-    if (!project) {
-      throw new NotFoundException(`Project ${projectId} not found.`);
-    }
+    // The access guard already proved the project exists (perf round 2, PS-13).
     await this.quota.assertProjectRoom(projectId, { tables: 1 });
     const table = this.tables.create({
       ...(await clientId(this.tables, dto.id, 'Table')),
