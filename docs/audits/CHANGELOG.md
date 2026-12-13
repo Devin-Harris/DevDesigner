@@ -326,3 +326,46 @@ A running summary of what each wave of [00-master-plan.md](00-master-plan.md) ch
 ### Deploy notes
 - Deploy with `DATABASE_SYNCHRONIZE=true` (as now): it adds `users.tokenVersion` and `share_links.tokenSealed`. Share tokens are hashed on the first boot.
 - Changing `JWT_SECRET` (or `SHARE_TOKEN_SECRET`) later hides old share URLs from the dialog; the links themselves keep working.
+
+---
+
+# Round 2
+
+Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2.md](06-performance-round2.md), sequenced by [07-master-plan-round2.md](07-master-plan-round2.md). Security work is on `audit/security-r2`, performance work on `audit/perf-r2` (rebased onto security at each wave boundary). Step ids: `RS*` / `RP*`; finding ids: `AZ`/`AU`/`DS`/`CL` (security), `PS`/`PN`/`PR`/`PM` (performance).
+
+## Wave 0: emergency fixes + measurement
+
+### Security (`audit/security-r2`)
+- **RS0.1 / DS-1 (critical): linear SVG sanitizer.**
+  - Before, one crafted 5 MB SVG could block the server's event loop for tens of minutes. Two causes:
+    - the "inside a dropped element" check scanned the whole open-element stack for every node;
+    - the `url(` regex backtracked quadratically on long runs of whitespace.
+  - Now:
+    - the check is a counter;
+    - `url(` is checked by a linear scan;
+    - nesting is capped at 256 levels and a document at 200k elements.
+  - Specs feed the hostile inputs and assert they finish in milliseconds.
+- **RS0.2 / AU-7: dependency bump.** engine.io 6.6.13 and ws 8.23.2 fix pre-auth DoS advisories on `/socket.io`.
+  - `npm audit --omit=dev` still lists cross-spawn, glob and minimatch. They are reached only by CLI and stdio-client paths.
+- **RS0.3 / AU-3: sync token.** On the desktop, changing a sync remote's server (origin) now requires a new API token in the same request. The stored token is never sent to a different server. The edit dialog's token label says so.
+- **RS0.4 / AZ-3, DS-3: `POST /projects/:id/mirror-content`.**
+  - Owner-only: desktop sync only links owned projects. It was `write`, so an edit-link collaborator could wipe and rename a project.
+  - Checked against the import caps and the owner's media budget, not counting the media it replaces.
+  - Deletes the replaced media files, and the files of a failed mirror, once no row uses them.
+  - Clears the project's child ids from the access cache. `project.replaced` now does this too.
+- **RS0.5 / AU-2: DNS rebinding on the desktop.** The local server now accepts only `Host: 127.0.0.1|localhost|[::1]:<port>`.
+  - This applies to HTTP requests and to socket.io handshakes. engine.io answers handshakes before Express, so they are checked separately.
+  - A rebound page used to count as the signed-in desktop user.
+- **RS0.6 / AZ-7, AU-11: `/_db` GUI.**
+  - sqlite-web runs read-only unless `DB_ADMIN_READ_ONLY=false`.
+  - `DB_ADMIN_PASSWORD` must be at least 32 characters, or the server won't boot.
+  - The proxy forwards only sqlite-web's own `session` cookie, never the app's cookies or its bearer/share headers.
+  - Limited to 120 requests per minute per IP.
+
+### Owner to-do (RS0.7, manual)
+- Rotate the production `dbd_` API token stored in the local `.mcp.json`. It sits in plain text on disk.
+- Check whether `DB_ADMIN_PASSWORD` is set in Railway. If it is, make it 32+ characters (or unset it), or the next deploy will refuse to boot. Set `DB_ADMIN_READ_ONLY=false` only if you need writes.
+
+### Behavior changes to know
+- Editing a desktop sync remote to point at a different server without pasting a token now fails with a message asking for the token.
+- A collaborator with an edit link gets 403 on mirror-content (no client used it that way).
