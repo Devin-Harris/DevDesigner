@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom, Observable } from 'rxjs';
+import { catchError, firstValueFrom, Observable, shareReplay } from 'rxjs';
 import {
    BATCH_RETURN_NONE,
    type BatchUpdateAck,
@@ -21,6 +21,9 @@ import { ShareSessionService } from '../../core/auth/share-session.service';
 import { runtimeConfig } from '../../core/config/runtime-config';
 import { isSandboxId } from '../../core/sandbox/sandbox.helpers';
 
+/** A startup prefetch older than this is not used (the editor fetches afresh). */
+const PREFETCH_MAX_AGE_MS = 15_000;
+
 /** Browsers cap the bodies of all in-flight keepalive requests together at 64 KiB. */
 const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
@@ -34,6 +37,19 @@ const KEEPALIVE_MAX_BYTES = 60 * 1024;
 export class ProjectsApiService {
    private readonly api = inject(ApiClientService);
    private readonly session = inject(ShareSessionService);
+   /** The graph requested at startup, used once by the editor's first load (PN-2). */
+   private prefetched: { id: string; at: number; graph: Observable<ProjectGraphResponse> } | null = null;
+
+   /**
+    * Start loading a project's graph before the editor exists (app startup knows the id
+    * from the URL), so the request runs alongside the editor chunk and the project list
+    * instead of after them. The next `getGraph(id)` takes it; a failed prefetch is retried.
+    */
+   prefetchGraph(id: string): void {
+      const graph = this.api.get<ProjectGraphResponse>(`/projects/${id}`).pipe(shareReplay(1));
+      graph.subscribe({ error: () => undefined });
+      this.prefetched = { id, at: Date.now(), graph };
+   }
 
    /** GET /projects?archived= : owner-scoped list (anonymous for now). */
    list(archived = false): Observable<ProjectSummary[]> {
@@ -92,7 +108,13 @@ export class ProjectsApiService {
 
    /** GET /projects/:id : full project graph (schema + access level) for editor load. */
    getGraph(id: string): Observable<ProjectGraphResponse> {
-      return this.api.get<ProjectGraphResponse>(`/projects/${id}`);
+      const pre = this.prefetched;
+      this.prefetched = null;
+      const fresh = this.api.get<ProjectGraphResponse>(`/projects/${id}`);
+      if (pre && pre.id === id && Date.now() - pre.at < PREFETCH_MAX_AGE_MS) {
+         return pre.graph.pipe(catchError(() => fresh));
+      }
+      return fresh;
    }
 
    /** PATCH /projects/:id/home : set or clear (null) the shared home view. */

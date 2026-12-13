@@ -11,6 +11,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { SyncService } from '../../core/sync/sync.service';
 import { runtimeConfig } from '../../core/config/runtime-config';
 import { ProjectsOverlayService } from '../../shared/features/projects-overlay/projects-overlay.service';
+import { LAST_PROJECT_KEY, readLastProject } from '../../core/startup/startup-project';
 
 /**
  * Workspace shell (routes: / and /projects/:projectId). Full-width canvas of the
@@ -19,16 +20,6 @@ import { ProjectsOverlayService } from '../../shared/features/projects-overlay/p
  * the URL mirrors it without re-creating the component. When nothing is selected,
  * the landing page (HomeComponent) shows instead.
  */
-const LAST_PROJECT_KEY = 'dd.lastProjectId';
-
-function readLastProject(): string | null {
-   try {
-      return localStorage.getItem(LAST_PROJECT_KEY);
-   } catch {
-      return null;
-   }
-}
-
 function writeLastProject(id: string | null): void {
    try {
       if (id) {
@@ -60,6 +51,15 @@ export class WorkspaceComponent {
 
    protected readonly selectedProject$ = computed(
       () => this.store.projects().find((p) => p.id === this.store.selectedId()) ?? null
+   );
+
+   /**
+    * The project the editor shows. While the list is still loading the editor already
+    * mounts on the selected id, so its chunk and graph load alongside the list (perf
+    * round 2, PN-2); once the list is in, only a listed project stays open.
+    */
+   protected readonly editorProjectId$ = computed(
+      () => this.selectedProject$()?.id ?? (this.resolving$() ? this.store.selectedId() : null)
    );
 
    /** A project is selected but the project list has not loaded yet. */
