@@ -158,6 +158,34 @@ export function intersection(a: Rect, b: Rect): Rect | null {
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
+/** Most rect comparisons one overlap pass makes; past it the pass stops (DS-6). */
+export const MAX_PAIR_CHECKS = 4_000_000;
+
+/**
+ * Every pair (i < j) of rects that overlap with positive area, found by sweeping along x
+ * (security round 2, DS-6): only rects whose x-ranges overlap are compared, instead of
+ * all n^2/2 pairs. Rects with a non-finite edge overlap nothing (as with `intersection`).
+ * A pile of items stacked in one column still needs many comparisons, so the pass stops
+ * after MAX_PAIR_CHECKS of them and returns false (true when every pair was seen).
+ */
+export function forEachOverlappingPair(rects: readonly Rect[], visit: (i: number, j: number) => void): boolean {
+  const finite = (r: Rect): boolean =>
+    Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.w) && Number.isFinite(r.h);
+  const order = rects.map((_, i) => i).filter((i) => finite(rects[i]));
+  order.sort((p, q) => rects[p].x - rects[q].x || p - q);
+  let checks = 0;
+  for (let k = 0; k < order.length; k += 1) {
+    const a = order[k];
+    const right = rects[a].x + rects[a].w;
+    for (let m = k + 1; m < order.length && rects[order[m]].x < right; m += 1) {
+      if (++checks > MAX_PAIR_CHECKS) return false;
+      const b = order[m];
+      if (intersection(rects[a], rects[b])) visit(Math.min(a, b), Math.max(a, b));
+    }
+  }
+  return true;
+}
+
 function contains(outer: Rect, inner: Rect, tol: number): boolean {
   return (
     inner.x >= outer.x - tol &&
@@ -199,27 +227,25 @@ export function findOverlaps(
   options: { tolerance?: number; includeNested?: boolean } = {},
 ): OverlapIssue[] {
   const tol = options.tolerance ?? 2;
-  const out: OverlapIssue[] = [];
-  for (let i = 0; i < items.length; i += 1) {
-    for (let j = i + 1; j < items.length; j += 1) {
+  const found: Array<OverlapIssue & { i: number; j: number }> = [];
+  forEachOverlappingPair(
+    items.map((it) => it.rect),
+    (i, j) => {
       const a = items[i];
       const b = items[j];
-      if (!sameSlide(a, b)) continue;
+      if (!sameSlide(a, b)) return;
       const hit = intersection(a.rect, b.rect);
-      if (!hit || hit.w <= tol || hit.h <= tol) continue;
+      if (!hit || hit.w <= tol || hit.h <= tol) return;
       if (!options.includeNested && (contains(a.rect, b.rect, tol) || contains(b.rect, a.rect, tol))) {
-        continue;
+        return;
       }
       const smaller = Math.max(1, Math.min(a.rect.w * a.rect.h, b.rect.w * b.rect.h));
-      out.push({
-        a,
-        b,
-        intersection: hit,
-        fractionOfSmaller: Math.min(1, (hit.w * hit.h) / smaller),
-      });
-    }
-  }
-  return out.sort((p, q) => q.fractionOfSmaller - p.fractionOfSmaller);
+      found.push({ a, b, i, j, intersection: hit, fractionOfSmaller: Math.min(1, (hit.w * hit.h) / smaller) });
+    },
+  );
+  // Largest overlaps first; ties in item order, as the pairwise loop produced them.
+  found.sort((p, q) => q.fractionOfSmaller - p.fractionOfSmaller || p.i - q.i || p.j - q.j);
+  return found.map(({ a, b, intersection: hit, fractionOfSmaller }) => ({ a, b, intersection: hit, fractionOfSmaller }));
 }
 
 export interface BoundsIssue {
@@ -393,12 +419,13 @@ export function buildUnits(items: readonly LayoutItem[], tolerance = 1): Unit[] 
     if (first === undefined) byGroup.set(it.groupId, i);
     else union(first, i);
   });
-  for (let i = 0; i < items.length; i += 1) {
-    for (let j = i + 1; j < items.length; j += 1) {
+  forEachOverlappingPair(
+    items.map((it) => it.rect),
+    (i, j) => {
       const hit = intersection(items[i].rect, items[j].rect);
       if (hit && hit.w > tolerance && hit.h > tolerance) union(i, j);
-    }
-  }
+    },
+  );
   const clusters = new Map<number, number[]>();
   items.forEach((_, i) => {
     const root = find(i);

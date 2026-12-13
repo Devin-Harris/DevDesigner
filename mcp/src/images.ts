@@ -63,7 +63,11 @@ const isRemote = (): boolean => process.env.DEVDESIGNER_MCP_REMOTE === '1';
 export function isPrivateAddress(ip: string): boolean {
   const v = ip.replace(/^\[|\]$/g, '').split('%')[0];
   if (!ipaddr.isValid(v)) return true;
-  return ipaddr.process(v).range() !== 'unicast';
+  const addr = ipaddr.process(v);
+  // IPv4-compatible IPv6 (::a.b.c.d, the deprecated ::/96) is "unicast" to ipaddr.js but
+  // some stacks route it to the embedded IPv4 address (security round 2, DS-17).
+  if (addr.kind() === 'ipv6' && (addr as ipaddr.IPv6).parts.slice(0, 6).every((p) => p === 0)) return true;
+  return addr.range() !== 'unicast';
 }
 
 interface Vetted {

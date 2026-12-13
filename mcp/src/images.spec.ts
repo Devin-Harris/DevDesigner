@@ -28,6 +28,8 @@ describe('isPrivateAddress (ipaddr.js classification)', () => {
       '[::ffff:a9fe:a9fe]', // 169.254.169.254
       '64:ff9b::7f00:1', // NAT64
       '2002:7f00:1::', // 6to4
+      '::7f00:1', // IPv4-compatible ::/96 (127.0.0.1), DS-17
+      '::a00:1', // ::10.0.0.1
       'fd00::1',
       'fe80::1%eth0',
       '100.64.0.1',
@@ -41,6 +43,12 @@ describe('isPrivateAddress (ipaddr.js classification)', () => {
 
   it('allows public unicast', () => {
     for (const ip of ['1.1.1.1', '[2606:4700::1111]']) expect(isPrivateAddress(ip)).toBe(false);
+  });
+
+  it('runs on ipaddr.js 2 or later (1.x misclassifies IPv6 ranges; DS-17)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { version } = require('ipaddr.js/package.json') as { version: string };
+    expect(Number(version.split('.')[0])).toBeGreaterThanOrEqual(2);
   });
 });
 

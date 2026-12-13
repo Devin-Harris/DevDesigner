@@ -14,21 +14,112 @@ export interface ParsedSql {
 
 type Tok = { t: 'word' | 'ident' | 'str' | 'num' | 'sym'; v: string };
 
-/** Split into tokens; quoted identifiers ("x", `x`, [x]) keep their exact text. */
-function tokenize(sql: string): Tok[] {
+const isSpace = (c: string): boolean => /\s/.test(c);
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+const isWordStart = (c: string): boolean => /[A-Za-z_]/.test(c);
+const isWordChar = (c: string | undefined): boolean => c !== undefined && /[A-Za-z0-9_$]/.test(c);
+
+/**
+ * Split into tokens; quoted identifiers ("x", `x`, [x]) keep their exact text.
+ *
+ * A linear scan (security round 2, DS-6): the regex this replaces rescanned to the end
+ * of the input for every unterminated quote, bracket or comment, so `[[[[...` took
+ * O(n^2) (about a minute at the 500k cap). A closer that is missing once is missing
+ * for every later start, so each kind of closer is searched for at most once past the
+ * last one found. The tokens are the same as the regex's (a spec fuzzes both).
+ */
+export function tokenize(sql: string): Tok[] {
   const out: Tok[] = [];
-  const re =
-    /\s+|--[^\n]*|\/\*[\s\S]*?\*\/|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|\[([^\]]*)\]|'((?:[^']|'')*)'|(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_$]*)|(::|[(),;.=+\-*/<>!%])|(\S)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(sql))) {
-    if (m[1] !== undefined) out.push({ t: 'ident', v: m[1].replace(/""/g, '"') });
-    else if (m[2] !== undefined) out.push({ t: 'ident', v: m[2].replace(/``/g, '`') });
-    else if (m[3] !== undefined) out.push({ t: 'ident', v: m[3] });
-    else if (m[4] !== undefined) out.push({ t: 'str', v: m[4].replace(/''/g, "'") });
-    else if (m[5] !== undefined) out.push({ t: 'num', v: m[5] });
-    else if (m[6] !== undefined) out.push({ t: 'word', v: m[6] });
-    else if (m[7] !== undefined) out.push({ t: 'sym', v: m[7] });
-    else if (m[8] !== undefined) out.push({ t: 'sym', v: m[8] });
+  const n = sql.length;
+  /** Closers with no occurrence at or after this index: never search past it again. */
+  const missingFrom = new Map<string, number>();
+  const find = (closer: string, from: number): number => {
+    const missing = missingFrom.get(closer);
+    if (missing !== undefined && from >= missing) return -1;
+    const at = sql.indexOf(closer, from);
+    if (at < 0) missingFrom.set(closer, Math.min(from, missing ?? from));
+    return at;
+  };
+  /**
+   * A quoted run where the quote is escaped by doubling it. Mirrors the regex
+   * `q((?:[^q]|qq)*)q`: greedy over doubled quotes, and when no lone closing quote
+   * follows, it backtracks to the first quote of the last doubled pair.
+   */
+  const quoted = (q: string, open: number): { text: string; end: number } | null => {
+    let from = open + 1;
+    let lastPair = -1;
+    for (;;) {
+      const at = find(q, from);
+      if (at < 0) {
+        if (lastPair < 0) return null;
+        return { text: sql.slice(open + 1, lastPair), end: lastPair + 1 };
+      }
+      if (sql[at + 1] === q) {
+        lastPair = at;
+        from = at + 2;
+        continue;
+      }
+      return { text: sql.slice(open + 1, at), end: at + 1 };
+    }
+  };
+
+  let i = 0;
+  while (i < n) {
+    const c = sql[i];
+    if (isSpace(c)) {
+      i++;
+      continue;
+    }
+    if (c === '-' && sql[i + 1] === '-') {
+      const eol = sql.indexOf('\n', i);
+      i = eol < 0 ? n : eol;
+      continue;
+    }
+    if (c === '/' && sql[i + 1] === '*') {
+      const close = find('*/', i + 2);
+      if (close >= 0) {
+        i = close + 2;
+        continue;
+      }
+    } else if (c === '"' || c === '`' || c === "'") {
+      const run = quoted(c, i);
+      if (run) {
+        const text = run.text.split(c + c).join(c);
+        out.push({ t: c === "'" ? 'str' : 'ident', v: text });
+        i = run.end;
+        continue;
+      }
+    } else if (c === '[') {
+      const close = find(']', i + 1);
+      if (close >= 0) {
+        out.push({ t: 'ident', v: sql.slice(i + 1, close) });
+        i = close + 1;
+        continue;
+      }
+    } else if (isDigit(c)) {
+      let j = i + 1;
+      while (isDigit(sql[j])) j++;
+      if (sql[j] === '.' && isDigit(sql[j + 1])) {
+        j += 2;
+        while (isDigit(sql[j])) j++;
+      }
+      out.push({ t: 'num', v: sql.slice(i, j) });
+      i = j;
+      continue;
+    } else if (isWordStart(c)) {
+      let j = i + 1;
+      while (isWordChar(sql[j])) j++;
+      out.push({ t: 'word', v: sql.slice(i, j) });
+      i = j;
+      continue;
+    } else if (c === ':' && sql[i + 1] === ':') {
+      out.push({ t: 'sym', v: '::' });
+      i += 2;
+      continue;
+    }
+    // An unterminated opener, a punctuation mark or any other character: one symbol.
+    out.push({ t: 'sym', v: c });
+    i++;
   }
   return out;
 }

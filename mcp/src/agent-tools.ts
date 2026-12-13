@@ -36,7 +36,7 @@ import { planUndo, type Journal } from './journal';
 import { collectItems, unionOf, type LayoutItem } from './layout';
 import { UserError, findTable, formatDataType } from './model';
 import { resolveSlide, slideFrames, type ToolFn } from './presentation-tools';
-import { renderSvg, type Rect } from './render';
+import { previewWidth, renderSvg, type Rect } from './render';
 import { describeDiff, diffSchema } from './schema-diff';
 import { parseSqlDdl } from './sql-import';
 
@@ -802,7 +802,7 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
       };
       if (format === 'svg') return { ...meta, svg };
       const png = new Resvg(svg, {
-        fitTo: { mode: 'width', value: width ?? Math.min(1280, Math.max(400, Math.round(drawnRegion.w))) },
+        fitTo: { mode: 'width', value: previewWidth(width ?? Math.min(1280, Math.max(400, Math.round(drawnRegion.w))), drawnRegion) },
         font: { loadSystemFonts: true, defaultFontFamily: 'Arial' },
       })
         .render()

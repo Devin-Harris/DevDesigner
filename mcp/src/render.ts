@@ -446,3 +446,17 @@ export function renderSvg(
     `</svg>`;
   return { svg, region, drawn: keys.size, hiddenSlides: stacked.size };
 }
+
+/** The most pixels a PNG preview may have (security round 2, DS-6): 16 MP is ~64 MB of RGBA. */
+export const MAX_PREVIEW_PIXELS = 16_000_000;
+
+/**
+ * The PNG width to render at: the requested width, narrowed so a tall region can't make
+ * the picture's height (and memory) unbounded. A 10x400 region at 2400 px wide used to
+ * be 2400x96000 (about 1.2 GB while rendering).
+ */
+export function previewWidth(width: number, region: { w: number; h: number }): number {
+  const aspect = region.h > 0 && region.w > 0 ? region.h / region.w : 1;
+  const widest = Math.floor(Math.sqrt(MAX_PREVIEW_PIXELS / aspect));
+  return Math.max(1, Math.min(width, widest));
+}
