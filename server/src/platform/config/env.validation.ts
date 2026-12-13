@@ -143,6 +143,10 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     }
   }
 
+  const forward = typeof raw['MCP_FORWARD_SECRET'] === 'string' ? raw['MCP_FORWARD_SECRET'] : '';
+  if (forward !== '' && forward.length < 32) {
+    errors.push('MCP_FORWARD_SECRET must be at least 32 characters (or unset)');
+  }
   const dbAdminPassword = typeof raw['DB_ADMIN_PASSWORD'] === 'string' ? raw['DB_ADMIN_PASSWORD'] : '';
   if (dbAdminPassword !== '' && dbAdminPassword.length < MIN_DB_ADMIN_PASSWORD_LENGTH) {
     errors.push(`DB_ADMIN_PASSWORD must be at least ${MIN_DB_ADMIN_PASSWORD_LENGTH} characters (or unset to turn the database GUI off)`);

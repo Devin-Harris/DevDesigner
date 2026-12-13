@@ -13,6 +13,24 @@ export const MCP_USER_AGENT = `devdesigner-mcp/${MCP_VERSION}`;
  */
 const currentTool = new AsyncLocalStorage<string>();
 
+/**
+ * The remote caller's address, per request (remote mode only). Sent to the API with the
+ * shared MCP_FORWARD_SECRET so its per-IP limits apply per caller instead of to this
+ * host's one address, which every tenant shares (security round 2, DS-7).
+ */
+const currentCallerIp = new AsyncLocalStorage<string>();
+
+/** Run `fn` with every API request it makes attributed to `ip` (see currentCallerIp). */
+export function runWithCallerIp<T>(ip: string, fn: () => T): T {
+  return currentCallerIp.run(ip, fn);
+}
+
+function forwardHeaders(): Record<string, string> {
+  const secret = process.env.MCP_FORWARD_SECRET;
+  const ip = currentCallerIp.getStore();
+  return secret && ip ? { 'X-DD-Client-Ip': ip, 'X-DD-Forward-Secret': secret } : {};
+}
+
 /** Run `fn` with every API request it makes tagged with `tool`. */
 export function runWithTool<T>(tool: string, fn: () => T): T {
   return currentTool.run(tool, fn);
@@ -26,6 +44,7 @@ export function baseHeaders(token: string): Record<string, string> {
     'X-Client-Id': 'mcp-server',
     'User-Agent': MCP_USER_AGENT,
     ...(tool ? { 'X-MCP-Tool': tool } : {}),
+    ...forwardHeaders(),
   };
 }
 

@@ -118,6 +118,8 @@ The server talks only to the REST API as the token's owner, so permissions, vali
 
 **Remote (HTTP) MCP:** `npm run build:mcp && npm run start:mcp:http` (or `MCP_TRANSPORT=http`) serves a stateless Streamable HTTP endpoint at `POST /mcp` (health: `GET /health`) on `PORT` (default 3001). Set `DEVDESIGNER_API_URL` to the API (incl. `/api`). Each request sends its own `Authorization: Bearer dd_...`, so one deployment serves many users. In this mode `filePath` images are disabled and image URLs may not point at private addresses. Claude Code: `claude mcp add --transport http devdesigner https://YOUR-HOST/mcp --header "Authorization: Bearer dd_..."`.
 
+The remote endpoint checks each token with the API (cached for a minute) before reading the request body. It limits each token: 5 requests per second (burst 40) and 4 at once. It runs 32 requests at once overall and stops a request after 120 s. Behind a proxy, set `TRUST_PROXY_HOPS` (for example 1 on Railway) so it sees callers' addresses. To make the API's per-IP limits apply per MCP caller rather than to the MCP host, set the same `MCP_FORWARD_SECRET` (32+ characters) on both the API and the MCP service.
+
 ### Connecting to the production DevDesigner MCP
 
 No build needed: the hosted server runs at `https://devdesignermcp-production.up.railway.app/mcp`.

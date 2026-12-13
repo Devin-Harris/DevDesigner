@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { applyDecorators, SetMetadata, type ExecutionContext } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { guestOwnerId } from '../../identity/auth/guest-id';
@@ -93,9 +94,32 @@ export interface TrackedRequest {
   socket?: { remoteAddress?: string };
 }
 
+/** The secret the remote MCP server proves itself with (MCP_FORWARD_SECRET); null = off. */
+let forwardSecret: Buffer | null = null;
+
+/** Accept `X-DD-Client-Ip` from callers that send this secret (null turns it off). */
+export function configureForwardedIp(secret: string | null | undefined): void {
+  forwardSecret = secret ? Buffer.from(secret) : null;
+}
+
+/**
+ * The address the remote MCP server says it is calling for (security round 2, DS-7):
+ * every MCP tenant reaches the API from that host's one address, so per-IP limits would
+ * lump them together. Believed only with the shared secret (compared in constant time).
+ */
+function forwardedIp(req: TrackedRequest): string | null {
+  if (!forwardSecret) return null;
+  const sent = req.headers['x-dd-forward-secret'];
+  const ip = req.headers['x-dd-client-ip'];
+  if (typeof sent !== 'string' || typeof ip !== 'string' || !isIP(ip)) return null;
+  const given = Buffer.from(sent);
+  if (given.length !== forwardSecret.length || !timingSafeEqual(given, forwardSecret)) return null;
+  return ip;
+}
+
 /** Client IP as Express sees it (honors `trust proxy`), IPv4-mapped IPv6 unwrapped. */
 export function clientIp(req: TrackedRequest): string {
-  const ip = req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+  const ip = forwardedIp(req) ?? req.ip ?? req.socket?.remoteAddress ?? 'unknown';
   return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
 }
 

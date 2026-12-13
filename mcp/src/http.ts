@@ -3,12 +3,121 @@
 // permissions are exactly the token owner's. A fresh server is built per request, so
 // nothing is shared between callers.
 
+import { createHash } from 'node:crypto';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { DevDesignerApi } from './api';
+import { baseHeaders, DevDesignerApi, normalizeApiUrl, runWithCallerIp } from './api';
 import { createServer } from './server';
 
 const MAX_BODY_BYTES = 30 * 1024 * 1024; // room for a base64 image (5 MB file) and JSON overhead
+
+/**
+ * Limits of the remote front door (security round 2, DS-6 / DS-7). Every value can be
+ * overridden for tests; the defaults suit one shared instance.
+ */
+export interface FrontDoorLimits {
+  /** Requests handled at once across every caller; more get 503. */
+  maxConcurrent: number;
+  /** Requests one token runs at once (agents call tools in parallel); more wait in line. */
+  perTokenConcurrent: number;
+  /** Requests one token may have waiting; more get 429. */
+  perTokenQueue: number;
+  /** Token bucket per token: sustained requests per second and burst. */
+  perTokenRate: number;
+  perTokenBurst: number;
+  /** Failed token checks one address may make per minute; more get 429. */
+  badTokensPerMinute: number;
+  /** A request still running after this long is answered with 504 and dropped. */
+  timeoutMs: number;
+  /** How long a token check is trusted (ok / refused). */
+  verifiedTtlMs: number;
+  refusedTtlMs: number;
+}
+
+export const DEFAULT_LIMITS: FrontDoorLimits = {
+  maxConcurrent: 32,
+  perTokenConcurrent: 4,
+  perTokenQueue: 16,
+  perTokenRate: 5,
+  perTokenBurst: 40,
+  badTokensPerMinute: 20,
+  timeoutMs: 120_000,
+  verifiedTtlMs: 60_000,
+  refusedTtlMs: 10_000,
+};
+
+/** A map that forgets its oldest entries past `max` (so no caller can grow it forever). */
+class BoundedMap<V> extends Map<string, V> {
+  constructor(private readonly max: number) {
+    super();
+  }
+  override set(key: string, value: V): this {
+    if (this.has(key)) this.delete(key);
+    super.set(key, value);
+    while (this.size > this.max) this.delete(this.keys().next().value as string);
+    return this;
+  }
+}
+
+/** Per-key concurrency with a short line: `acquire` resolves with a release, or null when the line is full. */
+class KeyedSemaphore {
+  private readonly running = new Map<string, number>();
+  private readonly waiting = new Map<string, Array<() => void>>();
+  constructor(
+    private readonly limit: number,
+    private readonly queue: number,
+  ) {}
+  async acquire(key: string): Promise<(() => void) | null> {
+    const now = this.running.get(key) ?? 0;
+    if (now >= this.limit) {
+      const line = this.waiting.get(key) ?? [];
+      if (line.length >= this.queue) return null;
+      await new Promise<void>((resolve) => {
+        line.push(resolve);
+        this.waiting.set(key, line);
+      });
+    } else {
+      this.running.set(key, now + 1);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const next = this.waiting.get(key)?.shift();
+      if (next) {
+        // The slot passes straight to the next in line.
+        if (!this.waiting.get(key)?.length) this.waiting.delete(key);
+        next();
+        return;
+      }
+      const left = (this.running.get(key) ?? 1) - 1;
+      if (left > 0) this.running.set(key, left);
+      else this.running.delete(key);
+    };
+  }
+}
+
+/** The caller's address: the socket's, or the client's as seen by `hops` trusted proxies. */
+export function callerIp(req: IncomingMessage, hops: number): string {
+  const xff = req.headers['x-forwarded-for'];
+  const forwarded = (Array.isArray(xff) ? xff.join(',') : (xff ?? ''))
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const chain = [req.socket.remoteAddress ?? 'unknown', ...forwarded.reverse()];
+  const ip = chain[Math.min(Math.max(0, hops), chain.length - 1)];
+  return ip.startsWith('::ffff:') ? ip.slice(7) : ip;
+}
+
+const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex');
+
+/** Ask the API who a token belongs to (`GET /auth/me` answers null for a bad token). */
+async function verifyWithApi(apiUrl: string, token: string): Promise<boolean> {
+  const response = await fetch(`${normalizeApiUrl(apiUrl)}/auth/me`, { headers: baseHeaders(token) });
+  if (!response.ok) return false;
+  const me = (await response.json().catch(() => null)) as { id?: unknown } | null;
+  return !!me && typeof me === 'object' && typeof me.id === 'string';
+}
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
@@ -20,6 +129,8 @@ function rpcError(res: ServerResponse, status: number, code: number, message: st
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw new Error('Request body too large.');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
@@ -38,11 +149,68 @@ export function tokenOf(req: IncomingMessage): string | null {
   return m?.[1] ?? (typeof header === 'string' && header.trim() ? header.trim() : null);
 }
 
-export async function startHttp(options: { port: number; apiUrl: string }): Promise<void> {
-  // Remote callers must not be able to read this machine's files or reach its network.
-  process.env.DEVDESIGNER_MCP_REMOTE = '1';
+/**
+ * The remote MCP request handler. Before anything is read from the body (security round
+ * 2, DS-7) the token is checked with the API (cached), so a stranger can't make this
+ * host buffer and parse 30 MB; then a global cap, a per-token line and bucket, and a
+ * timeout keep one caller from starving the rest.
+ */
+export function mcpHandler(options: {
+  apiUrl: string;
+  limits?: Partial<FrontDoorLimits>;
+  verify?: (token: string) => Promise<boolean>;
+  trustProxyHops?: number;
+}): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const limits = { ...DEFAULT_LIMITS, ...options.limits };
+  const verify = options.verify ?? ((token: string) => verifyWithApi(options.apiUrl, token));
+  const hops = options.trustProxyHops ?? 0;
+  const verdicts = new BoundedMap<{ ok: boolean; until: number }>(10_000);
+  const pendingChecks = new Map<string, Promise<boolean>>();
+  const badTokens = new BoundedMap<{ count: number; windowStart: number }>(10_000);
+  const buckets = new BoundedMap<{ tokens: number; at: number }>(10_000);
+  const perToken = new KeyedSemaphore(limits.perTokenConcurrent, limits.perTokenQueue);
+  let running = 0;
 
-  const httpServer = createHttpServer(async (req, res) => {
+  const tokenOk = async (token: string): Promise<boolean> => {
+    const key = hashOf(token);
+    const now = Date.now();
+    const known = verdicts.get(key);
+    if (known && known.until > now) return known.ok;
+    let check = pendingChecks.get(key);
+    if (!check) {
+      check = verify(token).finally(() => pendingChecks.delete(key));
+      pendingChecks.set(key, check);
+    }
+    const ok = await check;
+    verdicts.set(key, { ok, until: Date.now() + (ok ? limits.verifiedTtlMs : limits.refusedTtlMs) });
+    return ok;
+  };
+
+  const tooManyBadTokens = (ip: string): boolean => {
+    const now = Date.now();
+    const entry = badTokens.get(ip);
+    if (!entry || now - entry.windowStart > 60_000) return false;
+    return entry.count >= limits.badTokensPerMinute;
+  };
+  const noteBadToken = (ip: string): void => {
+    const now = Date.now();
+    const entry = badTokens.get(ip);
+    if (!entry || now - entry.windowStart > 60_000) badTokens.set(ip, { count: 1, windowStart: now });
+    else entry.count++;
+  };
+
+  const takeFromBucket = (key: string): boolean => {
+    const now = Date.now();
+    const b = buckets.get(key) ?? { tokens: limits.perTokenBurst, at: now };
+    b.tokens = Math.min(limits.perTokenBurst, b.tokens + ((now - b.at) / 1000) * limits.perTokenRate);
+    b.at = now;
+    const ok = b.tokens >= 1;
+    if (ok) b.tokens -= 1;
+    buckets.set(key, b);
+    return ok;
+  };
+
+  return async (req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     try {
       if (path === '/health' || path === '/') {
@@ -70,29 +238,105 @@ export async function startHttp(options: { port: number; apiUrl: string }): Prom
         );
         return;
       }
-      let body: unknown;
-      try {
-        body = await readJson(req);
-      } catch (err) {
-        rpcError(res, 400, -32700, `Invalid JSON body: ${(err as Error).message}`);
+      const ip = callerIp(req, hops);
+      if (tooManyBadTokens(ip)) {
+        rpcError(res, 429, -32000, 'Too many requests with invalid tokens; wait a minute.', { 'Retry-After': '60' });
         return;
       }
-      const server = createServer(new DevDesignerApi({ baseUrl: options.apiUrl, token }));
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      res.on('close', () => {
-        void transport.close();
-        void server.close();
-      });
-      await server.connect(transport);
-      await transport.handleRequest(req, res, body);
+      let ok: boolean;
+      try {
+        ok = await runWithCallerIp(ip, () => tokenOk(token));
+      } catch {
+        rpcError(res, 502, -32603, 'Could not reach the DevDesigner API to check the token.');
+        return;
+      }
+      if (!ok) {
+        noteBadToken(ip);
+        rpcError(res, 401, -32001, 'Invalid or revoked API token.', { 'WWW-Authenticate': 'Bearer error="invalid_token"' });
+        return;
+      }
+      const key = hashOf(token);
+      if (!takeFromBucket(key)) {
+        rpcError(res, 429, -32000, 'Too many requests for this token; slow down.', { 'Retry-After': '1' });
+        return;
+      }
+      const release = await perToken.acquire(key);
+      if (!release) {
+        rpcError(res, 429, -32000, 'Too many requests in flight for this token.', { 'Retry-After': '1' });
+        return;
+      }
+      // Only running requests count against the global cap (a token's line doesn't).
+      if (running >= limits.maxConcurrent) {
+        release();
+        rpcError(res, 503, -32000, 'The server is busy; retry shortly.', { 'Retry-After': '1' });
+        return;
+      }
+      running++;
+      try {
+        let body: unknown;
+        try {
+          body = await readJson(req);
+        } catch (err) {
+          rpcError(res, 400, -32700, `Invalid JSON body: ${(err as Error).message}`);
+          return;
+        }
+        await runWithCallerIp(ip, () => serve(req, res, body, token, options.apiUrl, limits.timeoutMs));
+      } finally {
+        running--;
+        release();
+      }
     } catch (err) {
       console.error('MCP request failed:', err);
       if (!res.headersSent) rpcError(res, 500, -32603, 'Internal server error.');
     }
+  };
+}
+
+/** Run one MCP message through a fresh server (nothing shared between callers). */
+async function serve(
+  req: IncomingMessage,
+  res: ServerResponse,
+  body: unknown,
+  token: string,
+  apiUrl: string,
+  timeoutMs: number,
+): Promise<void> {
+  const server = createServer(new DevDesignerApi({ baseUrl: apiUrl, token }));
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
   });
+  const done = new Promise<void>((resolve) => res.on('close', resolve));
+  res.on('close', () => {
+    void transport.close();
+    void server.close();
+  });
+  const timer = setTimeout(() => {
+    if (!res.headersSent) rpcError(res, 504, -32000, `The request took longer than ${timeoutMs / 1000} s.`);
+    else res.destroy();
+  }, timeoutMs);
+  timer.unref?.();
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
+    // Hold the slot until the answer is out (or the timeout ended it).
+    if (!res.writableEnded) await done;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function startHttp(options: { port: number; apiUrl: string }): Promise<void> {
+  // Remote callers must not be able to read this machine's files or reach its network.
+  process.env.DEVDESIGNER_MCP_REMOTE = '1';
+  const hops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+
+  const httpServer = createHttpServer(
+    mcpHandler({ apiUrl: options.apiUrl, trustProxyHops: Number.isFinite(hops) ? hops : 0 }),
+  );
+  // Slow senders can't hold a connection open forever either.
+  httpServer.requestTimeout = 60_000;
+  httpServer.headersTimeout = 20_000;
 
   // No host: Node binds the dual-stack wildcard (IPv6 + IPv4), which hosts such as Railway
   // need when their proxy reaches the service over an IPv6 private network.

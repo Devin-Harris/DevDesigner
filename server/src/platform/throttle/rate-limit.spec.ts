@@ -5,6 +5,7 @@ import { ThrottlerException, ThrottlerStorageService, type ThrottlerModuleOption
 import type { AuthService } from '../../identity/auth/auth.service';
 import { AppThrottlerGuard } from './app-throttler.guard';
 import {
+  configureForwardedIp,
   identityTracker,
   ipTracker,
   NoRateLimit,
@@ -82,6 +83,23 @@ async function hit(guard: AppThrottlerGuard, c: ExecutionContext, times: number)
   }
   return ok;
 }
+
+describe('forwarded caller address from the remote MCP (security round 2, DS-7)', () => {
+  const secret = 's'.repeat(40);
+  const req = (headers: Record<string, string>) => ({ ip: '10.9.9.9', headers });
+  afterEach(() => configureForwardedIp(null));
+
+  it('uses X-DD-Client-Ip only with the configured secret', () => {
+    configureForwardedIp(secret);
+    expect(ipTracker(req({ 'x-dd-client-ip': '203.0.113.7', 'x-dd-forward-secret': secret }))).toBe('ip:203.0.113.7');
+    expect(ipTracker(req({ 'x-dd-client-ip': '203.0.113.7', 'x-dd-forward-secret': 'wrong' }))).toBe('ip:10.9.9.9');
+    expect(ipTracker(req({ 'x-dd-client-ip': 'not-an-ip', 'x-dd-forward-secret': secret }))).toBe('ip:10.9.9.9');
+  });
+
+  it('ignores the header when no secret is configured', () => {
+    expect(ipTracker(req({ 'x-dd-client-ip': '203.0.113.7', 'x-dd-forward-secret': '' }))).toBe('ip:10.9.9.9');
+  });
+});
 
 describe('identityTracker', () => {
   const session = (cookie: string | undefined) => (cookie === 'access_token=good' ? 'user-1' : null);

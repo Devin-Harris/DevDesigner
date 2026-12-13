@@ -21,6 +21,7 @@ import { AuthService } from './identity/auth/auth.service';
 import { ApiTokenService } from './identity/auth/api-token.service';
 import { AccessService } from './collaboration/access/access.service';
 import { configureEmbedOrigins } from './projects/canvas/elements/elements.service';
+import { configureForwardedIp } from './platform/throttle/rate-limit';
 
 /**
  * JSON body limits. Body parsing runs before guards, so the global cap stays small;
@@ -92,6 +93,8 @@ async function bootstrap(): Promise<void> {
   const corsOrigin = config.get<string>('CORS_ORIGIN', 'http://localhost:4242');
   app.use('/api', originGuard(corsOrigin.split(',')));
   // Live frames never show the app itself (security round 2, CL-4).
+  // The remote MCP server may name the caller it forwards for (security round 2, DS-7).
+  configureForwardedIp(process.env.MCP_FORWARD_SECRET);
   configureEmbedOrigins([
     corsOrigin,
     config.get<string>('PUBLIC_APP_URL'),
