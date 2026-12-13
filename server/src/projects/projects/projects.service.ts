@@ -50,6 +50,7 @@ import { GraphCache } from '../../platform/graph-cache/graph-cache';
 import { AccessCache } from '../../collaboration/access/access-cache';
 import { track } from '../../platform/analytics/track';
 import { ACCOUNT_DELETED_EVENT, type AccountDeletedEvent } from '../../identity/auth/auth.types';
+import { readThemesJson, writeThemesJson } from './project-themes';
 
 /**
  * Business logic for projects. Data access goes through the injected repository;
@@ -174,10 +175,10 @@ export class ProjectsService {
 
   /** Replace the project's custom theme library and tell collaborators. */
   async updateThemes(id: string, dto: UpdateThemesDto): Promise<void> {
-    const result = await this.projects.update({ id }, { themesJson: JSON.stringify(dto.themes) });
-    if (!result.affected) {
+    if (!(await this.projects.exists({ where: { id } }))) {
       throw new NotFoundException(`Project ${id} not found.`);
     }
+    await writeThemesJson(this.projects.manager, id, JSON.stringify(dto.themes));
     this.realtime.emit(id, { kind: 'themes.updated', themes: dto.themes });
   }
 
@@ -209,9 +210,10 @@ export class ProjectsService {
       homeX: source.homeX,
       homeY: source.homeY,
       homeZoom: source.homeZoom,
-      themesJson: source.themesJson,
     });
     const saved = await this.projects.save(copy);
+    const themesJson = await readThemesJson(this.projects.manager, id);
+    if (themesJson) await writeThemesJson(this.projects.manager, saved.id, themesJson);
     track(this.events, 'project.duplicated', { type: saved.type }, { projectId: saved.id });
     // NOTE: deep-copies only the project row for now. Tables, columns,
     // relationships, and notes are copied once those modules exist (Phase 2+).
@@ -407,9 +409,9 @@ export class ProjectsService {
             homeX: schema.home?.x ?? null,
             homeY: schema.home?.y ?? null,
             homeZoom: schema.home?.zoom ?? null,
-            themesJson: schema.themes?.length ? JSON.stringify(schema.themes) : null,
           },
         );
+        await writeThemesJson(manager, projectId, schema.themes?.length ? JSON.stringify(schema.themes) : null);
         await writeSchemaInto(manager, projectId, schema, { images, keepIds: true });
       })
       .catch(async (err: unknown) => {

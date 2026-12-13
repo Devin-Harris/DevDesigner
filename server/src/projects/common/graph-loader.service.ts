@@ -14,6 +14,7 @@ import { SequenceDiagramEntity } from '../canvas/sequence/sequence-diagram.entit
 import { LifelineEntity } from '../canvas/sequence/lifeline.entity';
 import { SequenceMessageEntity } from '../canvas/sequence/sequence-message.entity';
 import { toLifelineModel, toSequenceDiagramModel, toSequenceMessageModel } from '../canvas/sequence/sequence.mapper';
+import { readThemesJson } from '../projects/project-themes';
 
 /**
  * Reads a whole project graph (or just its database part) for the graph routes,
@@ -38,12 +39,13 @@ export class GraphLoaderService {
     if (!project) {
       throw new NotFoundException(`Project ${projectId} not found.`);
     }
-    const [{ tables, relationships }, elementRows, diagramRows, lifelineRows, messageRows] = await Promise.all([
+    const [{ tables, relationships }, elementRows, diagramRows, lifelineRows, messageRows, themesJson] = await Promise.all([
       this.databaseSchema(projectId),
       this.elements.find({ where: { projectId }, order: { zIndex: 'ASC' } }),
       this.diagrams.find({ where: { projectId } }),
       this.lifelines.find({ where: { projectId }, order: { orderIndex: 'ASC' } }),
       this.messages.find({ where: { projectId }, order: { y: 'ASC' } }),
+      readThemesJson(this.projects.manager, projectId),
     ]);
     const schema: SchemaModel = {
       tables,
@@ -59,7 +61,7 @@ export class GraphLoaderService {
         project.homeX !== null && project.homeY !== null && project.homeZoom !== null
           ? { x: project.homeX, y: project.homeY, zoom: project.homeZoom }
           : null,
-      themes: parseThemes(project.themesJson),
+      themes: parseThemes(themesJson),
     };
     return { project: toProjectSummary(project), schema, accessLevel };
   }

@@ -62,8 +62,13 @@ export class Project {
   @Column({ type: 'float', nullable: true })
   homeZoom!: number | null;
 
-  // The project's custom presentation themes (JSON array of SlideTheme).
-  @Column({ type: 'text', nullable: true })
+  /**
+   * Old home of the custom presentation themes, now in `project_themes` (perf round 2,
+   * PS-2): boot moves values over and nothing writes here. Kept (and never selected)
+   * so a synchronize-managed database keeps the data until it has been moved; see
+   * `project-themes.ts`.
+   */
+  @Column({ type: 'text', nullable: true, select: false })
   themesJson!: string | null;
 
   // Sequence-diagram layout config (one row per project; see SequenceConfigModel).

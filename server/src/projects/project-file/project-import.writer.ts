@@ -15,6 +15,7 @@ import { writeRelationships } from './writers/relationships.writer';
 import { writeImages } from './writers/images.writer';
 import { existingContent, writeElements } from './writers/elements.writer';
 import { writeSequence } from './writers/sequence.writer';
+import { writeThemesJson } from '../projects/project-themes';
 
 export type { ImportedImage, WriteOptions } from './writers/write-context';
 export { offsetToAnchor, type ImportAnchor } from '@devdesigner/shared';
@@ -90,9 +91,9 @@ export async function writeImportedProject(
       homeX: schema.home?.x ?? null,
       homeY: schema.home?.y ?? null,
       homeZoom: schema.home?.zoom ?? null,
-      themesJson: schema.themes?.length ? JSON.stringify(schema.themes) : null,
     }),
   );
+  if (schema.themes?.length) await writeThemesJson(manager, project.id, JSON.stringify(schema.themes));
   await writeSchemaInto(manager, project.id, schema, { images });
   return project;
 }
