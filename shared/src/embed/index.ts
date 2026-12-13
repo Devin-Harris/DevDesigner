@@ -19,6 +19,28 @@ export function isEmbedUrl(url: string | null | undefined): boolean {
   }
 }
 
+/** `scheme://host[:port]` of an http(s) URL, lower-cased, or null. */
+export function embedOrigin(url: string | null | undefined): string | null {
+  if (!isEmbedUrl(url)) return null;
+  try {
+    const u = new URL((url as string).trim());
+    return `${u.protocol}//${u.host}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when the URL is on one of the given origins: the app's own pages or its API.
+ * Those are never framed (security round 2, CL-4): with scripts and same-origin
+ * allowed, a framed copy of the app would run with the viewer's session.
+ */
+export function isOwnOriginEmbed(url: string | null | undefined, origins: readonly (string | null | undefined)[]): boolean {
+  const origin = embedOrigin(url);
+  if (!origin) return false;
+  return origins.some((o) => !!o && embedOrigin(o) === origin);
+}
+
 /**
  * Turn what someone typed into a frameable URL, or null. A bare host gets a
  * scheme: http for local addresses (dev servers rarely have TLS), else https.

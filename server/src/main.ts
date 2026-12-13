@@ -20,6 +20,7 @@ import { largeBodyGate } from './platform/http/large-body-gate';
 import { AuthService } from './identity/auth/auth.service';
 import { ApiTokenService } from './identity/auth/api-token.service';
 import { AccessService } from './collaboration/access/access.service';
+import { configureEmbedOrigins } from './projects/canvas/elements/elements.service';
 
 /**
  * JSON body limits. Body parsing runs before guards, so the global cap stays small;
@@ -90,6 +91,12 @@ async function bootstrap(): Promise<void> {
   // Cross-site writes are refused before any parsing (security round 2, AU-9).
   const corsOrigin = config.get<string>('CORS_ORIGIN', 'http://localhost:4242');
   app.use('/api', originGuard(corsOrigin.split(',')));
+  // Live frames never show the app itself (security round 2, CL-4).
+  configureEmbedOrigins([
+    corsOrigin,
+    config.get<string>('PUBLIC_APP_URL'),
+    config.get<string>('PUBLIC_API_URL'),
+  ]);
 
   // Guest identity comes from the server-issued httpOnly cookie (security L-2).
   app.use(guestCookieMiddleware(config));

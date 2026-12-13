@@ -27,7 +27,7 @@ import { applyIndexPatch } from '../schema/indexes/indexes.service';
 import { ElementEntity } from '../canvas/elements/element.entity';
 import { toElementModel } from '../canvas/elements/element.mapper';
 import { UpdateElementDto } from '../canvas/elements/dto/update-element.dto';
-import { applyElementPatch, elementRefs } from '../canvas/elements/elements.service';
+import { applyElementPatch, assertEmbedUrl, elementRefs } from '../canvas/elements/elements.service';
 import { SequenceDiagramEntity } from '../canvas/sequence/sequence-diagram.entity';
 import { LifelineEntity } from '../canvas/sequence/lifeline.entity';
 import { SequenceMessageEntity } from '../canvas/sequence/sequence-message.entity';
@@ -277,7 +277,12 @@ export class BatchService {
       await persistChanged(m, IndexEntity, indexRows.values());
 
       const elementRows = track(await load(ElementEntity, elementPatches.map((p) => p.id), 'element(s)'));
-      for (const p of elementPatches) applyElementPatch(elementRows.get(p.id)!.row, p.dto);
+      for (const p of elementPatches) {
+        const row = elementRows.get(p.id)!.row;
+        // The same URL rule as PATCH /elements/:id (security round 2, CL-4).
+        if (row.type === 'embed' && p.dto.text !== undefined) assertEmbedUrl(p.dto.text);
+        applyElementPatch(row, p.dto);
+      }
       await persistChanged(m, ElementEntity, elementRows.values());
 
       const diagramRows = track(await load(SequenceDiagramEntity, diagramPatches.map((p) => p.id), 'sequence diagram(s)'));

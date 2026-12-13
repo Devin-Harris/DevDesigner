@@ -1,8 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal, effect, untracked } from '@angular/core';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
-import { isEmbedUrl, isLocalEmbedUrl, normalizeEmbedUrl } from '@devdesigner/shared';
+import { isEmbedUrl, isLocalEmbedUrl, isOwnOriginEmbed, normalizeEmbedUrl } from '@devdesigner/shared';
+import { runtimeConfig } from '../../../../../core/config/runtime-config';
 
 const LOAD_TIMEOUT_MS = 20000;
+
+/**
+ * A URL this frame may show: http(s), and not the app or its API (security round 2,
+ * CL-4): with scripts and same-origin allowed, a framed copy of the app would run
+ * with the viewer's session.
+ */
+function frameable(url: string | null | undefined): url is string {
+   return isEmbedUrl(url) && !isOwnOriginEmbed(url, [globalThis.location?.origin, runtimeConfig.apiBaseUrl]);
+}
 
 function embedHost(url: string | null | undefined): string {
    try {
@@ -99,7 +109,7 @@ function embedHost(url: string | null | undefined): string {
                   <button type="submit" (pointerdown)="$event.stopPropagation()">Embed</button>
                </div>
                @if (invalid$()) {
-                  <p class="hint err">Use an http:// or https:// address.</p>
+                  <p class="hint err">Use an http:// or https:// address of another site.</p>
                }
             </div>
          </form>
@@ -351,7 +361,7 @@ export class EmbedFrameComponent {
    private readonly approvedUrl$ = signal<string | null>(null);
    protected readonly gated$ = computed(() => {
       const url = this.url$()?.trim();
-      return this.askFirst$() && this.live() && !!url && isEmbedUrl(url) && this.approvedUrl$() !== url;
+      return this.askFirst$() && this.live() && frameable(url) && this.approvedUrl$() !== url;
    });
 
    protected approve(): void {
@@ -369,7 +379,7 @@ export class EmbedFrameComponent {
          this.loaded$.set(false);
          this.failed$.set(false);
          // Nothing is requested from the address before the frame itself loads it.
-         if (!live || gated || !url || !isEmbedUrl(url)) return;
+         if (!live || gated || !frameable(url)) return;
          // A cross-origin iframe never reports errors, so probe the address: a
          // no-cors fetch rejects when the server is down or the name won't resolve.
          let done = false;
@@ -413,14 +423,15 @@ export class EmbedFrameComponent {
 
    protected readonly src$ = computed<SafeResourceUrl | null>(() => {
       const url = this.url$()?.trim();
-      if (!this.live() || this.gated$() || !url || !isEmbedUrl(url)) return null;
+      if (!this.live() || this.gated$() || !frameable(url)) return null;
       return this.sanitizer.bypassSecurityTrustResourceUrl(url);
    });
 
    protected submit(event: Event, value: string): void {
       event.preventDefault();
       const url = normalizeEmbedUrl(value);
-      this.invalid$.set(!url);
-      if (url) this.urlCommit.emit(url);
+      const ok = !!url && frameable(url);
+      this.invalid$.set(!ok);
+      if (ok) this.urlCommit.emit(url);
    }
 }

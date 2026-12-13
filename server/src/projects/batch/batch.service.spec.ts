@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { applyModelPatch, type RealtimeMutation } from '@devdesigner/shared';
@@ -11,6 +11,7 @@ import { ColumnEntity } from '../schema/columns/column.entity';
 import { IndexEntity } from '../schema/indexes/index.entity';
 import { RelationshipEntity } from '../schema/relationships/relationship.entity';
 import { ElementEntity } from '../canvas/elements/element.entity';
+import { configureEmbedOrigins } from '../canvas/elements/elements.service';
 import { toElementModel } from '../canvas/elements/element.mapper';
 import { clientId } from '../common/client-id';
 import { BatchService } from './batch.service';
@@ -93,6 +94,27 @@ describe('BatchService', () => {
     const after = toElementModel(await ds.getRepository(ElementEntity).findOneByOrFail({ id: ids.eA }));
     const m = mutations[0] as unknown as Extract<RealtimeMutation, { kind: 'element.patched' }>;
     expect(applyModelPatch(before, m)).toEqual(after);
+  });
+
+  it("applies the live-frame URL rules to batch patches (security round 2, CL-4)", async () => {
+    const embed = await ds.getRepository(ElementEntity).save({
+      ...(await ds.getRepository(ElementEntity).findOneByOrFail({ id: ids.eA })),
+      id: undefined,
+      type: 'embed',
+      text: 'https://example.com',
+    } as unknown as ElementEntity);
+    configureEmbedOrigins(['http://localhost:4242']);
+    try {
+      for (const text of ['javascript:alert(1)', 'http://localhost:4242/projects/x']) {
+        await expect(service(false).apply(ids.pA, { elements: [{ id: embed.id, text }] })).rejects.toThrow(
+          BadRequestException,
+        );
+      }
+      await service(false).apply(ids.pA, { elements: [{ id: embed.id, text: 'https://other.example' }] });
+      expect((await ds.getRepository(ElementEntity).findOneByOrFail({ id: embed.id })).text).toBe('https://other.example');
+    } finally {
+      configureEmbedOrigins([]);
+    }
   });
 
   it('patches columns and indexes as batch sections', async () => {

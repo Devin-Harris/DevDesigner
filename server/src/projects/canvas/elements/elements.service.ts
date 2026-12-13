@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { CanvasElementModel, MorphBy } from '@devdesigner/shared';
-import { MORPH_BY_OPTIONS, isEmbedUrl } from '@devdesigner/shared';
+import { MORPH_BY_OPTIONS, isEmbedUrl, isOwnOriginEmbed } from '@devdesigner/shared';
 import { Project } from '../../projects/project.entity';
 import { AccessService, bindingRefs, mergeRefs, type ProjectRefs } from '../../../collaboration/access/access.service';
 import { applyDefined } from '../../common/apply-patch';
@@ -253,10 +253,24 @@ export class ElementsService {
   }
 }
 
-/** A live frame's URL (`text`) must be empty or a plain http(s) address: no javascript:/data: frames. */
+/** The app's and the API's own origins, which live frames may not show (set at boot). */
+let ownOrigins: string[] = [];
+
+/** Set from CORS_ORIGIN, PUBLIC_APP_URL and PUBLIC_API_URL (main.ts). */
+export function configureEmbedOrigins(origins: Array<string | null | undefined>): void {
+  ownOrigins = origins.flatMap((o) => (o ?? '').split(',')).map((o) => o.trim()).filter(Boolean);
+}
+
+/**
+ * A live frame's URL (`text`) must be empty or a plain http(s) address (no javascript:/
+ * data: frames), and not on the app's or API's own origin (security round 2, CL-4).
+ */
 export function assertEmbedUrl(url: string | null | undefined): void {
   if (url && !isEmbedUrl(url)) {
     throw new BadRequestException('Live frame URLs must start with http:// or https://.');
+  }
+  if (url && isOwnOriginEmbed(url, ownOrigins)) {
+    throw new BadRequestException("A live frame can't show DevDesigner itself.");
   }
 }
 

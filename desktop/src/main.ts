@@ -36,6 +36,7 @@ import {
   recordVersion,
   restoreBackup,
 } from './backup';
+import { UserGestureGate } from './user-gesture';
 
 /**
  * Electron main process: starts the local server on loopback, then opens the
@@ -582,9 +583,12 @@ function createWindow(): void {
   // Keep File > Open Recent current.
   win.on('focus', () => void refreshMenu());
 
-  // Only the app's own pages load in the window; other links open in the system browser.
+  // Only the app's own pages load in the window; other links open in the system browser,
+  // and only right after the user clicked or typed (security round 2, AU-15).
+  const gesture = new UserGestureGate();
+  win.webContents.on('input-event', (_event, input) => gesture.note(input.type));
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url) && !isAppUrl(url, origin)) void shell.openExternal(url);
+    if (/^https?:\/\//.test(url) && !isAppUrl(url, origin) && gesture.recent()) void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
