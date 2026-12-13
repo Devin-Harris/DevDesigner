@@ -1,4 +1,5 @@
 import { ErrorHandler } from '@angular/core';
+import { scrubQueryString, scrubUrl } from '@devdesigner/shared';
 import { runtimeConfig } from '../config/runtime-config';
 
 const SCRUBBED_HEADERS = ['authorization', 'cookie', 'x-share-token', 'x-guest-id'];
@@ -30,8 +31,26 @@ export function initSentry(): void {
                   if (SCRUBBED_HEADERS.includes(name.toLowerCase())) delete headers[name];
                }
             }
-            if (event.request) delete event.request.cookies;
+            if (event.request) {
+               delete event.request.cookies;
+               // Share tokens and one-time codes in the URL (security round 2, AU-14).
+               if (event.request.url) event.request.url = scrubUrl(event.request.url);
+               if (typeof event.request.query_string === 'string')
+                  event.request.query_string = scrubQueryString(event.request.query_string);
+               else delete event.request.query_string;
+            }
+            if (event.transaction) event.transaction = scrubUrl(event.transaction);
             return event;
+         },
+         beforeBreadcrumb(crumb) {
+            const data = crumb.data;
+            if (data) {
+               for (const key of ['url', 'from', 'to']) {
+                  if (typeof data[key] === 'string') data[key] = scrubUrl(data[key] as string);
+               }
+            }
+            if (crumb.message) crumb.message = scrubUrl(crumb.message);
+            return crumb;
          },
       });
       return Sentry;

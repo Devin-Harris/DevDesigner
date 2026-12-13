@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import type * as SentryNs from '@sentry/nestjs';
+import { scrubQueryString, scrubUrl } from '@devdesigner/shared';
 
 /**
  * Sentry bootstrap; imported first in main.ts so its instrumentation patches
@@ -47,11 +48,25 @@ if (sentry) {
       httpHeaders: { request: { deny: SCRUBBED_HEADERS }, response: { deny: ['set-cookie'] } },
     },
     tracesSampleRate: Number.isFinite(rate) && rate >= 0 && rate <= 1 ? rate : 0,
+    beforeSendTransaction(event) {
+      if (event.request?.url) event.request.url = scrubUrl(event.request.url);
+      if (event.transaction) event.transaction = scrubUrl(event.transaction);
+      return event;
+    },
+    beforeBreadcrumb(crumb) {
+      if (typeof crumb.data?.url === 'string') crumb.data.url = scrubUrl(crumb.data.url);
+      if (crumb.message) crumb.message = scrubUrl(crumb.message);
+      return crumb;
+    },
     beforeSend(event) {
       const request = event.request;
       if (request) {
         delete request.cookies;
         delete request.data;
+        // Share tokens and one-time codes in the URL (security round 2, AU-14).
+        if (request.url) request.url = scrubUrl(request.url);
+        if (typeof request.query_string === 'string') request.query_string = scrubQueryString(request.query_string);
+        else delete request.query_string;
         if (request.headers) {
           for (const name of Object.keys(request.headers)) {
             if (SCRUBBED_HEADERS.includes(name.toLowerCase())) delete request.headers[name];

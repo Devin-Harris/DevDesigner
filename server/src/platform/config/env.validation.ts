@@ -189,7 +189,8 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     SELF_HOSTED: desktop ? 'false' : bool('SELF_HOSTED', false),
     JWT_SECRET: jwtSecret === '' ? DEFAULT_JWT_SECRET : jwtSecret,
     JWT_EXPIRES_IN: str('JWT_EXPIRES_IN', '7d'),
-    COOKIE_SECURE: bool('COOKIE_SECURE', false),
+    // Secure by default whenever the app is served over https (security round 2, AU-16).
+    COOKIE_SECURE: bool('COOKIE_SECURE', str('PUBLIC_APP_URL', 'http://localhost:4242').startsWith('https://')),
     COOKIE_SAMESITE: oneOf('COOKIE_SAMESITE', SAME_SITE, 'lax'),
     API_TOKEN_RATE_LIMIT: int('API_TOKEN_RATE_LIMIT', 600, 1, 1_000_000),
     LOG_LEVEL: oneOf('LOG_LEVEL', LOG_LEVELS, prod ? 'info' : 'debug'),

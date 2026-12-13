@@ -4,9 +4,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { Params } from 'nestjs-pino';
 import { resolveRequestId } from './request-context';
 
-/** Share tokens also appear in the path of GET /api/shared/:token. */
-const scrubUrl = (url: string | undefined): string | undefined =>
-  url?.replace(/(\/shared\/)[^/?#]+/, '$1[redacted]');
+import { scrubUrl } from '@devdesigner/shared';
 
 /**
  * nestjs-pino options: JSON in production, pino-pretty in dev. Credentials are

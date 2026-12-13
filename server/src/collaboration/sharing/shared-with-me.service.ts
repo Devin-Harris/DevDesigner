@@ -1,5 +1,7 @@
 import type { SharedProjectEntry } from '@devdesigner/shared';
 import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { ACCOUNT_DELETED_EVENT, type AccountDeletedEvent } from '../../identity/auth/auth.types';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -114,5 +116,11 @@ export class SharedWithMeService {
     const links = await this.shareLinks.find({ where: { projectId }, select: { id: true } });
     if (links.length === 0) return;
     await this.visits.delete({ userId, shareLinkId: In(links.map((l) => l.id)) });
+  }
+
+  /** A deleted account's "shared with me" history (with its sealed tokens) goes with it (AZ-9). */
+  @OnEvent(ACCOUNT_DELETED_EVENT, { suppressErrors: false })
+  async onAccountDeleted(event: AccountDeletedEvent): Promise<void> {
+    await this.visits.delete({ userId: event.userId });
   }
 }

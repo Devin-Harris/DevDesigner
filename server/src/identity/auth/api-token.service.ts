@@ -100,6 +100,19 @@ export class ApiTokenService {
     }
   }
 
+  /** Revoke every live token of this account ("sign out everywhere" with tokens); returns how many. */
+  async revokeAll(userId: string): Promise<number> {
+    const result = await this.tokens
+      .createQueryBuilder()
+      .update()
+      .set({ revokedAt: new Date() })
+      .where('userId = :userId AND revokedAt IS NULL', { userId })
+      .execute();
+    const count = result.affected ?? 0;
+    if (count > 0) track(this.events, 'token.revoked');
+    return count;
+  }
+
   /** Resolve a raw token to its owner, or null when unknown, revoked or expired. Enforces the rate limit. */
   async verify(raw: string): Promise<AuthUser | null> {
     if (![API_TOKEN_PREFIX, ...LEGACY_API_TOKEN_PREFIXES].some((p) => raw.startsWith(p))) {

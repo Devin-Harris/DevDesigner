@@ -23,3 +23,4 @@ export * from './grid';
 export * from './project-file';
 export * from './embed';
 export * from './sync';
+export * from './redaction/scrub-url';
