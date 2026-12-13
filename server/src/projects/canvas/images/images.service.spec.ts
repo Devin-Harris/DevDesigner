@@ -123,6 +123,17 @@ describe('ImagesService with the filesystem media store', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('sweeps unreferenced old uploads in every project and releases their files (security round 2, DS-3)', async () => {
+    const { id } = await service.upload(projectId, 'image/png', PNG_1x1);
+    // Let the upload's own (throttled) prune finish first: it finds nothing old enough.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await ds.getRepository(ProjectImageEntity).countBy({ id })).toBe(1);
+    await ds.getRepository(ProjectImageEntity).update({ id }, { createdAt: new Date(Date.now() - 2 * 24 * 3600_000) });
+    expect(await service.sweepOrphans()).toBe(1);
+    expect(await ds.getRepository(ProjectImageEntity).countBy({ id })).toBe(0);
+    await expect(store.read(imageHash(PNG))).rejects.toBeDefined();
+  });
+
   it('stores uploads as files by hash, with no blob in SQLite, and dedups', async () => {
     const { id } = await service.upload(projectId, 'image/png', PNG_1x1);
     const row = await ds.getRepository(ProjectImageEntity).findOneByOrFail({ id });

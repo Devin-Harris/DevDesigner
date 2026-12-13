@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -31,6 +32,8 @@ const mediaTypeOf = (mimeType: string): TrackedMediaType =>
 const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
 /** Orphan cleanup runs at most this often per project (it scans every image element). */
 const PRUNE_INTERVAL_MS = 10 * 60 * 1000;
+/** How often every project's orphaned uploads are swept. */
+const ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** What GET /images/:id serves: a stored file (streamable) or, if the store failed, legacy bytes. */
 export type ImageSource =
@@ -49,9 +52,10 @@ export const MAX_IMAGE_PIXELS = 100_000_000;
  * its file has been written and verified.
  */
 @Injectable()
-export class ImagesService implements OnModuleInit {
+export class ImagesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ImagesService.name);
   private readonly lastPrune = new Map<string, number>();
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     @InjectRepository(ProjectImageEntity)
@@ -66,6 +70,29 @@ export class ImagesService implements OnModuleInit {
   /** Rows stored before `byteSize` existed get it from their blob (once; quotas sum it). */
   async onModuleInit(): Promise<void> {
     await this.images.query('UPDATE project_images SET byteSize = LENGTH(data) WHERE byteSize IS NULL AND data IS NOT NULL');
+    // Orphans used to be pruned only when someone uploaded to that same project
+    // (security round 2, DS-3): sweep every project now and then.
+    this.sweepTimer = setInterval(() => void this.sweepOrphans(), ORPHAN_SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
+  }
+
+  /** Prune unreferenced uploads in every project that has any old enough to go. */
+  async sweepOrphans(): Promise<number> {
+    const rows: Array<{ projectId: string }> = await this.images
+      .createQueryBuilder('i')
+      .select('DISTINCT i.projectId', 'projectId')
+      .where('i.createdAt < :cutoff', { cutoff: new Date(Date.now() - ORPHAN_GRACE_MS) })
+      .getRawMany();
+    for (const { projectId } of rows) {
+      await this.pruneOrphans(projectId, true);
+      // Yield between projects: the sweep must not hold the event loop.
+      await new Promise((r) => setImmediate(r));
+    }
+    return rows.length;
   }
 
   /** Store a base64 upload (JSON route, MCP) for a project the caller may write to. */
@@ -290,9 +317,9 @@ export class ImagesService implements OnModuleInit {
   }
 
   /** Delete old uploads no element references any more, and files nothing else uses (best effort). */
-  private async pruneOrphans(projectId: string): Promise<void> {
+  private async pruneOrphans(projectId: string, force = false): Promise<void> {
     const now = Date.now();
-    if (now - (this.lastPrune.get(projectId) ?? 0) < PRUNE_INTERVAL_MS) {
+    if (!force && now - (this.lastPrune.get(projectId) ?? 0) < PRUNE_INTERVAL_MS) {
       return;
     }
     this.lastPrune.set(projectId, now);

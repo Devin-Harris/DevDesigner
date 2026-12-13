@@ -229,6 +229,17 @@ export class ProjectsService {
    * owns the result, so a file moves freely between accounts
    * and devices. All-or-nothing: a failure rolls back and leaves no partial project.
    */
+  /**
+   * A failed import wrote no rows: drop the files stored for it that nothing else
+   * uses, then rethrow (security round 2, DS-3: they used to stay on disk forever).
+   */
+  private releaseOnFailure(images: ReadonlyArray<{ sha256?: string | null }>) {
+    return async (err: unknown): Promise<never> => {
+      await this.images.releaseFiles(images.map((i) => i.sha256).filter((h): h is string => !!h));
+      throw err;
+    };
+  }
+
   async importProject(raw: unknown, ownerId: string | null): Promise<ProjectSummary> {
     requireOwner(ownerId);
     await this.quota.assertCanCreateProjects(ownerId);
@@ -238,9 +249,9 @@ export class ProjectsService {
     this.quota.assertImportFits(footprint);
     await this.quota.assertImageRoom(null, footprint.imageBytes, ownerId);
     const images = await this.images.storeImported(decoded);
-    const saved = await this.dataSource.transaction((manager) =>
-      writeImportedProject(manager, parsed, ownerId, images),
-    );
+    const saved = await this.dataSource
+      .transaction((manager) => writeImportedProject(manager, parsed, ownerId, images))
+      .catch(this.releaseOnFailure(images));
     track(
       this.events,
       'project.imported',
@@ -299,7 +310,7 @@ export class ProjectsService {
         linkExisting: linked,
         joinPresentations: joinPresentations === true,
       });
-    });
+    }).catch(this.releaseOnFailure(images));
     // Parents before children so peers never see a dangling reference.
     const mutations: SchemaMutation[] = [
       ...added.tables.map((table): SchemaMutation => ({ kind: 'table.created', table })),
