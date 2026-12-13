@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import type { ChangePasswordDto, CurrentUserResponse, LoginDto, OAuthProviderId, OAuthProviderInfo, RegisterDto } from '@devdesigner/shared';
 import { ApiClientService } from '../http/api-client.service';
 import { runtimeConfig, type DesktopBridge } from '../config/runtime-config';
+import { forgetUserState } from './forget-user-state';
 
 /**
  * Client-side auth state and actions. The session lives in an httpOnly cookie the
@@ -191,6 +192,7 @@ export class AuthService {
          await firstValueFrom(this.api.post<void>('/auth/logout', {}));
       } finally {
          this._currentUser.set(null);
+         this.forgetUser();
       }
    }
 
@@ -199,12 +201,19 @@ export class AuthService {
    async logoutAll(revokeTokens = false): Promise<void> {
       await firstValueFrom(this.api.post<void>(`/auth/logout-all${revokeTokens ? '?tokens=true' : ''}`, {}));
       this._currentUser.set(null);
+      this.forgetUser();
    }
 
    /** Permanently delete the signed-in account. Throws (and stays signed in) on a wrong password. */
    async deleteAccount(password: string): Promise<void> {
       await firstValueFrom(this.api.delete<void>('/auth/me', { body: { password } }));
       this._currentUser.set(null);
+      this.forgetUser();
+   }
+
+   /** Overridable in tests: wipe the person's state and load the app fresh (CL-9). */
+   protected forgetUser(): void {
+      forgetUserState();
    }
 }
 
