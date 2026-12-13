@@ -352,3 +352,46 @@ Commits on `audit/perf-r2`, after rebasing onto the Wave 4 security work:
 - I restarted it once, to pick up the rebuilt shared package.
 - I'll stop it when I'm done. Start yours again as usual.
 
+## Wave 5 performance (2026-12-13)
+
+Commits on `audit/perf-r2`:
+- `f384314` RP5.1, `project_themes`;
+- `30c9a8f` RP5.3 part, PATCH theme records.
+
+### Choices made along the way
+- **RP5.1, not dropping the column:**
+  - Prod still runs `synchronize`. Removing `themesJson` from the entity would make synchronize drop the column on deploy, before anything could copy it: every project's custom themes would be gone.
+  - So the column stays, with `select: false`, and a boot step moves values into `project_themes` and clears them (idempotent, one transaction).
+  - Reads take the old column first when it's set. Only an older instance still running during a deploy can write it, so that value is the newer one.
+  - Once prod is on migrations (`docs/database-migrations.md`), a later migration can drop the column.
+- **RP5.1, what it buys:**
+  - The `projects` row is rewritten by every revision bump (SQLite rewrites whole rows), and loaded in full by access checks and plain `findOne`s.
+  - With libraries up to 10 MB, both now skip the library. Only the graph read and the themes routes touch it.
+- **RP5.3:**
+  - I did the theme-record half: a PATCH that merges by id, used by `saveRecords`. The merge is the same function on the server, in the client's optimistic update and in the sandbox backend.
+  - The `slidePatch` merge for frames and sparse slide order are not done. They change how every frame write is shaped, so they need their own pass with the client's slide code.
+
+### Tested
+- Specs:
+  - the boot move (once, idempotent);
+  - an old-column write winning;
+  - cascade on project delete;
+  - the graph carrying themes from either place;
+  - the merge (two editors saving different records keep both);
+  - the client store sending only changed records.
+- Browser: in a guide sandbox, adding, renaming and removing a record through the new PATCH path updated both the store and the stored project.
+- I couldn't drive your API from the browser for this wave (see the next section).
+
+### Your dev database (please read)
+- **What happened:**
+  - Your `nest start --watch` on :3000 (started 11:12) was still running. Its server process had crashed earlier, which is why :3000 looked dead and I ran my own.
+  - When I edited server files, your watcher rebuilt and restarted on this branch's code, so the RP5.1 boot step ran on your `devdesigner.sqlite`.
+  - It moved 7 projects' theme libraries (77 KB) into the new `project_themes` table.
+- **What I did:**
+  - I copied them back into `projects.themesJson` (twice, the second time after your watcher restarted again).
+  - Both copies are there now. This branch reads the old column first, and other branches read it as before, so your themes show everywhere.
+  - Nothing was lost.
+- **What to expect:**
+  - If your server restarts on this branch, the move runs again. That is harmless on this branch, but other branches would show no custom themes until you copy them back with the SQL in the CHANGELOG (Wave 5, behavior changes).
+  - Your server is running this branch's code right now. I didn't stop it.
+

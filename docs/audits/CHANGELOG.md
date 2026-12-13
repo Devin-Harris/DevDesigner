@@ -640,3 +640,25 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - The remote MCP remembers a token's undo history and cache for up to 30 idle minutes.
 - On a refresh or deep link, the editor appears while the project list is still loading.
 - MCP `duplicate_slide` and undo restores keep a slide's placeholders linked to their layout (they were unlinked).
+
+## Wave 5: server structure (perf)
+
+### Performance (`audit/perf-r2`)
+- **RP5.1 / PS-2: theme libraries move out of the `projects` row** into a new `project_themes` table. Every edit's revision bump rewrites the `projects` row, and every plain project load (access checks included) read the whole library with it; now the library is read with the graph and written only when themes change.
+  - Safe under `synchronize` (prod today): the old `projects.themesJson` column stays and is never selected. Boot moves its values over in one transaction (idempotent), and a value an older instance writes there during a deploy wins on read until the next themes write.
+  - Migration `AddProjectThemes` creates the table for migration-run databases.
+- **RP5.3 (part) / PN-9:** `PATCH /projects/:id/themes { upsert, remove }` merges records by id. The deck's layout autosave and design/theme edits send only their own records, so two editors saving different records no longer undo each other.
+
+### Not done in Wave 5
+- RP5.2 desktop sync incremental mirror (needs the desktop app to test against a cloud server).
+- RP5.3 rest: `slidePatch` merges for frames and sparse slide order.
+- RP6.5 local graph model in the MCP (optional).
+
+### Behavior changes to know
+- **Rolling back below this release:** custom themes don't show until you're back on it. They stay in `project_themes`; to roll back for good, copy them back first:
+  ```sql
+  UPDATE projects SET themesJson = (SELECT themesJson FROM project_themes WHERE projectId = projects.id)
+  WHERE id IN (SELECT projectId FROM project_themes);
+  ```
+- `PATCH /projects/:projectId/themes` is a new write route (same `write` access as `PUT`).
+
