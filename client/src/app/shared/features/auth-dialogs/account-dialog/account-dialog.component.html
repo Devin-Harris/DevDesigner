@@ -7,12 +7,48 @@
 
    <section class="block">
       <h3>Sessions</h3>
-      <p class="hint">Sign out on every browser and device, including this one. API tokens are not affected.</p>
+      <p class="hint">Sign out on every browser and device, including this one.</p>
+      <dd-checkbox [formControl]="revokeTokens">Also revoke all API tokens (MCP clients, scripts)</dd-checkbox>
       <div class="row">
          <button class="btn" type="button" [disabled]="busy$() !== null" (click)="logoutAll()">
             <dd-icon name="logout" />{{ busy$() === 'logout-all' ? 'Signing out…' : 'Sign out everywhere' }}
          </button>
       </div>
+   </section>
+
+   <section class="block">
+      <h3>Password</h3>
+      <p class="hint">
+         {{ needsPassword$() ? 'Change your password.' : 'Add a password to also sign in with your email.' }} Other
+         browsers and devices are signed out.
+      </p>
+      @if (passwordNotice$(); as notice) {
+         <p class="hint" role="status">{{ notice }}</p>
+      }
+      @if (!changingPassword$()) {
+         <div class="row">
+            <button class="btn" type="button" (click)="changingPassword$.set(true)">
+               {{ needsPassword$() ? 'Change password…' : 'Add a password…' }}
+            </button>
+         </div>
+      } @else {
+         @if (needsPassword$()) {
+            <label class="field">
+               <span class="field-label">Current password</span>
+               <dd-input type="password" [formControl]="currentPassword" />
+            </label>
+         }
+         <label class="field">
+            <span class="field-label">New password (at least 8 characters)</span>
+            <dd-input type="password" [formControl]="newPassword" />
+         </label>
+         <div class="row">
+            <button class="btn" type="button" (click)="changingPassword$.set(false)">Cancel</button>
+            <button class="btn primary" type="button" [disabled]="!canChangePassword$()" (click)="changePassword()">
+               {{ busy$() === 'password' ? 'Saving…' : 'Save password' }}
+            </button>
+         </div>
+      }
    </section>
 
    <section class="block danger-zone">

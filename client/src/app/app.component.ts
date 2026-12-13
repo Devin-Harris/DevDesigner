@@ -9,7 +9,8 @@ import { ToolbarPrefsService } from './features/editor/services/toolbar-prefs.se
 import { ToolbarCustomizePanelComponent } from './features/editor/features/toolbar/components/toolbar-customize-panel/toolbar-customize-panel.component';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { filter, map } from 'rxjs';
+import { filter, firstValueFrom, map } from 'rxjs';
+import { forgetLegacyGuestId, legacyGuestId } from './core/auth/share-session.service';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -93,9 +94,11 @@ export class AppComponent {
    protected readonly renaming$ = signal(false);
 
    constructor() {
+      void this.adoptLegacyGuest();
       void this.auth.loadMe().then(() => {
          // An OAuth round trip that failed: reopen sign-in, which shows the error.
-         if (this.auth.oauthError$()) void this.openAuth();
+         if (this.auth.oauthError$() || this.auth.oauthLink$() || (this.auth.setupToken$() && !this.auth.currentUser$()))
+            void this.openAuth();
       });
       // Desktop File > Settings (Ctrl+,).
       const shell = inject(DesktopShellService);
@@ -278,6 +281,23 @@ export class AppComponent {
    }
    protected share(): void {
       this.editorActions.share();
+   }
+
+   /**
+    * Older builds kept the guest id in localStorage and sent it as a header, which the
+    * server no longer trusts (security round 2, AZ-8). Move it into the guest cookie
+    * once, so those guest projects stay reachable, then forget it.
+    */
+   private async adoptLegacyGuest(): Promise<void> {
+      const legacy = runtimeConfig.desktop ? null : legacyGuestId();
+      if (!legacy) return;
+      try {
+         const { adopted } = await firstValueFrom(this.projectsApi.adoptGuest(legacy));
+         forgetLegacyGuestId();
+         if (adopted) this.projects.loadProjects();
+      } catch {
+         // Offline or refused: try again next load.
+      }
    }
 
    protected async openAuth(): Promise<void> {

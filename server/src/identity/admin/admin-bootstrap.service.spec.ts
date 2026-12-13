@@ -26,14 +26,25 @@ describe('AdminBootstrapService', () => {
     await empty.service.onApplicationBootstrap();
     expect(empty.users.find).not.toHaveBeenCalled();
 
-    const { service, users } = setup('ada@example.com', [{ id: 'u1', email: 'ada@example.com' }]);
+    const { service, users } = setup('ada@example.com', [{ id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date() }]);
     await service.onApplicationBootstrap();
     expect(users.update).toHaveBeenCalledWith(expect.anything(), { role: 'admin' });
   });
 
+  it('never promotes an unverified email (security round 2, AZ-2)', async () => {
+    const { service, users } = setup('ada@example.com', [{ id: 'u1', email: 'ada@example.com', emailVerifiedAt: null }]);
+    await service.onApplicationBootstrap();
+    expect(users.update).not.toHaveBeenCalled();
+    const squatter = { id: 'u9', email: 'ada@example.com', role: 'user', emailVerifiedAt: null } as User;
+    await service.promoteIfAllowlisted(squatter);
+    expect(squatter.role).toBe('user');
+    expect(await service.roleForNewAccount('ada@example.com', { emailVerified: false })).toBe('user');
+    expect(await service.roleForNewAccount('ada@example.com', { emailVerified: true })).toBe('admin');
+  });
+
   it('promotes on login only when allowlisted and never demotes', async () => {
     const { service, users } = setup('ada@example.com');
-    const ada = { id: 'u1', email: 'ada@example.com', role: 'user' } as User;
+    const ada = { id: 'u1', email: 'ada@example.com', role: 'user', emailVerifiedAt: new Date() } as User;
     await service.promoteIfAllowlisted(ada);
     expect(ada.role).toBe('admin');
 
@@ -52,20 +63,27 @@ describe('AdminBootstrapService on a self-hosted server', () => {
     return new AdminBootstrapService(users as unknown as Repository<User>, config);
   }
 
-  it('makes the first account the admin when there is none', async () => {
+  it('makes the account created with the setup token the admin, once', async () => {
     const service = selfHosted(0);
     await service.onApplicationBootstrap();
-    expect(await service.roleForNewAccount('a@example.com')).toBe('admin');
-    expect(await service.roleForNewAccount('b@example.com')).toBe('user');
+    const token = service.pendingSetupToken as string;
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    // Without (or with a wrong) token, the first account is an ordinary user.
+    expect(await service.roleForNewAccount('x@example.com', { emailVerified: false })).toBe('user');
+    expect(await service.roleForNewAccount('x@example.com', { emailVerified: false, setupToken: 'nope' })).toBe('user');
+    expect(await service.roleForNewAccount('a@example.com', { emailVerified: false, setupToken: token })).toBe('admin');
+    expect(await service.roleForNewAccount('b@example.com', { emailVerified: false, setupToken: token })).toBe('user');
   });
 
   it('leaves roles alone once an admin exists or ADMIN_EMAILS is set', async () => {
     const withAdmin = selfHosted(1);
     await withAdmin.onApplicationBootstrap();
-    expect(await withAdmin.roleForNewAccount('a@example.com')).toBe('user');
+    expect(withAdmin.pendingSetupToken).toBeNull();
+    expect(await withAdmin.roleForNewAccount('a@example.com', { emailVerified: true })).toBe('user');
     const listed = selfHosted(0, 'boss@example.com');
     await listed.onApplicationBootstrap();
-    expect(await listed.roleForNewAccount('a@example.com')).toBe('user');
-    expect(await listed.roleForNewAccount('boss@example.com')).toBe('admin');
+    expect(listed.pendingSetupToken).toBeNull();
+    expect(await listed.roleForNewAccount('a@example.com', { emailVerified: true })).toBe('user');
+    expect(await listed.roleForNewAccount('boss@example.com', { emailVerified: true })).toBe('admin');
   });
 });

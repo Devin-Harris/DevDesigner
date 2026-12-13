@@ -28,7 +28,7 @@ describe('AuthService sessions', () => {
         async ({ where }: { where: { id?: string; email?: string } }) =>
           [...rows.values()].find((u) => (where.id ? u.id === where.id : u.email === where.email)) ?? null,
       ),
-      find: jest.fn(async () => [...rows.values()].filter((u) => u.tokenVersion > 0)),
+      find: jest.fn(async () => [...rows.values()]),
       create: jest.fn((v: Partial<User>) => ({ tokenVersion: 0, ...v })),
       save: jest.fn(async (u: User) => {
         const saved = { ...u, id: u.id ?? `u${rows.size + 1}` } as User;
@@ -104,5 +104,26 @@ describe('AuthService sessions', () => {
     expect(deleted).toEqual(['ApiToken', 'User']);
     expect(rows.has(id)).toBe(false);
     expect(service.verifySession(cookie(token))).toBeNull();
+  });
+
+  it('still refuses the session of a deleted account after a restart (AU-16)', async () => {
+    const { id, token } = await registered();
+    await service.deleteAccount(id, 'correct horse battery');
+    // A fresh process: the in-memory DELETED marker is gone, the row too.
+    await service.onModuleInit();
+    const restarted = new AuthService(
+      { find: async () => [...rows.values()] } as unknown as Repository<User>,
+      jwt,
+      {} as AdminBootstrapService,
+    );
+    await restarted.onModuleInit();
+    expect(restarted.verifySession(cookie(token))).toBeNull();
+  });
+
+  it('keeps the email out of the session token (AU-16)', async () => {
+    const { token } = await registered();
+    const payload = jwt.decode(token) as Record<string, unknown>;
+    expect(payload.email).toBeUndefined();
+    expect(payload.sub).toBeDefined();
   });
 });

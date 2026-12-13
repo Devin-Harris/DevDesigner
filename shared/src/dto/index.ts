@@ -38,6 +38,15 @@ export interface RegisterDto {
   email: string;
   password: string;
   displayName?: string;
+  /** Self-hosted first-run: the one-time setup token from the server log (`/?setup=`). */
+  setupToken?: string;
+}
+
+/** POST /auth/password: set or change the account password. */
+export interface ChangePasswordDto {
+  /** Required when the account already has a password. */
+  currentPassword?: string;
+  newPassword: string;
 }
 export interface LoginDto {
   email: string;

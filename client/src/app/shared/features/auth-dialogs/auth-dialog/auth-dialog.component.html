@@ -1,7 +1,15 @@
 <h2 mat-dialog-title class="dlg-title">{{ title$() }}</h2>
 
 <mat-dialog-content class="dlg-body">
-   @if (providers$().length > 0) {
+   @if (isLink$()) {
+      <p class="hint">
+         An account with this email already has a password. Enter it once to connect {{ linkProvider$() }}; after that
+         you can sign in with either.
+      </p>
+   } @else if (isSetup$()) {
+      <p class="hint">Setting up this server: the account you create here becomes its admin.</p>
+   }
+   @if (providers$().length > 0 && !isLink$()) {
       <div class="oauth">
          @for (p of providers$(); track p.id) {
             <button class="btn oauth-btn" type="button" [disabled]="busy$()" (click)="signInWith(p.id)">
@@ -19,10 +27,12 @@
          </label>
       }
 
-      <label class="field">
-         <span class="field-label">Email</span>
-         <dd-input type="email" formControlName="email" />
-      </label>
+      @if (!isLink$()) {
+         <label class="field">
+            <span class="field-label">Email</span>
+            <dd-input type="email" formControlName="email" />
+         </label>
+      }
 
       <label class="field">
          <span class="field-label">Password</span>
@@ -36,9 +46,13 @@
          <p class="err">{{ error$() }}</p>
       }
 
-      <button class="link-btn" type="button" (click)="toggleMode()">
-         {{ isRegister$() ? 'Have an account? Sign in' : 'Need an account? Create one' }}
-      </button>
+      @if (isLink$()) {
+         <button class="link-btn" type="button" (click)="cancelLink()">Not your account? Sign in another way</button>
+      } @else {
+         <button class="link-btn" type="button" (click)="toggleMode()">
+            {{ isRegister$() ? 'Have an account? Sign in' : 'Need an account? Create one' }}
+         </button>
+      }
    </form>
 </mat-dialog-content>
 

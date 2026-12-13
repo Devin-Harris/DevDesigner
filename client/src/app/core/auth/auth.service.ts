@@ -1,8 +1,8 @@
 import { computed, Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { CurrentUserResponse, LoginDto, OAuthProviderId, OAuthProviderInfo, RegisterDto } from '@devdesigner/shared';
+import type { ChangePasswordDto, CurrentUserResponse, LoginDto, OAuthProviderId, OAuthProviderInfo, RegisterDto } from '@devdesigner/shared';
 import { ApiClientService } from '../http/api-client.service';
-import { runtimeConfig } from '../config/runtime-config';
+import { runtimeConfig, type DesktopBridge } from '../config/runtime-config';
 
 /**
  * Client-side auth state and actions. The session lives in an httpOnly cookie the
@@ -51,15 +51,26 @@ export class AuthService {
    /** Set when an OAuth round trip came back with an error (read once by the UI). */
    readonly oauthError$ = signal<string | null>(null);
 
+   /**
+    * Set when a Google / GitHub sign-in matched an existing password account: the
+    * sign-in dialog asks for that password once to connect them (security round 2, AZ-1).
+    */
+   readonly oauthLink$ = signal<{ code: string; provider: string } | null>(null);
+
+   /** Self-hosted first run: the setup token from `/?setup=` (makes the new account the admin). */
+   readonly setupToken$ = signal<string | null>(takeSetupToken());
+
    private async fetchMe(): Promise<void> {
       try {
          if (!runtimeConfig.desktop && (await this.finishOAuthRedirect())) {
             return;
          }
-         // Desktop: always the one local account; the loopback server signs it in without credentials.
-         const user = runtimeConfig.desktop
-            ? await firstValueFrom(this.api.post<CurrentUserResponse>('/auth/desktop', {}))
-            : await firstValueFrom(this.api.get<CurrentUserResponse | null>('/auth/me'));
+         let user = await firstValueFrom(this.api.get<CurrentUserResponse | null>('/auth/me'));
+         // Desktop: the main process put the local account's session in the cookie jar
+         // before loading the page; if it expired since, it mints a new one.
+         if (!user && runtimeConfig.desktop && (await desktopBridge()?.refreshSession?.())) {
+            user = await firstValueFrom(this.api.get<CurrentUserResponse | null>('/auth/me'));
+         }
          this._currentUser.set(user);
       } catch {
          this._currentUser.set(null);
@@ -78,13 +89,45 @@ export class AuthService {
       }
    }
 
-   /** Leave the app for the provider; it comes back to `/?oauth_code=` (see finishOAuthRedirect). */
-   startOAuth(provider: OAuthProviderId): void {
-      globalThis.location.assign(`${runtimeConfig.apiBaseUrl}/auth/oauth/${provider}`);
+   /**
+    * Leave the app for the provider; it comes back to `/?oauth_code=` (see
+    * finishOAuthRedirect). A random nonce stays in this tab's sessionStorage and only
+    * its SHA-256 goes out, so the code that comes back can only be redeemed here
+    * (login CSRF, security round 2 AZ-6).
+    */
+   async startOAuth(provider: OAuthProviderId): Promise<void> {
+      const nonce = randomNonce();
+      try {
+         sessionStorage.setItem(OAUTH_NONCE_KEY, nonce);
+      } catch {
+         // Storage blocked: the exchange will fail and say so.
+      }
+      const hash = await sha256Hex(nonce);
+      globalThis.location.assign(
+         `${runtimeConfig.apiBaseUrl}/auth/oauth/${provider}?nonce=${encodeURIComponent(hash)}`
+      );
+   }
+
+   /** Finish a pending link (oauthLink$) with the existing account's password. */
+   async linkOAuth(password: string): Promise<void> {
+      const pending = this.oauthLink$();
+      if (!pending) throw new Error('No sign-in to connect.');
+      const user = await firstValueFrom(
+         this.api.post<CurrentUserResponse>('/auth/oauth/link', { code: pending.code, nonce: oauthNonce(), password })
+      );
+      this.oauthLink$.set(null);
+      clearOAuthNonce();
+      this._currentUser.set(user);
+   }
+
+   /** Set or change the account password; other devices are signed out. */
+   async changePassword(dto: ChangePasswordDto): Promise<void> {
+      const user = await firstValueFrom(this.api.post<CurrentUserResponse>('/auth/password', dto));
+      this._currentUser.set(user);
    }
 
    /**
-    * The OAuth callback sends the browser to `/?oauth_code=…` (or `oauth_error=…`).
+    * The OAuth callback sends the browser to `/?oauth_code=â€¦` (or `oauth_error=â€¦`).
     * Trade the one-time code for the session cookie and strip the params from the URL.
     * Returns true when it signed the user in.
     */
@@ -94,10 +137,15 @@ export class AuthService {
       const url = new URL(loc.href);
       const code = url.searchParams.get('oauth_code');
       const error = url.searchParams.get('oauth_error');
-      if (!code && !error) return false;
-      url.searchParams.delete('oauth_code');
-      url.searchParams.delete('oauth_error');
+      const link = url.searchParams.get('oauth_link');
+      const provider = url.searchParams.get('oauth_provider');
+      if (!code && !error && !link) return false;
+      for (const key of ['oauth_code', 'oauth_error', 'oauth_link', 'oauth_provider']) url.searchParams.delete(key);
       globalThis.history?.replaceState(globalThis.history.state, '', url.pathname + url.search + url.hash);
+      if (link) {
+         this.oauthLink$.set({ code: link, provider: provider === 'github' ? 'GitHub' : 'Google' });
+         return false;
+      }
       if (error) {
          this.oauthError$.set(
             error === 'cancelled' ? 'Sign-in was cancelled.' : 'Sign-in failed. Please try again.'
@@ -106,8 +154,9 @@ export class AuthService {
       }
       try {
          const user = await firstValueFrom(
-            this.api.post<CurrentUserResponse>('/auth/oauth/exchange', { code })
+            this.api.post<CurrentUserResponse>('/auth/oauth/exchange', { code, nonce: oauthNonce() })
          );
+         clearOAuthNonce();
          this._currentUser.set(user);
          return true;
       } catch {
@@ -122,7 +171,18 @@ export class AuthService {
    }
 
    async register(dto: RegisterDto): Promise<void> {
-      const user = await firstValueFrom(this.api.post<CurrentUserResponse>('/auth/register', dto));
+      const setupToken = this.setupToken$() ?? undefined;
+      const user = await firstValueFrom(
+         this.api.post<CurrentUserResponse>('/auth/register', setupToken ? { ...dto, setupToken } : dto)
+      );
+      if (setupToken) {
+         this.setupToken$.set(null);
+         try {
+            sessionStorage.removeItem(SETUP_TOKEN_KEY);
+         } catch {
+            // ignore
+         }
+      }
       this._currentUser.set(user);
    }
 
@@ -135,8 +195,9 @@ export class AuthService {
    }
 
    /** Sign out on every device (revokes all sessions server-side), including this one. */
-   async logoutAll(): Promise<void> {
-      await firstValueFrom(this.api.post<void>('/auth/logout-all', {}));
+   /** Sign out everywhere; `revokeTokens` also revokes every API token (for a suspected leak). */
+   async logoutAll(revokeTokens = false): Promise<void> {
+      await firstValueFrom(this.api.post<void>(`/auth/logout-all${revokeTokens ? '?tokens=true' : ''}`, {}));
       this._currentUser.set(null);
    }
 
@@ -145,4 +206,58 @@ export class AuthService {
       await firstValueFrom(this.api.delete<void>('/auth/me', { body: { password } }));
       this._currentUser.set(null);
    }
+}
+
+const OAUTH_NONCE_KEY = 'dd.oauthNonce';
+const SETUP_TOKEN_KEY = 'dd.setupToken';
+
+function randomNonce(): string {
+   const bytes = new Uint8Array(32);
+   globalThis.crypto.getRandomValues(bytes);
+   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function sha256Hex(value: string): Promise<string> {
+   const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function oauthNonce(): string {
+   try {
+      return sessionStorage.getItem(OAUTH_NONCE_KEY) ?? '';
+   } catch {
+      return '';
+   }
+}
+
+function clearOAuthNonce(): void {
+   try {
+      sessionStorage.removeItem(OAUTH_NONCE_KEY);
+   } catch {
+      // ignore
+   }
+}
+
+/** Read (and strip from the URL) a self-host `?setup=` token; it survives reloads in this tab. */
+function takeSetupToken(): string | null {
+   try {
+      const loc = globalThis.location;
+      if (loc) {
+         const url = new URL(loc.href);
+         const token = url.searchParams.get('setup');
+         if (token) {
+            url.searchParams.delete('setup');
+            globalThis.history?.replaceState(globalThis.history.state, '', url.pathname + url.search + url.hash);
+            sessionStorage.setItem(SETUP_TOKEN_KEY, token);
+            return token;
+         }
+      }
+      return sessionStorage.getItem(SETUP_TOKEN_KEY);
+   } catch {
+      return null;
+   }
+}
+
+function desktopBridge(): DesktopBridge | undefined {
+   return (globalThis as { devdesigner?: DesktopBridge }).devdesigner;
 }

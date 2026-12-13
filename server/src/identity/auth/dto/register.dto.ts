@@ -15,4 +15,9 @@ export class RegisterDto implements RegisterDtoShape {
   @IsString()
   @MaxLength(120)
   displayName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  setupToken?: string;
 }

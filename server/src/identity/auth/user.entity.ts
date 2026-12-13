@@ -23,6 +23,14 @@ export class User {
   @Column({ type: 'varchar', nullable: true })
   passwordHash!: string | null;
 
+  /**
+   * When the email was proven to belong to this account: today only by a Google /
+   * GitHub sign-in that reported it verified. Admin promotion by email and OAuth
+   * auto-linking require it (security round 2, AZ-1 / AZ-2).
+   */
+  @Column({ type: 'datetime', nullable: true })
+  emailVerifiedAt!: Date | null;
+
   // OAuth provider identity (Phase 8). Null for email/password accounts.
   @Column({ type: 'varchar', nullable: true })
   provider!: string | null;

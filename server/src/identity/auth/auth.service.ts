@@ -11,7 +11,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import type { CurrentUserResponse, UserPreferences } from '@devdesigner/shared';
 import { User } from './user.entity';
@@ -29,6 +29,12 @@ import { LoginDto } from './dto/login.dto';
 import { AdminBootstrapService } from '../admin/admin-bootstrap.service';
 import { LoginBackoff } from './login-backoff';
 import { track } from '../../platform/analytics/track';
+import { ipBucket } from '../../platform/http/ip-bucket';
+
+/** What an OAuth sign-in resolved to: a user, or a password account that must confirm first. */
+export type OAuthOutcome =
+  | { user: User }
+  | { linkUserId: string; provider: 'google' | 'github'; providerId: string };
 
 const BCRYPT_ROUNDS = 12;
 /**
@@ -54,12 +60,14 @@ export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
   private readonly backoff = new LoginBackoff();
   /**
-   * users.tokenVersion for every account whose version is not 0 (or that was
-   * deleted), so session checks stay synchronous and DB-free. Loaded on boot and
-   * kept current by this service, the only writer (single replica, like the rest
-   * of the in-process state).
+   * users.tokenVersion for every account, so session checks stay synchronous and
+   * DB-free. Loaded on boot and kept current by this service, the only writer
+   * (single replica, like the rest of the in-process state). Once loaded, a
+   * session for an id that is not here belongs to a deleted account and is refused
+   * (security round 2, AU-16: deletions used to be forgotten on restart).
    */
   private readonly versions = new Map<string, number>();
+  private versionsLoaded = false;
 
   constructor(
     @InjectRepository(User)
@@ -71,11 +79,10 @@ export class AuthService implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     try {
-      const rows = await this.users.find({
-        where: { tokenVersion: MoreThan(0) },
-        select: { id: true, tokenVersion: true },
-      });
-      for (const row of rows) this.versions.set(row.id, row.tokenVersion);
+      const rows = await this.users.find({ select: { id: true, tokenVersion: true } });
+      // Sessions signed while this ran are already in the map; keep their version.
+      for (const row of rows) if (!this.versions.has(row.id)) this.versions.set(row.id, row.tokenVersion ?? 0);
+      this.versionsLoaded = true;
     } catch (err) {
       // Never block boot on this (e.g. the column is still being added); old sessions just stay valid.
       this.logger.warn({ err }, 'Could not load session versions');
@@ -99,7 +106,9 @@ export class AuthService implements OnModuleInit {
       displayName: dto.displayName?.trim() || null,
       provider: null,
       providerId: null,
-      role: await this.adminBootstrap.roleForNewAccount(email),
+      // The email is not verified, so the allowlist cannot make this an admin (AZ-2);
+      // only a self-host setup token can.
+      role: await this.adminBootstrap.roleForNewAccount(email, { emailVerified: false, setupToken: dto.setupToken }),
       lastLoginAt: new Date(),
     });
     const saved = await this.users.save(user);
@@ -111,9 +120,10 @@ export class AuthService implements OnModuleInit {
    * Validate credentials and return the user plus a signed session token. Repeated
    * failures for one email lock it with a growing delay (429 + Retry-After).
    */
-  async login(dto: LoginDto): Promise<{ user: CurrentUserResponse; token: string }> {
+  async login(dto: LoginDto, clientIp?: string): Promise<{ user: CurrentUserResponse; token: string }> {
     const email = normalizeEmail(dto.email);
-    const waitMs = this.backoff.retryAfterMs(email);
+    const client = ipBucket(clientIp);
+    const waitMs = this.backoff.retryAfterMs(email, client);
     if (waitMs > 0) {
       const seconds = Math.ceil(waitMs / 1000);
       track(this.events, 'auth.login_failed', { reason: 'locked' });
@@ -132,11 +142,11 @@ export class AuthService implements OnModuleInit {
     // accounts exist.
     const ok = await bcrypt.compare(dto.password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !user.passwordHash || !ok) {
-      this.backoff.recordFailure(email);
+      this.backoff.recordFailure(email, client);
       track(this.events, 'auth.login_failed', { reason: 'credentials' });
       throw new UnauthorizedException('Invalid email or password.');
     }
-    this.backoff.recordSuccess(email);
+    this.backoff.recordSuccess(email, client);
     await this.adminBootstrap.promoteIfAllowlisted(user);
     user.lastLoginAt = new Date();
     await this.users.update({ id: user.id }, { lastLoginAt: user.lastLoginAt });
@@ -204,10 +214,13 @@ export class AuthService implements OnModuleInit {
     }
     try {
       const payload = this.jwt.verify<JwtPayload>(token);
-      if ((payload.tv ?? 0) !== (this.versions.get(payload.sub) ?? 0)) {
+      const current = this.versions.get(payload.sub);
+      if (current === undefined && this.versionsLoaded) return null; // the account is gone
+      if ((payload.tv ?? 0) !== (current ?? 0)) {
         return null; // signed out everywhere, or the account is gone
       }
-      return { id: payload.sub, email: payload.email ?? null };
+      // The email is no longer in the token (AU-16); nothing reads it from the session.
+      return { id: payload.sub, email: null };
     } catch {
       return null;
     }
@@ -252,44 +265,125 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
-   * Sign in with a verified third-party identity. Matches, in order: the same
-   * provider account; an account with the same (provider-verified) email, which
-   * gets linked when it has no provider yet; otherwise a new password-less account.
+   * Sign in with a verified third-party identity. Matches, in order:
+   *  - the same provider account;
+   *  - an account with the same provider-verified email. One with no password is
+   *    linked; one WITH a password is not linked here: whoever registered it may not
+   *    own the email, so the caller must first prove the password
+   *    ({@link linkOAuthWithPassword}, security round 2 AZ-1);
+   *  - otherwise a new password-less account.
    */
   async oauthSession(
     provider: 'google' | 'github',
     profile: { id: string; email: string | null; emailVerified: boolean; name: string | null },
-  ): Promise<User> {
+  ): Promise<OAuthOutcome> {
     let user = await this.users.findOne({ where: { provider, providerId: profile.id } });
     const email = profile.email && profile.emailVerified ? normalizeEmail(profile.email) : null;
     if (!user && email) {
-      user = await this.users.findOne({ where: { email } });
-      if (user && !user.provider) {
-        user.provider = provider;
-        user.providerId = profile.id;
-        await this.users.update({ id: user.id }, { provider, providerId: profile.id });
+      const byEmail = await this.users.findOne({ where: { email } });
+      if (byEmail && byEmail.passwordHash && !byEmail.provider && !byEmail.emailVerifiedAt) {
+        return { linkUserId: byEmail.id, provider, providerId: profile.id };
       }
+      if (byEmail && !byEmail.provider) {
+        byEmail.provider = provider;
+        byEmail.providerId = profile.id;
+        await this.users.update({ id: byEmail.id }, { provider, providerId: profile.id });
+      }
+      user = byEmail;
     }
     if (!user) {
       user = await this.users.save(
         this.users.create({
           email,
+          emailVerifiedAt: email ? new Date() : null,
           passwordHash: null,
           displayName: profile.name?.trim().slice(0, 100) || null,
           provider,
           providerId: profile.id,
-          role: await this.adminBootstrap.roleForNewAccount(email),
+          role: await this.adminBootstrap.roleForNewAccount(email, { emailVerified: email !== null }),
           lastLoginAt: new Date(),
         }),
       );
       track(this.events, 'auth.signup', { method: provider }, { principal: { userId: user.id } });
-      return user;
+      return { user };
     }
+    await this.markVerified(user, email);
     await this.adminBootstrap.promoteIfAllowlisted(user);
     user.lastLoginAt = new Date();
     await this.users.update({ id: user.id }, { lastLoginAt: user.lastLoginAt });
     track(this.events, 'auth.login', { method: provider }, { principal: { userId: user.id } });
-    return user;
+    return { user };
+  }
+
+  /**
+   * Finish an OAuth sign-in that matched a password account by email: the account's
+   * password must be given, after which the provider is linked and the email counts
+   * as verified. Wrong passwords go through the login backoff.
+   */
+  async linkOAuthWithPassword(
+    link: { linkUserId: string; provider: 'google' | 'github'; providerId: string },
+    password: string,
+    clientIp?: string,
+  ): Promise<{ user: CurrentUserResponse; token: string }> {
+    const user = await this.users.findOne({ where: { id: link.linkUserId } });
+    const key = user?.email ?? `id:${link.linkUserId}`;
+    const client = ipBucket(clientIp);
+    const waitMs = this.backoff.retryAfterMs(key, client);
+    if (waitMs > 0) {
+      throw new HttpException(
+        { statusCode: 429, message: `Too many failed attempts. Try again in ${Math.ceil(waitMs / 1000)} seconds.` },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !user.passwordHash || !ok) {
+      this.backoff.recordFailure(key, client);
+      throw new UnauthorizedException('That password is not right for this account.');
+    }
+    this.backoff.recordSuccess(key, client);
+    if (await this.users.exist({ where: { provider: link.provider, providerId: link.providerId } })) {
+      throw new ConflictException('That sign-in is already connected to another account.');
+    }
+    user.provider = link.provider;
+    user.providerId = link.providerId;
+    user.emailVerifiedAt = user.emailVerifiedAt ?? new Date();
+    user.lastLoginAt = new Date();
+    await this.users.update(
+      { id: user.id },
+      { provider: user.provider, providerId: user.providerId, emailVerifiedAt: user.emailVerifiedAt, lastLoginAt: user.lastLoginAt },
+    );
+    await this.adminBootstrap.promoteIfAllowlisted(user);
+    track(this.events, 'auth.login', { method: link.provider }, { principal: { userId: user.id } });
+    return { user: toResponse(user), token: this.sign(user) };
+  }
+
+  /**
+   * Set or change the account password. An existing password must be confirmed.
+   * Every other session ends (the new cookie returned here keeps this one).
+   */
+  async changePassword(
+    userId: string,
+    currentPassword: string | undefined,
+    newPassword: string,
+  ): Promise<{ user: CurrentUserResponse; token: string }> {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user || user.provider === DESKTOP_PROVIDER) throw new UnauthorizedException('Sign in to change your password.');
+    if (user.passwordHash && !(await bcrypt.compare(currentPassword ?? '', user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect.');
+    }
+    user.passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    await this.users.update({ id: user.id }, { passwordHash: user.passwordHash });
+    await this.revokeSessions(user.id);
+    user.tokenVersion = this.versions.get(user.id) ?? user.tokenVersion;
+    track(this.events, 'auth.password_changed', {}, { principal: { userId: user.id } });
+    return { user: toResponse(user), token: this.sign(user) };
+  }
+
+  /** A provider just vouched for `email`: record it when it is this account's email. */
+  private async markVerified(user: User, email: string | null): Promise<void> {
+    if (!email || user.emailVerifiedAt || user.email !== email) return;
+    user.emailVerifiedAt = new Date();
+    await this.users.update({ id: user.id }, { emailVerifiedAt: user.emailVerifiedAt });
   }
 
   /** A session for an already-authenticated user id (OAuth code exchange). */
@@ -299,7 +393,9 @@ export class AuthService implements OnModuleInit {
   }
 
   private sign(user: User): string {
-    const payload: JwtPayload = { sub: user.id, email: user.email, tv: user.tokenVersion ?? 0 };
+    // No email in the payload: the cookie is readable wherever it leaks (AU-16).
+    const payload: JwtPayload = { sub: user.id, tv: user.tokenVersion ?? 0 };
+    this.versions.set(user.id, user.tokenVersion ?? 0);
     return this.jwt.sign(payload);
   }
 }

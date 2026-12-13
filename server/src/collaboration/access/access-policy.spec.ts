@@ -4,7 +4,7 @@ import { RequestMethod } from '@nestjs/common';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { AdminGuard } from '../../identity/admin/admin.guard';
 import { RATE_POLICY_KEY } from '../../platform/throttle/rate-limit';
-import { ACCESS_POLICY_KEY, type AccessPolicy } from './access-policy';
+import { ACCESS_POLICY_KEY, SESSION_ONLY_KEY, type AccessPolicy } from './access-policy';
 import { ProjectAccessGuard } from './project-access.guard';
 
 /**
@@ -51,6 +51,8 @@ const EXPECTED: Record<string, string> = {
   'GET /auth/oauth/:provider': 'public',
   'GET /auth/oauth/:provider/callback': 'public',
   'POST /auth/oauth/exchange': 'public',
+  'POST /auth/oauth/link': 'public',
+  'POST /auth/password': 'caller',
   'GET /auth/api-tokens': 'caller',
   'POST /auth/api-tokens': 'caller',
   'DELETE /auth/api-tokens/:tokenId': 'caller',
@@ -79,6 +81,7 @@ const EXPECTED: Record<string, string> = {
   'POST /projects': 'caller',
   'GET /projects/guest-count': 'caller',
   'POST /projects/claim-guest': 'caller',
+  'POST /projects/adopt-guest': 'caller',
   'POST /projects/import': 'caller',
   'POST /projects/:projectId/import-content': 'write:project(projectId)',
   'POST /projects/:projectId/mirror-content': 'owner:project(projectId)',
@@ -133,11 +136,11 @@ const EXPECTED: Record<string, string> = {
   'PATCH /projects/:projectId/batch': 'write:project(projectId)',
   'POST /projects/:projectId/clone': 'write:project(projectId)',
   // sharing
-  'POST /projects/:projectId/share': 'owner:project(projectId)',
-  'GET /projects/:projectId/share': 'owner:project(projectId)',
-  'DELETE /projects/:projectId/share/:linkId': 'owner:project(projectId)',
+  'POST /projects/:projectId/share': 'owner:project(projectId)+session',
+  'GET /projects/:projectId/share': 'owner:project(projectId)+session',
+  'DELETE /projects/:projectId/share/:linkId': 'owner:project(projectId)+session',
   'GET /shared/:token': 'public',
-  'GET /shared-with-me': 'caller',
+  'GET /shared-with-me': 'caller+session',
   'DELETE /shared-with-me/:projectId': 'caller',
   // user themes
   'GET /me/themes': 'caller',
@@ -205,7 +208,9 @@ function collectRoutes(): Route[] {
         ];
         routes.push({
           key: `${method} ${joinPath(base, path)}`,
-          policy: describePolicy(policy),
+          policy:
+            describePolicy(policy) +
+            ((Reflect.getMetadata(SESSION_ONLY_KEY, handler) ?? Reflect.getMetadata(SESSION_ONLY_KEY, ctor)) ? '+session' : ''),
           guarded: guards.includes(ProjectAccessGuard),
           adminGuarded: guards.includes(AdminGuard),
           ratePolicy:
@@ -229,6 +234,12 @@ describe('route access policies', () => {
   it('every route declares a policy', () => {
     const missing = routes.filter((r) => r.policy === 'MISSING').map((r) => `${r.key} (${r.file})`);
     expect(missing).toEqual([]);
+  });
+
+  it('routes that return share-link credentials are session-only (security round 2, AU-4)', () => {
+    const shareRoutes = routes.filter((r) => /\/share(\/|$)|shared-with-me$/.test(r.key) && !r.key.startsWith('DELETE /shared-with-me'));
+    expect(shareRoutes.length).toBeGreaterThanOrEqual(4);
+    expect(shareRoutes.filter((r) => !r.policy.endsWith('+session')).map((r) => r.key)).toEqual([]);
   });
 
   it('every route matches the reviewed route -> access table', () => {

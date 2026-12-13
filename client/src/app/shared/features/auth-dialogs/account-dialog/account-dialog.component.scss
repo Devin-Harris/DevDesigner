@@ -130,3 +130,9 @@
       background: color-mix(in srgb, var(--dd-danger) 88%, var(--dd-shade));
    }
 }
+
+.field {
+   display: flex;
+   flex-direction: column;
+   gap: 4px;
+}

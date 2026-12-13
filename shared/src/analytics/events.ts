@@ -76,6 +76,7 @@ export const ANALYTICS_EVENTS = {
   'auth.login_failed': { props: { reason: oneOf(['credentials', 'locked']) } },
   'auth.logout': { props: {} },
   'auth.logout_all': { props: {} },
+  'auth.password_changed': { props: {} },
   'auth.account_deleted': { props: {} },
   'guest.claimed': { props: { count: num() } },
 

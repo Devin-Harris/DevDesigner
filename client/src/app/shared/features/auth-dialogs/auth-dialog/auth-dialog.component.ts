@@ -7,7 +7,8 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { InputComponent } from '../../../ui/components/input/input.component';
 
-type Mode = 'login' | 'register';
+/** `link`: a Google/GitHub sign-in matched a password account, which must confirm its password once. */
+type Mode = 'login' | 'register' | 'link';
 
 /**
  * Sign-in / create-account dialog. One dialog toggles between login and register
@@ -26,7 +27,12 @@ export class AuthDialogComponent {
    private readonly auth = inject(AuthService);
    private readonly dialogRef = inject(MatDialogRef<AuthDialogComponent, boolean>);
 
-   protected readonly mode = signal<Mode>('login');
+   protected readonly mode = signal<Mode>(
+      this.auth.oauthLink$() ? 'link' : this.auth.setupToken$() ? 'register' : 'login'
+   );
+   protected readonly isLink$ = computed(() => this.mode() === 'link');
+   protected readonly linkProvider$ = computed(() => this.auth.oauthLink$()?.provider ?? 'Google');
+   protected readonly isSetup$ = computed(() => this.mode() === 'register' && this.auth.setupToken$() !== null);
    protected readonly form = new FormGroup({
       displayName: new FormControl('', { nonNullable: true }),
       email: new FormControl('', { nonNullable: true }),
@@ -38,11 +44,16 @@ export class AuthDialogComponent {
    protected readonly providers$ = signal<OAuthProviderInfo[]>([]);
 
    protected readonly isRegister$ = computed(() => this.mode() === 'register');
-   protected readonly title$ = computed(() => (this.isRegister$() ? 'Create account' : 'Sign in'));
-   protected readonly submitLabel$ = computed(() => (this.isRegister$() ? 'Create account' : 'Sign in'));
+   protected readonly title$ = computed(() =>
+      this.isLink$() ? `Connect ${this.linkProvider$()}` : this.isRegister$() ? 'Create account' : 'Sign in'
+   );
+   protected readonly submitLabel$ = computed(() =>
+      this.isLink$() ? 'Connect and sign in' : this.isRegister$() ? 'Create account' : 'Sign in'
+   );
    protected readonly canSubmit$ = computed(() => {
       const email = this.form$.value()?.email ?? '';
       const password = this.form$.value()?.password ?? '';
+      if (this.isLink$()) return password.length > 0 && !this.busy$();
       const emailOk = email.trim().length > 3 && email.includes('@');
       const passOk = this.isRegister$() ? password.length >= 8 : password.length > 0;
       return emailOk && passOk && !this.busy$();
@@ -55,7 +66,14 @@ export class AuthDialogComponent {
 
    protected signInWith(provider: OAuthProviderId): void {
       this.busy$.set(true);
-      this.auth.startOAuth(provider);
+      void this.auth.startOAuth(provider);
+   }
+
+   /** Leave the connect step: the provider sign-in is dropped. */
+   protected cancelLink(): void {
+      this.auth.oauthLink$.set(null);
+      this.mode.set('login');
+      this.error$.set(null);
    }
 
    protected toggleMode(): void {
@@ -71,7 +89,9 @@ export class AuthDialogComponent {
       this.error$.set(null);
       const { email, password, displayName } = this.form.getRawValue();
       try {
-         if (this.isRegister$()) {
+         if (this.isLink$()) {
+            await this.auth.linkOAuth(password);
+         } else if (this.isRegister$()) {
             await this.auth.register({
                email: email.trim(),
                password,

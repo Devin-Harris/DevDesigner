@@ -19,7 +19,8 @@ export interface AccountDeletedEvent {
 /** Signed JWT payload. `sub` is the user id. */
 export interface JwtPayload {
   sub: string;
-  email: string | null;
+  /** Only in tokens signed before round 2 (AU-16); ignored. */
+  email?: string | null;
   /** users.tokenVersion at signing time; absent on tokens issued before it existed (= 0). */
   tv?: number;
 }

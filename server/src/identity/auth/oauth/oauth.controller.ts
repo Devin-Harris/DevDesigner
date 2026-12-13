@@ -27,6 +27,17 @@ export class OAuthExchangeDto {
   @IsString()
   @MaxLength(200)
   code!: string;
+
+  /** The nonce the starting browser kept (its SHA-256 went out with the start). */
+  @IsString()
+  @MaxLength(200)
+  nonce!: string;
+}
+
+export class OAuthLinkDto extends OAuthExchangeDto {
+  @IsString()
+  @MaxLength(200)
+  password!: string;
 }
 
 /**
@@ -56,25 +67,48 @@ export class OAuthController {
     @Body() dto: OAuthExchangeDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<CurrentUserResponse> {
-    const userId = this.oauth.redeem(dto.code);
+    const userId = this.oauth.redeem(dto.code, dto.nonce);
     const session = userId ? await this.auth.sessionFor(userId) : null;
     if (!session) throw new UnauthorizedException('That sign-in link expired. Try again.');
-    res.cookie(
-      AUTH_COOKIE,
-      session.token,
-      baseCookieOptions(
-        this.config,
-        durationMs(this.config.get<string>('JWT_EXPIRES_IN', '7d'), SESSION_MAX_AGE_MS),
-      ),
+    this.setSession(res, session.token);
+    return session.user;
+  }
+
+  /**
+   * Finish a Google / GitHub sign-in whose email belongs to a password account: the
+   * account's password links the provider (security round 2, AZ-1).
+   */
+  @Post('link')
+  @Public()
+  @RateLimit('login')
+  async link(
+    @Body() dto: OAuthLinkDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<CurrentUserResponse> {
+    const entry = this.oauth.linkCode(dto.code, dto.nonce);
+    if (!entry?.provider || !entry.providerId) {
+      throw new UnauthorizedException('That sign-in link expired. Try again.');
+    }
+    const session = await this.auth.linkOAuthWithPassword(
+      { linkUserId: entry.userId, provider: entry.provider, providerId: entry.providerId },
+      dto.password,
+      req.ip,
     );
+    this.oauth.consume(dto.code);
+    this.setSession(res, session.token);
     return session.user;
   }
 
   @Get(':provider')
   @Public()
   @RateLimit('login')
-  start(@Param('provider') provider: string, @Res() res: Response): void {
-    const { url, cookie } = this.oauth.start(provider);
+  start(
+    @Param('provider') provider: string,
+    @Query('nonce') nonce: string | undefined,
+    @Res() res: Response,
+  ): void {
+    const { url, cookie } = this.oauth.start(provider, typeof nonce === 'string' ? nonce : '');
     res.cookie(OAUTH_STATE_COOKIE, cookie, this.stateCookieOptions(OAUTH_STATE_TTL_MS));
     res.redirect(302, url);
   }
@@ -100,6 +134,17 @@ export class OAuthController {
     );
     res.clearCookie(OAUTH_STATE_COOKIE, { ...this.stateCookieOptions(0), maxAge: undefined });
     res.redirect(302, target);
+  }
+
+  private setSession(res: Response, token: string): void {
+    res.cookie(
+      AUTH_COOKIE,
+      token,
+      baseCookieOptions(
+        this.config,
+        durationMs(this.config.get<string>('JWT_EXPIRES_IN', '7d'), SESSION_MAX_AGE_MS),
+      ),
+    );
   }
 
   /**

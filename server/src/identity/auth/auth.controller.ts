@@ -5,15 +5,16 @@ import {
   Get,
   HttpCode,
   HttpStatus,
-  NotFoundException,
   Param,
   Patch,
   Post,
+  Query,
   Req,
   Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { assertDesktopControl } from '../../platform/http/desktop-control';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { CookieOptions, Request, Response } from 'express';
 import type {
@@ -33,9 +34,9 @@ import { CreateApiTokenDto } from './dto/create-api-token.dto';
 import { AUTH_COOKIE, SESSION_MAX_AGE_MS, type AuthUser } from './auth.types';
 import { baseCookieOptions, durationMs } from './cookies';
 import { DeleteAccountDto } from './dto/delete-account.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 import { track } from '../../platform/analytics/track';
-import { isLoopback } from '../../platform/http/loopback';
 
 /**
  * Auth routes (BUILD_INSTRUCTIONS.md section 5). Register and login issue a JWT
@@ -69,11 +70,12 @@ export class AuthController {
   @RateLimit('login')
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<CurrentUserResponse> {
     let session: Awaited<ReturnType<AuthService['login']>>;
     try {
-      session = await this.auth.login(dto);
+      session = await this.auth.login(dto, req.ip);
     } catch (err) {
       const retryAfter = (err as { getResponse?: () => unknown }).getResponse?.() as
         { retryAfter?: number } | undefined;
@@ -87,21 +89,17 @@ export class AuthController {
   }
 
   /**
-   * Desktop app sign-in: the single local account, no credentials. Exists only on a
-   * DESKTOP server (bound to 127.0.0.1) and only answers loopback callers.
+   * Desktop app sign-in: the single local account. Only the Electron main process
+   * can call it (it holds the per-launch DESKTOP_CONTROL_TOKEN) and puts the session
+   * into the window's cookie jar itself, so a page or local process reaching the
+   * loopback port no longer gets a session for free (security round 2, AU-2).
    */
   @Post('desktop')
   @Public()
-  async desktop(
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<CurrentUserResponse> {
-    if (this.config.get<string>('DESKTOP') !== 'true' || !isLoopback(req.socket.remoteAddress)) {
-      throw new NotFoundException();
-    }
-    const { user, token } = await this.auth.desktopSession();
-    res.cookie(AUTH_COOKIE, token, this.cookieOptions());
-    return user;
+  async desktop(@Req() req: Request): Promise<{ token: string; maxAgeMs: number }> {
+    assertDesktopControl(this.config, req);
+    const { token } = await this.auth.desktopSession();
+    return { token, maxAgeMs: this.cookieOptions().maxAge ?? 0 };
   }
 
   @Post('logout')
@@ -119,8 +117,12 @@ export class AuthController {
   async logoutAll(
     @CurrentUser() user: AuthUser | null,
     @Res({ passthrough: true }) res: Response,
+    @Query('tokens') tokens?: string,
   ): Promise<void> {
-    await this.auth.revokeSessions(this.requireSessionUser(user));
+    const userId = this.requireSessionUser(user);
+    await this.auth.revokeSessions(userId);
+    // Optionally API tokens too, for a suspected leak (security round 2, AU-16).
+    if (tokens === 'true') await this.apiTokens.revokeAll(userId);
     track(this.events, 'auth.logout_all');
     res.clearCookie(AUTH_COOKIE, { ...this.cookieOptions(), maxAge: undefined });
   }
@@ -137,6 +139,23 @@ export class AuthController {
   ): Promise<void> {
     await this.auth.deleteAccount(this.requireSessionUser(user), dto.password);
     res.clearCookie(AUTH_COOKIE, { ...this.cookieOptions(), maxAge: undefined });
+  }
+
+  /**
+   * Set or change the password (an existing one must be confirmed). Other sessions
+   * end; this browser gets a fresh cookie (security round 2, AZ-1).
+   */
+  @Post('password')
+  @CallerScoped()
+  @RateLimit('login')
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentUser() user: AuthUser | null,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<CurrentUserResponse> {
+    const session = await this.auth.changePassword(this.requireSessionUser(user), dto.currentPassword, dto.newPassword);
+    res.cookie(AUTH_COOKIE, session.token, this.cookieOptions());
+    return session.user;
   }
 
   /** Save editor view preferences for the signed-in account (merged; omitted keys stay). */
