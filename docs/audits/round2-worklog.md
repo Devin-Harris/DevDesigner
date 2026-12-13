@@ -244,3 +244,111 @@ Commits on `audit/perf-r2`:
 - **Worth a quick check:**
   - present a deck and step through, then jump from the grid;
   - with two tabs open, take one offline (DevTools) and edit in the other, then bring the first back: it should catch up.
+
+## Wave 4 security (2026-12-13)
+
+Commits on `audit/security-r2`:
+- `7914ade` RS4.1 MCP tool limits;
+- `31cb00f` RS4.2 MCP front door;
+- the RS4.3 commit (sync https + desktop).
+
+RS4.4 (code signing, fuses) waits for certificates (D3).
+
+### Choices made along the way
+- **RS4.1, SQL tokenizer:** rewritten as a linear scan.
+  - A spec fuzzes it against the old regex on 4,000 random inputs built from quotes, brackets and comment characters, so it gives the same tokens, including the regex's backtracking quirks on malformed input.
+  - 200k unterminated `[`/`"`/`/*` now tokenize in milliseconds. That was O(n²) before, about a minute at the 500k cap.
+- **RS4.1, render_preview:** output capped at 16 MP by narrowing the width. A tall region gives a narrower picture, not an error.
+- **RS4.1, layout checks:**
+  - Overlap pairs are found with a sweep along x, fuzz-checked against the pairwise loop.
+  - A hard stop after 4M comparisons covers a pile stacked in one column.
+  - When that stop triggers, `check_layout` reports only the overlaps found so far. Real projects come nowhere near it.
+- **RS4.1, ipaddr.js:** it was already 2.5.0 in `mcp/`. The 1.9.1 at the root is Express's and isn't used by the MCP. A spec now fails if that changes.
+  - `::/96` (for example `::7f00:1` = 127.0.0.1) is blocked. ipaddr.js calls it "unicast".
+- **RS4.2, front door:**
+  - The token check is `GET /auth/me` with the caller's token: a valid token returns the user, a bad one returns null.
+  - Good tokens are trusted for 60 s and refused ones remembered for 10 s. A revoked token still fails at the API on every call, so the 60 s cache only decides who gets to send a body.
+  - Limits I picked:
+    - per token: 4 at once (agents call tools in parallel), a line of 16, and 5/s with a burst of 40;
+    - overall: 32 running requests (a token's queued ones don't count);
+    - 120 s per request.
+  - All of these live in `DEFAULT_LIMITS` in `mcp/src/http.ts`.
+- **RS4.2, per-IP limits on the API:** the audit gave a choice. I chose the forwarded-IP header, with a shared secret (`MCP_FORWARD_SECRET`, 32+ characters, compared in constant time), over exempting the MCP's IP. An exemption would need the MCP's egress IP, which Railway doesn't keep fixed.
+  - Nothing changes until you set the secret on both services. Set `TRUST_PROXY_HOPS=1` on the MCP service on Railway too, so it sees callers' real addresses.
+- **RS4.3, https remotes:** the audit said "https except loopback, .local and .test". An existing spec showed `http://192.168.1.20:3000` is meant to work (LAN self-hosting), so private-network address literals are allowed too: 10/8, 172.16/12, 192.168/16, 100.64/10 (Tailscale) and IPv6 ULA.
+  - Public hosts need https.
+  - Remotes you already saved keep working. The check applies when a URL is added or changed.
+- **RS4.3, desktop:**
+  - the project-file cap is now 100 MB (from 250);
+  - packaged builds no longer have Toggle Developer Tools;
+  - on Linux without a keyring, the app logs a warning.
+
+### Deferred, and why
+- **Passing `SYNC_TOKEN_KEY` / `DESKTOP_CONTROL_TOKEN` over IPC instead of env:** a process that can read another process's environment runs as the same user and can read its memory too, so the gain is small. The server boot would also have to wait for a message.
+- **RS4.4 signing / fuses:** needs certificates.
+
+### Owner to-dos from this wave
+- **Optional:** set the same random `MCP_FORWARD_SECRET` (32+ characters) on the API and MCP services, and `TRUST_PROXY_HOPS=1` on the MCP service.
+
+## Wave 4 performance (2026-12-13)
+
+Commits on `audit/perf-r2`, after rebasing onto the Wave 4 security work:
+- `4bfcf5c` MCP session cache, bounded journal, gzip (RP6.1, RP6.2 part, RP1.24 part);
+- `e87de86` RP2.4 follow-up (found while testing reconnects by hand);
+- `2d39b2c` RP4.3 Projects dialog thumbnails;
+- `780bd0f` RP4.4 part, startup bundle;
+- `5c5ba4a` RP4.1 part, startup graph prefetch;
+- `77a7afc` RP6.3 part, slides on layouts in two requests.
+
+### Choices made along the way
+- **RP6.1, sessions:** keyed by a hash of the token, never the token itself, and only after the front door verified it. Caps: 200 sessions, 30 minutes idle, 512 MB of cached response bodies in total (the oldest idle session goes first). A token the API refuses drops its session.
+- **RP6.2, journal:** I did the byte caps and the "skip the after-read when nothing was written" parts. Per-call memo, lazy snapshots and diffs are not done. The cap is 48 MB over 8 projects (least recently used goes first).
+- **RP1.24, gzip:** done in the MCP's own HTTP layer (`mcp/src/gzip-response.ts`), not by a proxy. It holds the SDK's `writeHead` until it knows the body, because the SDK writes JSON answers with `write()` and then `end()`. Bodies over 16 MB are sent as they are.
+- **RP2.4 follow-up:** while testing reconnects I saw a re-read replace the theme library with an equal copy, which wakes every reader. Unchanged home view, themes and access level now keep their objects.
+  - The `PUT /themes` and `POST /me/themes` I saw after each test move are not caused by this. They are the deck's layout autosave: the rectangle I moved sits on a layout frame, so moving it is a real layout edit. A local move does the same.
+- **RP4.3:** the plan's "key thumbnails by (id, revision, dark)" plus "refetch the list on open". The list refresh is quiet (no "Loading…" over the cards), and servers without revisions keep the old rebuild-on-open.
+- **RP4.4:**
+  - `app.config` bound the editor's renderer and code sizer with `useExisting`, which pulled the SVG builder, the code highlighter and the shape helpers into `main`. They are now lazy facades.
+  - The renderer was already async.
+  - The sizer is synchronous, so it gained `ready()`, which `prepareSandbox` awaits before `create()` (it already awaited the code font there).
+  - The sandbox interceptor imports the backend only for `/projects/sandbox-…` paths, or for any path once a sandbox exists in the tab (its entity and media routes).
+  - Sentry was already lazy, and deck-compare already sits in its own chunk.
+- **RP4.1:**
+  - An app initializer reads the URL (or the remembered project on `/`) and starts the graph request.
+  - `ProjectsApiService.getGraph` hands that request to the editor's first load for the same id, once and within 15 s. A failed prefetch is retried, so a legacy guest whose cookie is adopted a moment later still loads.
+  - The workspace mounts the editor on the selected id while the list loads. Once the list is in, only a listed project stays open, exactly as before.
+- **RP6.3:**
+  - `applyLayouts` builds every placeholder copy for every slide, then sends one batch (the slides' `layoutId`) and one `import-content` with `linkExisting`.
+  - Copies get increasing `zIndex`, so they stack in slot order above everything, as one POST each did.
+  - The shared remap needed one change: under `linkExisting`, `placeholder.of` may name an existing element (it was always dropped).
+    - MCP undo restores and `duplicate_slide` are the only other `linkExisting` users. A restored or copied slide keeping its placeholders' layout links is a fix.
+    - `duplicate_items` explicitly drops the link of a copied placeholder, so it behaves as before.
+  - I left the layout frames themselves (`addLayoutFrame`: a POST for the frame, then one per item). Moving them to an import changes defaults, `zIndex` and slide order (imports shift orders after the existing slides), so they want a parity spec first.
+
+### Tested in the browser (my client on :4300, your signed-in session)
+- **RP2.4, reconnect:**
+  - I disconnected the tab's socket, moved an element through the API, then reconnected.
+  - The tab re-read the project (revision 104 to 105) and showed the new position.
+  - The first attempt was invalid (I had only changed the URL, so the socket was still on the other project). The second, after a real navigation, passed.
+- **RP4.3:**
+  - First open of the Projects dialog: 8 graph reads.
+  - Reopen: 0 graph reads (only the list and shared-with-me requests).
+  - Reopen after changing one project: 1 graph read.
+- **RP4.4:**
+  - Guide sandboxes load. Resetting the code-block sandbox re-creates it with the lazy sizer and correctly sized blocks.
+  - All 8 Projects-dialog thumbnails render through the lazy renderer.
+- **RP4.1:**
+  - Reloading `/projects/:id`: the graph request starts about 110 ms in and ends before the list request starts (about 280 ms). One graph request in total; the canvas renders.
+  - A stale remembered project on `/` still falls back to home, with no error.
+  - I restored your remembered project afterwards.
+- **RP6.3:** I imported two placeholder copies onto an existing slide of "Bug repro scratch" through the local API. Both kept their `placeholder.of` links, and empty text was accepted. I deleted the two test elements afterwards.
+- **Test leftovers:**
+  - Element `a99a4b2c…` on "Bug repro scratch" was moved during the tests and put back at x = 80.
+  - Its layout set saved itself along the way: the element is on a layout frame, so the moves were layout edits.
+
+### Your :3000 API
+- Your `npm run start:dev` on :3000 had exited when I came to test (I did not stop it).
+- I started my own on :3000 with the same `.env` and database, and CORS for :4242 and :4300.
+- I restarted it once, to pick up the rebuilt shared package.
+- I'll stop it when I'm done. Start yours again as usual.
+

@@ -590,6 +590,7 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 ### Not done in Wave 3 (performance)
 - RP2.6 batch `creates` (security review; consumers come with Wave 4 MCP).
 - RP3.10 progressive deck render; RP3.11 morph persistent nodes (browser work).
+
 ## Wave 4: MCP and desktop hardening, load and caching
 
 ### Security (`audit/security-r2`)
@@ -616,3 +617,26 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Adding a sync server at a public `http://` address is refused; use https.
 - The remote MCP answers 401 for a bad token before reading the request, and 429/503 when a token or the server is busy.
 - Desktop project files over 100 MB are refused.
+
+### Performance (`audit/perf-r2`)
+- **RP6.1 / PM-2: the remote MCP keeps a session per token** (keyed by the token's hash, after the front door has verified it). Its graph cache (304s) and undo now survive between calls. At most 200 sessions, 30 minutes idle and 512 MB of cached bodies; a refused token drops its session.
+- **RP6.2 (part) / PM-3: the undo journal** is capped at 48 MB over 8 projects. A tool that wrote nothing skips the after-read.
+- **RP1.24 (part) / PM-15:** remote MCP JSON answers of 1 KB or more are gzipped when the client accepts it. Event streams pass through.
+- **RP6.3 (part) / PM-1:** `create_presentation` and `add_slides` put every slide on its layout with one batch and one import. It used to be a graph read, a PATCH and a POST per placeholder, slide after slide. The shared remap now keeps a placeholder's link to an existing layout item under `linkExisting`.
+- **RP2.4 follow-up:** a reconnect re-read keeps the home view and theme library objects when they didn't change.
+- **RP4.1 (part) / PN-2: startup.** The project the first screen opens (deep link, or the remembered one on `/`) has its graph requested at bootstrap, and the editor mounts while the project list loads. The graph now arrives before the list request starts.
+- **RP4.3 (part) / PN-6: Projects dialog.** Thumbnails rebuild only when a project's revision changed. Opening the dialog used to download every project's graph (8 for 8 projects; now 0, or 1 per changed project), and the list refreshes without a loading flash.
+- **RP4.4 (part) / PN-10: startup bundle.** The editor's picture renderer, the code-block sizer and the sandbox backend (with the project-file parser) load on demand. `main` went from 477 kB to 302 kB raw; the initial total from 946 kB to 799 kB raw (239 kB to 198 kB transfer). The budget is now 850 kB warn / 1 MB error.
+
+### Not done in Wave 4 (performance)
+- RP6.3 layout frames: `applyDesign` still POSTs layout frames and their items one by one. Folding them into one import needs a POST-vs-import parity spec (defaults, zIndex, order shift).
+- RP6.4 tool consolidation (decision D4).
+- RP4.2 IndexedDB cache; RP4.5 media streaming and signed URLs; RP4.6 same-origin API (D1).
+- RP4.4 rest: non-blocking font CSS and per-family metric invalidation (text measurement depends on font timing; needs care), the `@defer` panes. Deck-compare already loads in its own chunk.
+- RP4.3 rest: drawing the open project from memory, downscaled media, persisting pictures in IndexedDB.
+- RP4.1 rest: socket connect in parallel, `@defer` Home.
+
+### Behavior changes to know
+- The remote MCP remembers a token's undo history and cache for up to 30 idle minutes.
+- On a refresh or deep link, the editor appears while the project list is still loading.
+- MCP `duplicate_slide` and undo restores keep a slide's placeholders linked to their layout (they were unlinked).
