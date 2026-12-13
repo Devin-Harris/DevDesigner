@@ -61,7 +61,8 @@ async function makeGuard(limit: number, ipLimit: number, enabled = 'true'): Prom
     ],
   };
   const auth = {
-    verifySession: (cookie: string | undefined) => (cookie === 'access_token=good' ? { id: 'user-1', email: null } : null),
+    verifyRequestSession: (req: { headers: { cookie?: string } }) =>
+      req.headers.cookie === 'access_token=good' ? { id: 'user-1', email: null } : null,
   } as unknown as AuthService;
   const config = { get: (_k: string, d: unknown) => (_k === 'RATE_LIMIT_ENABLED' ? enabled : d) } as unknown as ConfigService;
   const storage = new ThrottlerStorageService();

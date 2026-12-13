@@ -45,6 +45,8 @@ const BCRYPT_ROUNDS = 12;
 const DUMMY_HASH = '$2a$12$sMFOXe51rAMEJpImE.uN9uW6gZ1ta1/vzwEDEXKhzmJVdYXOvPOba';
 /** Version recorded for a deleted account: no token can ever match it. */
 const DELETED = -1;
+/** Where verifyRequestSession keeps its result on the request object. */
+const REQUEST_SESSION = Symbol('dd.session');
 
 /**
  * Owner authentication: email/password registration and login, JWT issuance, and
@@ -207,6 +209,19 @@ export class AuthService implements OnModuleInit {
    * when anonymous / invalid. Shared by the HTTP guard and the realtime gateway
    * so both resolve the owner identically (no DB hit: straight from the token).
    */
+  /**
+   * verifySession for an HTTP request, verified once and remembered on the request:
+   * the rate-limit guard and the auth guard both need it (perf round 2, PS-14).
+   */
+  verifyRequestSession(req: { headers: { cookie?: string | string[] } }): AuthUser | null {
+    const holder = req as { [REQUEST_SESSION]?: AuthUser | null };
+    if (REQUEST_SESSION in holder) return holder[REQUEST_SESSION] ?? null;
+    const cookie = req.headers.cookie;
+    const user = this.verifySession(typeof cookie === 'string' ? cookie : undefined);
+    holder[REQUEST_SESSION] = user;
+    return user;
+  }
+
   verifySession(cookieHeader: string | undefined): AuthUser | null {
     const token = readCookie(cookieHeader, AUTH_COOKIE);
     if (!token) {

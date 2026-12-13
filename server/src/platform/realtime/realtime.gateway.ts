@@ -313,6 +313,9 @@ export class RealtimeGateway
       room.delete(client.id);
       if (room.size === 0) {
         this.rooms.delete(data.projectId);
+        // Numbering restarts for an empty room; these maps used to only grow (PS-14).
+        this.guestCounters.delete(data.projectId);
+        this.colorCounters.delete(data.projectId);
       }
     }
     this.broadcastRoster(data.projectId);

@@ -111,23 +111,6 @@ export class AccessService {
     return this.levelFor({ id: projectId, ownerId }, userId, shareToken, options);
   }
 
-  /**
-   * Like resolveProjectAccess, but reads the whole project row and returns it with
-   * the level, so a graph load authorizes and reads the project in one query.
-   */
-  async readProject(
-    projectId: string,
-    userId: string | null,
-    shareToken: string | null = null,
-  ): Promise<{ project: Project; accessLevel: AccessLevel }> {
-    const project = await this.projects.findOne({ where: { id: projectId } });
-    if (!project) {
-      throw noAccess();
-    }
-    this.cache.owners.set(projectId, project.ownerId);
-    return { project, accessLevel: await this.levelFor(project, userId, shareToken) };
-  }
-
   private async levelFor(
     project: Pick<Project, 'id' | 'ownerId'>,
     userId: string | null,

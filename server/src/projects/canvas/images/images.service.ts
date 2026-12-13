@@ -322,6 +322,9 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
     if (!force && now - (this.lastPrune.get(projectId) ?? 0) < PRUNE_INTERVAL_MS) {
       return;
     }
+    if (this.lastPrune.size > 10_000) {
+      for (const [id, at] of this.lastPrune) if (now - at >= PRUNE_INTERVAL_MS) this.lastPrune.delete(id);
+    }
     this.lastPrune.set(projectId, now);
     try {
       const referenced = await this.referencedIds(projectId);

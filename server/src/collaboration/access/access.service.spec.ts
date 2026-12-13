@@ -36,22 +36,6 @@ describe('AccessService', () => {
     await expect(service.resolveProjectAccess('p1', null)).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('readProject returns the full row with the level from a single read', async () => {
-    const row = { id: 'p1', ownerId: 'u1', name: 'P', themesJson: null };
-    projects.findOne.mockResolvedValue(row);
-    await expect(service.readProject('p1', 'u1')).resolves.toEqual({
-      project: row,
-      accessLevel: 'OWNER',
-    });
-    expect(projects.findOne).toHaveBeenCalledTimes(1);
-    expect(projects.findOne).toHaveBeenCalledWith({ where: { id: 'p1' } });
-  });
-
-  it('readProject applies the same rules (404 for a stranger)', async () => {
-    projects.findOne.mockResolvedValue({ id: 'p1', ownerId: 'u1' });
-    await expect(service.readProject('p1', 'u2')).rejects.toBeInstanceOf(NotFoundException);
-  });
-
   it('grants nothing on an ownerless (quarantined) project, links included (security M-1)', async () => {
     projects.findOne.mockResolvedValue({ id: 'p1', ownerId: null });
     shareLinks.findOne.mockResolvedValue({

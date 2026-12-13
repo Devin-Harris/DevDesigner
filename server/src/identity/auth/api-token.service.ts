@@ -7,13 +7,13 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { ApiTokenResponse, CreatedApiTokenResponse } from '@devdesigner/shared';
 import { ApiToken } from './api-token.entity';
-import type { AuthUser } from './auth.types';
+import { ACCOUNT_DELETED_EVENT, type AccountDeletedEvent, type AuthUser } from './auth.types';
 import { CreateApiTokenDto } from './dto/create-api-token.dto';
 import { track } from '../../platform/analytics/track';
 import { TouchThrottle } from '../../platform/analytics/touch-throttle';
@@ -30,6 +30,10 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+/** How long a verified API token is trusted without re-reading its row. */
+const VERIFY_CACHE_MS = 30_000;
+const VERIFY_CACHE_MAX = 10_000;
+
 /**
  * Create, list, revoke and verify per-user API tokens, plus a small in-memory
  * per-token rate limiter (requests per minute, API_TOKEN_RATE_LIMIT, default
@@ -40,6 +44,15 @@ function hashToken(token: string): string {
 @Injectable()
 export class ApiTokenService {
   private readonly hits = new Map<string, number[]>();
+  /**
+   * Verified tokens by hash for VERIFY_CACHE_MS (perf round 2, PS-14): an MCP
+   * session's burst no longer costs a SELECT per call. Every revoke path (single,
+   * all of a user's, account deletion) drops the user's entries; expiry is checked
+   * on every hit.
+   */
+  private readonly verified = new Map<string, { row: ApiToken; at: number }>();
+  /** Accounts deleted since boot: their tokens are refused even mid-deletion (rows go after the event). */
+  private readonly deletedUsers = new Set<string>();
   private readonly lastTouched = new TouchThrottle(LAST_USED_WRITE_INTERVAL_MS);
   private readonly limit: number;
 
@@ -98,6 +111,7 @@ export class ApiTokenService {
       await this.tokens.save(row);
       track(this.events, 'token.revoked');
     }
+    this.forgetUser(userId);
   }
 
   /** Revoke every live token of this account ("sign out everywhere" with tokens); returns how many. */
@@ -109,8 +123,22 @@ export class ApiTokenService {
       .where('userId = :userId AND revokedAt IS NULL', { userId })
       .execute();
     const count = result.affected ?? 0;
+    this.forgetUser(userId);
     if (count > 0) track(this.events, 'token.revoked');
     return count;
+  }
+
+  /** Drop every cached verification of this user's tokens (revoke, delete). */
+  forgetUser(userId: string): void {
+    for (const [hash, entry] of this.verified) if (entry.row.userId === userId) this.verified.delete(hash);
+  }
+
+  /** The account's tokens die with it (rows are deleted in the same flow). */
+  @OnEvent(ACCOUNT_DELETED_EVENT)
+  onAccountDeleted(event: AccountDeletedEvent): void {
+    if (this.deletedUsers.size >= VERIFY_CACHE_MAX) this.deletedUsers.clear();
+    this.deletedUsers.add(event.userId);
+    this.forgetUser(event.userId);
   }
 
   /** Resolve a raw token to its owner, or null when unknown, revoked or expired. Enforces the rate limit. */
@@ -118,8 +146,22 @@ export class ApiTokenService {
     if (![API_TOKEN_PREFIX, ...LEGACY_API_TOKEN_PREFIXES].some((p) => raw.startsWith(p))) {
       return null;
     }
-    const row = await this.tokens.findOne({ where: { tokenHash: hashToken(raw) } });
-    if (!row || row.revokedAt || (row.expiresAt && row.expiresAt.getTime() <= Date.now())) {
+    const hash = hashToken(raw);
+    const now = Date.now();
+    const cached = this.verified.get(hash);
+    let row: ApiToken | null;
+    if (cached && now - cached.at < VERIFY_CACHE_MS) {
+      row = cached.row;
+    } else {
+      row = await this.tokens.findOne({ where: { tokenHash: hash } });
+      if (row && !row.revokedAt) {
+        if (this.verified.size >= VERIFY_CACHE_MAX) this.verified.clear();
+        this.verified.set(hash, { row, at: now });
+      } else {
+        this.verified.delete(hash);
+      }
+    }
+    if (!row || row.revokedAt || (row.expiresAt && row.expiresAt.getTime() <= now) || this.deletedUsers.has(row.userId)) {
       return null;
     }
     this.checkRate(row.id);

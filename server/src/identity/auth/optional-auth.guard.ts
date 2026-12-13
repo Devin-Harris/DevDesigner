@@ -61,7 +61,7 @@ export class OptionalAuthGuard implements CanActivate {
       request.user = user;
       return true;
     }
-    request.user = this.auth.verifySession(request.headers.cookie);
+    request.user = this.auth.verifyRequestSession(request);
     return true;
   }
 

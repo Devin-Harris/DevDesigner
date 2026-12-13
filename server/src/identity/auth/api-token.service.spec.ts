@@ -51,6 +51,35 @@ describe('ApiTokenService.verify', () => {
     expect(tokens.findOne).not.toHaveBeenCalled();
   });
 
+  describe('verify cache (perf round 2, PS-14)', () => {
+    it('reads the row once for a burst of calls', async () => {
+      store('dd_burst');
+      for (let i = 0; i < 5; i++) await expect(service.verify('dd_burst')).resolves.not.toBeNull();
+      expect(tokens.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops accepting a token as soon as it is revoked', async () => {
+      store('dd_rev');
+      await service.verify('dd_rev');
+      tokens.findOne.mockImplementation(async ({ where }: { where: { id?: string; tokenHash?: string } }) =>
+        where.id ? { ...rows.get(sha256('dd_rev')), userId: 'u1' } : (rows.get(where.tokenHash!) ?? null),
+      );
+      await service.revoke('u1', 't-dd_rev');
+      rows.set(sha256('dd_rev'), { ...rows.get(sha256('dd_rev')), revokedAt: new Date() });
+      await expect(service.verify('dd_rev')).resolves.toBeNull();
+    });
+
+    it('drops every token of a user on revoke-all and on account deletion', async () => {
+      store('dd_a');
+      await service.verify('dd_a');
+      service.forgetUser('u1');
+      await service.verify('dd_a');
+      expect(tokens.findOne).toHaveBeenCalledTimes(2);
+      service.onAccountDeleted({ userId: 'u1' });
+      await expect(service.verify('dd_a')).resolves.toBeNull();
+    });
+  });
+
   it('creates new tokens with the dd_ prefix', async () => {
     const created = await service.create('u1', { name: 'cli' } as never);
     expect(created.token.startsWith('dd_')).toBe(true);

@@ -120,6 +120,16 @@ describe('AuthService sessions', () => {
     expect(restarted.verifySession(cookie(token))).toBeNull();
   });
 
+  it('verifies a request session once, however many guards ask (PS-14)', async () => {
+    const { id, token } = await registered();
+    const spy = jest.spyOn(jwt, 'verify');
+    const request = { headers: { cookie: cookie(token) } };
+    expect(service.verifyRequestSession(request)?.id).toBe(id);
+    expect(service.verifyRequestSession(request)?.id).toBe(id);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
   it('keeps the email out of the session token (AU-16)', async () => {
     const { token } = await registered();
     const payload = jwt.decode(token) as Record<string, unknown>;

@@ -10,7 +10,11 @@ import type { AuthUser } from './auth.types';
 describe('OptionalAuthGuard', () => {
   const sessionUser: AuthUser = { id: 'u-cookie', email: 'a@b.c' };
   const readToken: AuthUser = { id: 'u-token', email: null, viaToken: { id: 't1', scope: 'read' } };
-  const auth = { verifySession: jest.fn((cookie?: string) => (cookie === 'access_token=ok' ? sessionUser : null)) };
+  const verifySession = jest.fn((cookie?: string) => (cookie === 'access_token=ok' ? sessionUser : null));
+  const auth = {
+    verifySession,
+    verifyRequestSession: (req: { headers: { cookie?: string } }) => verifySession(req.headers.cookie),
+  };
   const projectToken: AuthUser = {
     id: 'u-token',
     email: null,

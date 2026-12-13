@@ -37,6 +37,6 @@ export class AppThrottlerGuard extends ThrottlerGuard {
 
   /** Identity tracker (the `ip` throttler overrides this with its own). */
   protected override async getTracker(req: Record<string, unknown>): Promise<string> {
-    return identityTracker(req as unknown as TrackedRequest, (cookie) => this.auth.verifySession(cookie)?.id ?? null);
+    return identityTracker(req as unknown as TrackedRequest, () => this.auth.verifyRequestSession(req as never)?.id ?? null);
   }
 }
