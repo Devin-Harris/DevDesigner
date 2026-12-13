@@ -1,5 +1,6 @@
 import type { CanvasElementModel } from '@devdesigner/shared';
 import { elementBox, elementCenter } from '../element-geometry.helper';
+import { perfCount } from '../../../../core/telemetry/perf-counters';
 
 /** Default padding of a scrollable frame (room kept around its content when scrolled to an end). */
 export const FRAME_SCROLL_PAD = 0;
@@ -57,6 +58,7 @@ export function overflows(ext: FrameScrollExtent): boolean {
 
 /** Every scrollable frame with what it holds and how far it scrolls. */
 export function frameScrollExtents(elements: readonly CanvasElementModel[]): Map<string, FrameScrollExtent> {
+   perfCount('frameScrollExtents');
    const clipFrames = clipFramesOf(elements);
    const out = new Map<string, FrameScrollExtent>();
    if (!clipFrames.some((f) => f.scrollable)) return out;

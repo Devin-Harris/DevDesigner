@@ -5,6 +5,7 @@ import {
   CallHandler,
   ExecutionContext,
   Injectable,
+  Logger,
   NestInterceptor,
   NestMiddleware,
 } from '@nestjs/common';
@@ -29,6 +30,8 @@ export interface RequestContext {
   clientId: string | null;
   /** Analytics facts (actor, source, IP hash), set by the analytics middleware and interceptor. */
   analytics?: RequestAnalytics;
+  /** SQL statements run for this request; counted only at LOG_LEVEL=debug (perf round 2, RP0.2). */
+  queries?: number;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -66,20 +69,31 @@ export function resolveRequestId(req: IncomingMessage): string {
 /** Opens the request's context and echoes X-Request-Id. Registered for all routes. */
 @Injectable()
 export class RequestContextMiddleware implements NestMiddleware {
+  private readonly queryLog = new Logger('Queries');
+
   use(req: Request, res: Response, next: NextFunction): void {
     const requestId = resolveRequestId(req);
     res.setHeader(REQUEST_ID_HEADER, requestId);
-    runWithRequestContext(
-      {
-        requestId,
-        userId: null,
-        guestId: header(req, 'x-guest-id'),
-        viaShareToken: header(req, 'x-share-token') !== null,
-        clientId: null,
-      },
-      next,
-    );
+    const ctx: RequestContext = {
+      requestId,
+      userId: null,
+      guestId: header(req, 'x-guest-id'),
+      viaShareToken: header(req, 'x-share-token') !== null,
+      clientId: null,
+    };
+    res.on('finish', () => {
+      if (ctx.queries) {
+        this.queryLog.debug({ requestId, method: req.method, path: req.path, queries: ctx.queries }, 'SQL statements');
+      }
+    });
+    runWithRequestContext(ctx, next);
   }
+}
+
+/** Count one SQL statement against the current request (no-op outside one). */
+export function countQuery(): void {
+  const ctx = storage.getStore();
+  if (ctx) ctx.queries = (ctx.queries ?? 0) + 1;
 }
 
 /** Copies the caller resolved by the global auth guard into the context. */

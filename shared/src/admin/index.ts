@@ -372,6 +372,19 @@ export interface RealtimeRoomSnapshot {
   presenters: number;
 }
 
+/** In-memory graph-cache counters since the server started (perf round 2, RP0.2). */
+export interface GraphCacheStats {
+  entries: number;
+  bytes: number;
+  maxBytes: number;
+  /** Body served from the cache. */
+  hits: number;
+  /** Body built from the database. */
+  misses: number;
+  /** Answered 304: the caller's copy was current. */
+  notModified: number;
+}
+
 export interface AdminRealtimeResponse {
   generatedAt: string;
   analyticsEnabled: boolean;
@@ -383,6 +396,11 @@ export interface AdminRealtimeResponse {
   sessionP50Ms: number | null;
   sessionP95Ms: number | null;
   presents30d: number;
+  /** Server load counters (perf round 2, RP0.2); absent from older servers. */
+  server?: {
+    eventLoop: { p50Ms: number; p99Ms: number; maxMs: number } | null;
+    graphCache: GraphCacheStats | null;
+  };
 }
 
 // ---------------------------------------------------------------- events

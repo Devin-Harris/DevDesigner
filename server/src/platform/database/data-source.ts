@@ -23,7 +23,8 @@ export function buildDataSourceOptions(env: NodeJS.ProcessEnv = process.env): Da
       : [__dirname + '/../../../migrations/*{.ts,.js}'],
     migrationsRun,
     synchronize: !migrationsRun && env.DATABASE_SYNCHRONIZE === 'true',
-    logging: ['error', 'warn'],
+    // 'query' only feeds the per-request statement counter (RP0.2); nothing is logged.
+    logging: env.LOG_LEVEL === 'debug' ? ['error', 'warn', 'query'] : ['error', 'warn'],
     logger: new TypeOrmLogger(),
     maxQueryExecutionTime: Number(env.SLOW_QUERY_MS ?? 200) || undefined,
     // WAL lets reads run alongside a write and makes each small write transaction cheap

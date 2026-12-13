@@ -25,6 +25,7 @@ import {
 import { FontMetricsService } from './font-metrics.service';
 import type { ShapeView } from '../models/shape-view.model';
 import { ThemeService } from '../../../core/theme/theme.service';
+import { perfCount } from '../../../core/telemetry/perf-counters';
 import { ProjectStore, type SequenceLayoutSnapshot } from '../state/project/project.store';
 import { slotFollower, slotStyle } from '../helpers/layout-placeholders';
 import type { MinimapItem } from '../models/minimap-item.model';
@@ -118,6 +119,7 @@ export class CanvasViewService {
 
    /** Which zoomed slide view draws each item (frame + what the slide owns), by kind. */
    readonly zoomedItems = computed(() => {
+      perfCount('zoomedItems');
       const views = new Map(this.slideViews().map((v) => [v.frameId, v]));
       const elements = new Map<string, SlideView>();
       const tables = new Map<string, SlideView>();
@@ -332,6 +334,7 @@ export class CanvasViewService {
 
    /** Everything each zoomed slide view draws, for its own set of layers. */
    readonly slideViewLayers$ = computed(() => {
+      perfCount('slideViewLayers');
       const z = this.zoomedItems();
       const conn = this.zoomedConnectorIds();
       const shapes = this.shapeViews();

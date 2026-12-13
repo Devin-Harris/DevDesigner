@@ -20,6 +20,7 @@ import { SequenceApiService } from '../../../services/sequence-api.service';
 import { ShareLinksApiService } from '../../../services/share-links-api.service';
 import { mapDiagram, mapElement, mapLifeline, mapMessage, mapTable } from '../helpers/schema-mutation.helper';
 import type { ProjectState } from '../models/project-state.model';
+import { perfCount } from '../../../../../core/telemetry/perf-counters';
 
 /** The granular HTTP services every write goes through. */
 export interface ProjectApis {
@@ -51,6 +52,7 @@ export function withProjectProps() {
       { state: type<ProjectState>() },
       withProps((store) => {
          const setSchema = (updater: (schema: SchemaModel) => SchemaModel): void => {
+            perfCount('setSchema');
             const current = store.schema();
             if (current) {
                patchState(store, { schema: updater(current) });

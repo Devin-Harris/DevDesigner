@@ -23,6 +23,8 @@ import type {
 } from '@devdesigner/shared';
 import { ANALYTICS_CONNECTION } from '../../platform/analytics/analytics.config';
 import { RealtimeGateway } from '../../platform/realtime/realtime.gateway';
+import { GraphCache } from '../../platform/graph-cache/graph-cache';
+import { eventLoopDelay } from '../../platform/health/event-loop';
 import { EST_REQUESTS, NOT_SANDBOX, TS_DAY, USER_ACTORS, num } from './admin-sql';
 import {
   DAY_MS,
@@ -91,6 +93,7 @@ export class AdminAnalyticsService {
     @InjectDataSource() private readonly app: DataSource,
     @Optional() @InjectDataSource(ANALYTICS_CONNECTION) private readonly analytics?: DataSource,
     @Optional() private readonly gateway?: RealtimeGateway,
+    @Optional() private readonly graphCache?: GraphCache,
   ) {}
 
   get analyticsEnabled(): boolean {
@@ -506,6 +509,7 @@ export class AdminAnalyticsService {
       sessionP50Ms: percentile(lengths, 0.5),
       sessionP95Ms: percentile(lengths, 0.95),
       presents30d: presents ?? 0,
+      server: { eventLoop: eventLoopDelay(), graphCache: this.graphCache?.stats() ?? null },
     };
   }
 

@@ -32,6 +32,40 @@
       <dd-admin-kpi-tile [hint]="'30 days'" [label]="'Presentations'" [value]="live.presents30d"></dd-admin-kpi-tile>
    </section>
 
+   @if (live.server; as server) {
+      <section class="kpi-grid" aria-label="Server load">
+         <dd-admin-kpi-tile
+            [format]="'ms'"
+            [hint]="'last minute'"
+            [label]="'Event-loop delay p50'"
+            [value]="server.eventLoop?.p50Ms ?? null"
+         ></dd-admin-kpi-tile>
+         <dd-admin-kpi-tile
+            [format]="'ms'"
+            [hint]="'last minute'"
+            [label]="'Event-loop delay p99'"
+            [value]="server.eventLoop?.p99Ms ?? null"
+         ></dd-admin-kpi-tile>
+         <dd-admin-kpi-tile
+            [format]="'ms'"
+            [hint]="'last minute'"
+            [label]="'Event-loop delay max'"
+            [value]="server.eventLoop?.maxMs ?? null"
+         ></dd-admin-kpi-tile>
+         <dd-admin-kpi-tile [hint]="'since start'" [label]="'Graph cache hits'" [value]="server.graphCache?.hits ?? null"></dd-admin-kpi-tile>
+         <dd-admin-kpi-tile
+            [hint]="'since start'"
+            [label]="'Graph cache misses'"
+            [value]="server.graphCache?.misses ?? null"
+         ></dd-admin-kpi-tile>
+         <dd-admin-kpi-tile
+            [hint]="'since start'"
+            [label]="'Graph 304s'"
+            [value]="server.graphCache?.notModified ?? null"
+         ></dd-admin-kpi-tile>
+      </section>
+   }
+
    <div class="card-grid">
       <section class="card card-wide">
          <h2 class="card-title">Open rooms</h2>

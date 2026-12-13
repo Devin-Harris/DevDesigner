@@ -2,7 +2,7 @@ import { promisify } from 'node:util';
 import { gzip as gzipCb } from 'node:zlib';
 import { Injectable, StreamableFile } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AccessLevel, ProjectGraphResponse } from '@devdesigner/shared';
+import type { AccessLevel, GraphCacheStats, ProjectGraphResponse } from '@devdesigner/shared';
 import type { Request, Response } from 'express';
 import {
   etagMatches,
@@ -35,6 +35,8 @@ export class GraphCache {
   private readonly entries = new Map<string, Entry>();
   private bytes = 0;
   readonly maxBytes: number;
+  /** Since boot (perf round 2, RP0.2): body served from cache / built / answered 304. */
+  private readonly counts = { hits: 0, misses: 0, notModified: 0 };
 
   constructor(config: ConfigService) {
     this.maxBytes = Number(config.get<number>('GRAPH_CACHE_MAX_BYTES', 64 * 1024 * 1024));
@@ -46,6 +48,11 @@ export class GraphCache {
 
   get totalBytes(): number {
     return this.bytes;
+  }
+
+  /** Counters for the admin realtime page. */
+  stats(): GraphCacheStats {
+    return { entries: this.entries.size, bytes: this.bytes, maxBytes: this.maxBytes, ...this.counts };
   }
 
   /**
@@ -64,11 +71,14 @@ export class GraphCache {
     const tag = projectGraphTag(projectId, accessLevel, revision);
     setGraphCacheHeaders(res, tag);
     if (etagMatches(req.headers['if-none-match'], tag)) {
+      this.counts.notModified++;
       res.status(304);
       return undefined;
     }
     const key = `${projectId}:${revision}:${accessLevel}`;
     let entry = this.get(key);
+    if (entry) this.counts.hits++;
+    else this.counts.misses++;
     if (!entry) {
       const graph = await build();
       entry = { projectId, json: Buffer.from(JSON.stringify(graph)) };
