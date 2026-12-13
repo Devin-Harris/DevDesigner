@@ -8,11 +8,15 @@
    (pointermove)="onPresentMove($event)"
 >
    <div #stage class="stage">
-      <!-- Every slide image stays in the DOM (decoded), so switching is a visibility
-       flip with no load or decode gap. -->
+      <!-- The current slide and its neighbours stay in the DOM (decoded), so stepping is a
+       visibility flip with no load or decode gap; slides further away are unmounted so a
+       long deck doesn't hold every decoded picture (perf round 2, PR-7). A jump from the
+       grid decodes its slide once. -->
       @for (per of urlList$(); track $index; let si = $index) {
-         @for (u of per; track $index; let k = $index) {
-            <img class="slide" alt="" draggable="false" [class.hidden]="busy$() || shownKey$() !== si + ':' + k" [src]="u" />
+         @if (si >= index$() - 1 && si <= index$() + 1) {
+            @for (u of per; track $index; let k = $index) {
+               <img class="slide" alt="" draggable="false" [class.hidden]="busy$() || shownKey$() !== si + ':' + k" [src]="u" />
+            }
          }
       }
       <div #overlay class="overlay"></div>
