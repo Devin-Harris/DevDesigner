@@ -1,3 +1,4 @@
+import { DestroyRef, inject } from '@angular/core';
 import { patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import { type SchemaModel, type ViewportModel, type SlideTheme } from '@devdesigner/shared';
@@ -43,6 +44,7 @@ export function withProjectLoadMethods() {
          }
          // Leaving the page mid-debounce still keeps the view.
          globalThis.addEventListener?.('pagehide', flushViewport);
+         inject(DestroyRef).onDestroy(() => globalThis.removeEventListener?.('pagehide', flushViewport));
 
          return {
             async load(projectId: string): Promise<void> {

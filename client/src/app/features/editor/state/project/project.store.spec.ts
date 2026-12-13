@@ -128,6 +128,7 @@ function createStore(start: Partial<SchemaModel> = {}) {
    const api = {
       projects: {
          batch: jest.fn(() => of({})),
+         batchKeepalive: jest.fn(() => Promise.resolve(null)),
          importInto: jest.fn(),
          updateHome: jest.fn(() => of({})),
          updateThemes: jest.fn(() => of({})),
@@ -607,6 +608,29 @@ describe('ProjectStore optimistic saves', () => {
          expect(api.projects.batch).toHaveBeenCalledTimes(1);
          expect(api.projects.batch).toHaveBeenCalledWith('p1', { elements: [{ id: 'e1', x: 10, y: 10 }] });
          expect(store.projectId()).toBe('p2');
+      });
+
+      it('sends staged edits at once, as a keepalive request, when the page is closed (PN-4)', async () => {
+         const { store, api } = createStore({ elements: [element('e1')] });
+         store.moveElement('e1', 10, 10);
+         globalThis.dispatchEvent(new Event('pagehide'));
+         await jest.advanceTimersByTimeAsync(0);
+         expect(api.projects.batchKeepalive).toHaveBeenCalledWith('p1', { elements: [{ id: 'e1', x: 10, y: 10 }] });
+         await jest.advanceTimersByTimeAsync(400);
+         expect(api.projects.batch).not.toHaveBeenCalled();
+      });
+
+      it('asks before leaving only while an ordinary write is unsent', async () => {
+         const { store } = createStore({ elements: [element('e1')] });
+         const leave = (): boolean => {
+            const event = new Event('beforeunload', { cancelable: true });
+            globalThis.dispatchEvent(event);
+            return event.defaultPrevented;
+         };
+         store.moveElement('e1', 10, 10);
+         expect(leave()).toBe(false); // the staged move went out as keepalive
+         await jest.advanceTimersByTimeAsync(0);
+         expect(leave()).toBe(false);
       });
 
       it('merges rapid moves of a row into one PATCH /batch after 400ms idle', async () => {

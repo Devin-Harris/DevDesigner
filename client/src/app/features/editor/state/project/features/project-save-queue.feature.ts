@@ -1,4 +1,4 @@
-import type { Signal } from '@angular/core';
+import { DestroyRef, inject, type Signal } from '@angular/core';
 import { patchState, signalStoreFeature, type, withProps, type WritableStateSource } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import type {
@@ -10,10 +10,12 @@ import type {
    UpdateTableDto,
 } from '@devdesigner/shared';
 import type { ProjectState } from '../models/project-state.model';
+import type { ProjectApis, SchemaWriter } from './project-props.feature';
+import { runtimeConfig } from '../../../../../core/config/runtime-config';
+import { isSandboxId } from '../../../../../core/sandbox/sandbox.helpers';
 
 /** Row kinds `PATCH /batch` can delete. */
 type DeleteSection = keyof NonNullable<BatchUpdateDto['deletes']>;
-import type { ProjectApis, SchemaWriter } from './project-props.feature';
 
 type QueueHost = WritableStateSource<ProjectState> & {
    projectId: Signal<string | null>;
@@ -361,7 +363,8 @@ function createSaveQueue(store: QueueHost) {
       debounce('batch', flushBatch, ms);
    }
 
-   function flushBatch(): void {
+   /** `keepalive`: the page may be closing, send it so the browser finishes it anyway. */
+   function flushBatch(keepalive = false): void {
       const projectId = stagedProjectId ?? store.projectId();
       stagedProjectId = null;
       const body: BatchUpdateDto = {};
@@ -379,7 +382,10 @@ function createSaveQueue(store: QueueHost) {
       if (!count || !projectId) {
          return;
       }
-      void enqueue('batch', () => runSave(() => firstValueFrom(projectsApi.batch(projectId, body)))).catch(() => {
+      const send = keepalive
+         ? () => projectsApi.batchKeepalive(projectId, body)
+         : () => firstValueFrom(projectsApi.batch(projectId, body));
+      void enqueue('batch', () => runSave(send)).catch(() => {
          rollbacks.forEach((rollback) => rollback());
          notifyFailure('save your changes');
       });
@@ -438,6 +444,46 @@ function createSaveQueue(store: QueueHost) {
       } catch {
          return false;
       }
+   }
+
+   // ---- Leaving the page (perf round 2, PN-4) ----
+   // Moves and field edits wait up to 400 ms in the staged batch; closing the tab in that
+   // window used to lose them. Hiding or closing the page sends them at once as a
+   // keepalive request (which the browser completes after the page is gone), and the
+   // other debounced saves go out too. If ordinary requests are still in flight when
+   // the page is closed, the browser asks before leaving (not on desktop, where Electron
+   // would silently refuse to close the window).
+   function sendBeforeLeaving(): void {
+      const handle = timers.get('batch');
+      if (handle) {
+         clearTimeout(handle);
+         timers.delete('batch');
+         timerFns.delete('batch');
+         flushBatch(true);
+      }
+      flushAll();
+   }
+   if (typeof document !== 'undefined') {
+      const onHidden = (): void => {
+         if (document.visibilityState === 'hidden') sendBeforeLeaving();
+      };
+      const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+         sendBeforeLeaving();
+         if (hasUnsentWrites() && !isSandboxId(store.projectId())) event.preventDefault();
+      };
+      document.addEventListener('visibilitychange', onHidden);
+      globalThis.addEventListener('pagehide', sendBeforeLeaving);
+      if (!runtimeConfig.desktop) globalThis.addEventListener('beforeunload', onBeforeUnload);
+      inject(DestroyRef).onDestroy(() => {
+         document.removeEventListener('visibilitychange', onHidden);
+         globalThis.removeEventListener('pagehide', sendBeforeLeaving);
+         globalThis.removeEventListener('beforeunload', onBeforeUnload);
+      });
+   }
+
+   /** True while a write other than a keepalive batch has not reached the server. */
+   function hasUnsentWrites(): boolean {
+      return [...queueDepth.keys()].some((key) => key !== 'batch') || timers.size > 0;
    }
 
    function patchTableLocal(tableId: string, patch: UpdateTableDto): void {

@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
 import {
    BATCH_RETURN_NONE,
    type BatchUpdateAck,
@@ -17,6 +17,12 @@ import {
    type UpdateViewportDto,
 } from '@devdesigner/shared';
 import { ApiClientService } from '../../core/http/api-client.service';
+import { ShareSessionService } from '../../core/auth/share-session.service';
+import { runtimeConfig } from '../../core/config/runtime-config';
+import { isSandboxId } from '../../core/sandbox/sandbox.helpers';
+
+/** Browsers cap the bodies of all in-flight keepalive requests together at 64 KiB. */
+const KEEPALIVE_MAX_BYTES = 60 * 1024;
 
 /**
  * Data service for the Projects REST surface (BUILD_INSTRUCTIONS.md section 5).
@@ -27,6 +33,7 @@ import { ApiClientService } from '../../core/http/api-client.service';
 @Injectable({ providedIn: 'root' })
 export class ProjectsApiService {
    private readonly api = inject(ApiClientService);
+   private readonly session = inject(ShareSessionService);
 
    /** GET /projects?archived= : owner-scoped list (anonymous for now). */
    list(archived = false): Observable<ProjectSummary[]> {
@@ -109,6 +116,40 @@ export class ProjectsApiService {
     */
    batch(id: string, dto: BatchUpdateDto): Observable<BatchUpdateAck> {
       return this.api.patch<BatchUpdateAck>(`/projects/${id}/batch?return=${BATCH_RETURN_NONE}`, dto);
+   }
+
+   /**
+    * `batch` as a `keepalive` fetch, which the browser finishes even if the page is
+    * being closed (perf round 2, PN-4). Same headers as the interceptors add. Falls
+    * back to the normal request for sandbox projects (served in memory) and for
+    * bodies over the keepalive budget.
+    */
+   async batchKeepalive(id: string, dto: BatchUpdateDto): Promise<unknown> {
+      const body = JSON.stringify(dto);
+      if (isSandboxId(id) || new TextEncoder().encode(body).length > KEEPALIVE_MAX_BYTES || typeof fetch !== 'function') {
+         return firstValueFrom(this.batch(id, dto));
+      }
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      const clientId = this.session.clientId();
+      if (clientId) headers['X-Client-Id'] = clientId;
+      const token = this.session.token();
+      if (token) headers['X-Share-Token'] = token;
+      let res: Response;
+      try {
+         res = await fetch(`${runtimeConfig.apiBaseUrl}/projects/${id}/batch?return=${BATCH_RETURN_NONE}`, {
+            method: 'PATCH',
+            headers,
+            body,
+            credentials: 'include',
+            keepalive: true,
+         });
+      } catch {
+         // Refused before reaching the server (e.g. a browser that will not preflight a
+         // keepalive request): the ordinary request, which still works while the page lives.
+         return firstValueFrom(this.batch(id, dto));
+      }
+      if (!res.ok) throw new Error(`Batch save failed (${res.status}).`);
+      return null;
    }
 
    /** Copy rows under client-chosen ids in one transaction (POST /projects/:id/clone). */
