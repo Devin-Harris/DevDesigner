@@ -682,6 +682,12 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
         return { ...t, name };
       });
       if (!keepMorph) resoloFile(file);
+      // A copied placeholder is free text, not a second copy of its layout's slot: drop
+      // the link unless the layout item is copied too (linkExisting would keep it).
+      const inFile = new Set(file.schema.elements.map((e) => e.id));
+      file.schema.elements = file.schema.elements.map((e) =>
+        e.placeholder?.of && !inFile.has(e.placeholder.of) ? { ...e, placeholder: { ...e.placeholder, of: undefined } } : e,
+      );
       const mutations = await importFile(id, file, true);
       return { offset: { dx: Math.round(ox), dy: Math.round(oy) }, created: createdIds(mutations) };
     },

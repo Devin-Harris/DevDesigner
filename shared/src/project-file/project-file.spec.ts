@@ -307,6 +307,19 @@ describe('remapProjectIds', () => {
     expect(linked.elements[1].startBinding).toEqual({ targetKind: 'table', targetId: 'already-here' });
     expect(linked.elements[0].slideId).toBe('frame-here');
   });
+
+  it('keeps a placeholder link to an existing layout item with linkExisting (perf round 2, PM-1)', () => {
+    const schema = parseProjectExport(sampleFile()).schema;
+    schema.elements[0].placeholder = { role: 'title', of: 'layout-slot' };
+    schema.elements[1].placeholder = { role: 'body', of: 'gone' };
+    expect(remapProjectIds(schema, { newId }).elements[0].placeholder?.of).toBeUndefined();
+    const linked = remapProjectIds(schema, {
+      newId,
+      linkExisting: { elementIds: new Set(['layout-slot']), tableIds: new Set() },
+    });
+    expect(linked.elements[0].placeholder).toEqual({ role: 'title', of: 'layout-slot' });
+    expect(linked.elements[1].placeholder).toEqual({ role: 'body', of: undefined });
+  });
 });
 
 describe('planImportStacking', () => {

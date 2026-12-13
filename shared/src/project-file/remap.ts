@@ -198,8 +198,10 @@ export function remapProjectIds(schema: ProjectContent, opts: RemapOptions = {})
           }
         : undefined,
     // A slide's placeholder copy points at its layout's element; drop the link if gone.
+    // With linkExisting it may point at a layout already in the project (a slide put on
+    // a layout in one import, a restored or copied slide; perf round 2, PM-1).
     placeholder: e.placeholder
-      ? { ...e.placeholder, of: e.placeholder.of ? elementIds.get(e.placeholder.of) : undefined }
+      ? { ...e.placeholder, of: e.placeholder.of ? slideOf(e.placeholder.of) : undefined }
       : undefined,
     // A slide's or layout's stand-in for a master item; drop the link if it is gone.
     overrides: e.overrides ? elementIds.get(e.overrides) : undefined,

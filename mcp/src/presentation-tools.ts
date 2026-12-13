@@ -439,19 +439,65 @@ export function resolveSlide(schema: SchemaModel, ref: string, presentation?: st
 }
 
 /** Entities that belong to a slide through `slideId`. */
+/** A new slide to put on a layout, with the text for its placeholders by role. */
+export interface LayoutPlacement {
+  frame: CanvasElementModel;
+  layout: CanvasElementModel;
+  fill: Record<string, string | string[]>;
+}
+
 /**
- * Put a new slide on a layout: link it, then give it a copy of each placeholder,
- * filled from `fill` by role (arrays fill same-role placeholders in reading order).
+ * Put new slides on layouts: link each, then give it a copy of each of its layout's
+ * placeholders, filled from `fill` by role (arrays fill same-role placeholders in
+ * reading order). Two requests for any number of slides: one batch for the links, one
+ * import for every placeholder copy (it used to be a PATCH plus a POST per placeholder,
+ * per slide; perf round 2, PM-1). `schema` must hold the frames as they are now.
  */
-async function applyLayout(
+export async function applyLayouts(
   api: DevDesignerApi,
   id: string,
+  schema: SchemaModel,
+  list: readonly LayoutPlacement[],
+): Promise<void> {
+  if (!list.length) return;
+  const batch = new Batch();
+  const copies: CanvasElementModel[] = [];
+  for (const { frame, layout, fill } of list) {
+    const current = schema.elements.find((e) => e.id === frame.id) ?? frame;
+    batch.set('elements', frame.id, { slide: { ...current.slide, layoutId: layout.id } });
+    for (const body of placeholderCopies(schema, current, layout, fill)) {
+      // Increasing zIndex: stacked in slot order above everything, as one POST each was.
+      copies.push({ ...body, id: `ph_${copies.length}`, zIndex: copies.length } as CanvasElementModel);
+    }
+  }
+  await batch.send(api, id);
+  if (!copies.length) return;
+  const file = contentFile({
+    elements: copies,
+    tables: [],
+    relationships: [],
+    sequenceDiagrams: [],
+    lifelines: [],
+    sequenceMessages: [],
+    images: [],
+    warnings: [],
+  });
+  // linkExisting: the copies' slideId and placeholder.of name items already in the project.
+  await api.post<ImportIntoProjectResponse>(`/projects/${id}/import-content`, {
+    file,
+    joinPresentations: true,
+    linkExisting: true,
+  });
+}
+
+/** The element a slide on `layout` gets for each of the layout's placeholders (no id). */
+export function placeholderCopies(
   schema: SchemaModel,
   frame: CanvasElementModel,
   layout: CanvasElementModel,
   fill: Record<string, string | string[]>,
-): Promise<void> {
-  await api.patch(`/elements/${frame.id}`, { slide: { ...frame.slide, layoutId: layout.id } });
+): Omit<CanvasElementModel, 'id'>[] {
+  const out: Omit<CanvasElementModel, 'id'>[] = [];
   const slots = schema.elements
     .filter((e) => e.slideId === layout.id && !!e.placeholder)
     .sort((a, b) => a.y - b.y || a.x - b.x);
@@ -473,15 +519,16 @@ async function applyLayout(
       slide: _sc,
       ...look
     } = slot;
-    await api.post(`/projects/${id}/elements`, {
+    out.push({
       ...look,
       x: slot.x - layout.x + frame.x,
       y: slot.y - layout.y + frame.y,
       text,
       slideId: frame.id,
-      placeholder: { ...slot.placeholder, of: slot.id },
-    });
+      placeholder: { ...slot.placeholder!, of: slot.id },
+    } as Omit<CanvasElementModel, 'id'>);
   }
+  return out;
 }
 
 function ownedBy(schema: SchemaModel, frameId: string): {
@@ -747,9 +794,11 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
       const applied = await designs.applyDesign(id, presentation, design);
       const warnings = [...built.warnings];
       if (slides.some((sl) => sl.layout)) {
+        // One read: placing a slide on its layout does not change what the next one needs.
         const fresh = (await graph(id)).schema;
         const frameList = slideFrames(fresh);
         const all = presentationLayouts(frameList, presentation);
+        const placements: LayoutPlacement[] = [];
         for (const [i, f] of frames.entries()) {
           const ref = slides[i]?.layout;
           if (!ref) continue;
@@ -762,9 +811,9 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
           }
           const fill = { ...(slides[i].fill ?? {}) } as Record<string, string | string[]>;
           if (slides[i].title && fill['title'] === undefined) fill['title'] = slides[i].title as string;
-          const now = (await graph(id)).schema;
-          await applyLayout(api, id, now, now.elements.find((e) => e.id === f.id) ?? f, hit, fill);
+          placements.push({ frame: f, layout: hit, fill });
         }
+        await applyLayouts(api, id, fresh, placements);
       }
       return {
         presentation,
@@ -838,9 +887,14 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
         return t ? [{ frame: f, template: t, titled: !!slides[i].title }] : [];
       });
       if (templated.length) await applyTemplates(id, fresh, templated);
-      for (const [i, f] of created.entries()) {
+      const placements = created.flatMap((f, i) => {
         const layout = layouts[i];
-        if (layout) await applyLayout(api, id, fresh, f, layout, (slides[i].fill ?? {}) as Record<string, string | string[]>);
+        return layout ? [{ frame: f, layout, fill: (slides[i].fill ?? {}) as Record<string, string | string[]> }] : [];
+      });
+      if (placements.length) {
+        // The links keep each frame's slide as it is now (applyOrder may have renumbered it).
+        if (after || templated.length) fresh = (await graph(id)).schema;
+        await applyLayouts(api, id, fresh, placements);
       }
       if (after || templated.length || layouts.some(Boolean)) fresh = (await graph(id)).schema;
       return { presentation: name, added: receipts(fresh, created.map((f) => f.id)), warnings: built.warnings };
