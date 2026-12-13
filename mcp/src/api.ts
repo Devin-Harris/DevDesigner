@@ -31,6 +31,16 @@ function forwardHeaders(): Record<string, string> {
   return secret && ip ? { 'X-DD-Client-Ip': ip, 'X-DD-Forward-Secret': secret } : {};
 }
 
+/** Writes (non-GET requests) made by one tool call, per async call chain (perf round 2, PM-3). */
+const currentCall = new AsyncLocalStorage<{ writes: number }>();
+
+/** Run `fn` counting the writes it sends; `writes()` reads the count so far. */
+export async function countingWrites<T>(fn: () => Promise<T>): Promise<{ result: T; writes: () => number }> {
+  const state = { writes: 0 };
+  const result = await currentCall.run(state, fn);
+  return { result, writes: () => state.writes };
+}
+
 /** Run `fn` with every API request it makes tagged with `tool`. */
 export function runWithTool<T>(tool: string, fn: () => T): T {
   return currentTool.run(tool, fn);
@@ -61,6 +71,8 @@ export interface ApiConfig {
   /** Base URL including the /api prefix, e.g. http://localhost:3000/api. */
   baseUrl: string;
   token: string;
+  /** Called when the API answers 401 (the token was revoked or expired). */
+  onUnauthorized?: () => void;
 }
 
 /**
@@ -100,6 +112,18 @@ export class DevDesignerApi {
   private imageBytes = 0;
 
   constructor(private readonly config: ApiConfig) {}
+
+  /** Bytes this client keeps cached (graph texts and images), for the session cache's budget. */
+  cacheBytes(): number {
+    let bytes = this.imageBytes;
+    for (const { text } of this.etags.values()) bytes += text.length;
+    return bytes;
+  }
+
+  /** Size of the cached body of a GET (0 when none), for the journal's byte cap. */
+  cachedBodyBytes(path: string): number {
+    return this.etags.get(path)?.text.length ?? 0;
+  }
 
   get<T>(path: string): Promise<T> {
     return this.request<T>('GET', path);
@@ -189,7 +213,12 @@ export class DevDesignerApi {
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    if (method !== 'GET') {
+      const call = currentCall.getStore();
+      if (call) call.writes++;
+    }
     const response = await this.send(method, path, body);
+    if (response.status === 401) this.config.onUnauthorized?.();
     if (method === 'GET' && response.status === 304) {
       const hit = this.etags.get(path);
       // Parse afresh: callers may mutate what they get back.

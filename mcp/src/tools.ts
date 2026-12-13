@@ -39,7 +39,7 @@ import {
   type SequenceMessageModel,
   type TableModel,
 } from '@devdesigner/shared';
-import { ApiError, runWithTool, type DevDesignerApi } from './api';
+import { ApiError, countingWrites, runWithTool, type DevDesignerApi } from './api';
 import { applySpec } from './apply';
 import { colorArg, describePalette, tableColorArg } from './colors';
 import { loadImage } from './images';
@@ -186,8 +186,7 @@ interface Hints {
 /** Tools whose writes are not recorded for undo (undo itself; new projects). */
 const UNJOURNALED = new Set(['undo_last_change', 'create_project']);
 
-export function registerTools(server: McpServer, api: DevDesignerApi): void {
-  const journal = new Journal();
+export function registerTools(server: McpServer, api: DevDesignerApi, journal: Journal = new Journal()): void {
   function tool<S extends z.ZodRawShape>(
     name: string,
     description: string,
@@ -215,9 +214,12 @@ export function registerTools(server: McpServer, api: DevDesignerApi): void {
         let before: ProjectGraphResponse['schema'] | undefined;
         const started = Date.now();
         let ok = true;
+        let writes = (): number => 0;
         try {
           if (track) before = (await graph(pid as string)).schema;
-          const result = await run(args as z.infer<z.ZodObject<S>>);
+          const call = await countingWrites(() => run(args as z.infer<z.ZodObject<S>>));
+          writes = call.writes;
+          const result = call.result;
           return isRich(result) ? { content: result.__rich } : text(result);
         } catch (err) {
           ok = false;
@@ -225,11 +227,19 @@ export function registerTools(server: McpServer, api: DevDesignerApi): void {
         } finally {
           // stderr only: stdout is the stdio MCP transport.
           process.stderr.write(`${JSON.stringify({ tool: name, ms: Date.now() - started, ok })}\n`);
-          if (track && before) {
+          // A call that sent no write (refused input, read-only path) changed nothing:
+          // no second graph read (perf round 2, PM-3).
+          if (track && before && writes() > 0) {
             try {
+              const path = `/projects/${pid as string}`;
+              const beforeBytes = api.cachedBodyBytes(path);
               const after = (await graph(pid as string)).schema;
               if (schemaChanged(before, after)) {
-                journal.push(pid as string, { tool: name, at: new Date().toISOString(), before, after });
+                journal.push(
+                  pid as string,
+                  { tool: name, at: new Date().toISOString(), before, after },
+                  beforeBytes + api.cachedBodyBytes(path),
+                );
               }
             } catch {
               // journaling is best-effort

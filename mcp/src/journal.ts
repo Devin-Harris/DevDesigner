@@ -28,14 +28,37 @@ export interface JournalEntry {
 
 const MAX_ENTRIES = 25;
 
+/**
+ * Per-project undo stacks, bounded (perf round 2, PM-3): at most 25 entries a project,
+ * the 8 most recently changed projects, and about 48 MB of snapshots in all; the oldest
+ * entries go first. A 1.4 MB graph used to keep up to 70 MB per project, and any
+ * number of projects.
+ */
 export class Journal {
-  private readonly stacks = new Map<string, JournalEntry[]>();
+  private readonly stacks = new Map<string, Array<JournalEntry & { bytes: number }>>();
+  private total = 0;
 
-  push(projectId: string, entry: JournalEntry): void {
+  constructor(
+    private readonly maxBytes = 48 * 1024 * 1024,
+    private readonly maxProjects = 8,
+  ) {}
+
+  /** `bytes`: the snapshots' approximate size (their JSON length). */
+  push(projectId: string, entry: JournalEntry, bytes = 0): void {
     const stack = this.stacks.get(projectId) ?? [];
-    stack.push(entry);
-    if (stack.length > MAX_ENTRIES) stack.shift();
+    // Most recently changed project last (eviction takes from the front).
+    this.stacks.delete(projectId);
+    stack.push({ ...entry, bytes });
+    this.total += bytes;
+    if (stack.length > MAX_ENTRIES) this.total -= stack.shift()!.bytes;
     this.stacks.set(projectId, stack);
+    while (this.stacks.size > this.maxProjects) this.dropProject(this.stacks.keys().next().value as string);
+    // Over budget: drop the oldest entries of the least recently changed projects first.
+    for (const [id, s] of this.stacks) {
+      while (this.total > this.maxBytes && s.length > (id === projectId ? 1 : 0)) this.total -= s.shift()!.bytes;
+      if (!s.length) this.stacks.delete(id);
+      if (this.total <= this.maxBytes) break;
+    }
   }
 
   list(projectId: string): readonly JournalEntry[] {
@@ -43,7 +66,19 @@ export class Journal {
   }
 
   pop(projectId: string): JournalEntry | undefined {
-    return this.stacks.get(projectId)?.pop();
+    const entry = this.stacks.get(projectId)?.pop();
+    if (entry) this.total -= entry.bytes;
+    return entry;
+  }
+
+  /** Approximate bytes held (for the remote session cache's budget). */
+  bytes(): number {
+    return this.total;
+  }
+
+  private dropProject(id: string): void {
+    for (const e of this.stacks.get(id) ?? []) this.total -= e.bytes;
+    this.stacks.delete(id);
   }
 }
 

@@ -1,12 +1,15 @@
 // Remote MCP over Streamable HTTP (stateless). `POST /mcp` with a JSON-RPC message and
 // `Authorization: Bearer dd_...`; the token is passed straight to the backend API, so
-// permissions are exactly the token owner's. A fresh server is built per request, so
-// nothing is shared between callers.
+// permissions are exactly the token owner's. A fresh MCP server is built per request;
+// the API client (its caches) and the undo journal are kept per token (SessionCache),
+// so nothing is shared between different tokens.
 
 import { createHash } from 'node:crypto';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { baseHeaders, DevDesignerApi, normalizeApiUrl, runWithCallerIp } from './api';
+import { gzipResponses } from './gzip-response';
+import { Journal } from './journal';
 import { createServer } from './server';
 
 const MAX_BODY_BYTES = 30 * 1024 * 1024; // room for a base64 image (5 MB file) and JSON overhead
@@ -56,6 +59,66 @@ class BoundedMap<V> extends Map<string, V> {
     super.set(key, value);
     while (this.size > this.max) this.delete(this.keys().next().value as string);
     return this;
+  }
+}
+
+/**
+ * One API client and undo journal per token (perf round 2, PM-2): every request used
+ * to build both afresh, so nothing was cached between calls (no 304s, no image cache)
+ * and undo was always empty. Keyed by the token's SHA-256, so callers never share one.
+ * Idle entries expire after 30 minutes, at most 200 are kept, and the least recently
+ * used go first when their caches together pass the byte budget. A 401 from the API or
+ * a refused token check drops the token's entry.
+ */
+export class SessionCache {
+  private readonly entries = new Map<string, { api: DevDesignerApi; journal: Journal; lastUsed: number }>();
+
+  constructor(
+    private readonly apiUrl: string,
+    private readonly maxEntries = 200,
+    private readonly idleMs = 30 * 60_000,
+    private readonly maxBytes = 512 * 1024 * 1024,
+  ) {}
+
+  get(token: string): { api: DevDesignerApi; journal: Journal } {
+    const key = hashOf(token);
+    const now = Date.now();
+    this.sweep(now);
+    let entry = this.entries.get(key);
+    if (entry) {
+      this.entries.delete(key);
+    } else {
+      entry = {
+        api: new DevDesignerApi({ baseUrl: this.apiUrl, token, onUnauthorized: () => this.drop(token) }),
+        journal: new Journal(),
+        lastUsed: now,
+      };
+    }
+    entry.lastUsed = now;
+    this.entries.set(key, entry);
+    while (this.entries.size > this.maxEntries) this.entries.delete(this.entries.keys().next().value as string);
+    return entry;
+  }
+
+  drop(token: string): void {
+    this.entries.delete(hashOf(token));
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  private sweep(now: number): void {
+    let bytes = 0;
+    for (const [key, e] of this.entries) {
+      if (now - e.lastUsed > this.idleMs) this.entries.delete(key);
+      else bytes += e.api.cacheBytes() + e.journal.bytes();
+    }
+    for (const [key, e] of this.entries) {
+      if (bytes <= this.maxBytes) break;
+      bytes -= e.api.cacheBytes() + e.journal.bytes();
+      this.entries.delete(key);
+    }
   }
 }
 
@@ -169,6 +232,7 @@ export function mcpHandler(options: {
   const badTokens = new BoundedMap<{ count: number; windowStart: number }>(10_000);
   const buckets = new BoundedMap<{ tokens: number; at: number }>(10_000);
   const perToken = new KeyedSemaphore(limits.perTokenConcurrent, limits.perTokenQueue);
+  const sessions = new SessionCache(options.apiUrl);
   let running = 0;
 
   const tokenOk = async (token: string): Promise<boolean> => {
@@ -251,6 +315,7 @@ export function mcpHandler(options: {
         return;
       }
       if (!ok) {
+        sessions.drop(token);
         noteBadToken(ip);
         rpcError(res, 401, -32001, 'Invalid or revoked API token.', { 'WWW-Authenticate': 'Bearer error="invalid_token"' });
         return;
@@ -280,7 +345,7 @@ export function mcpHandler(options: {
           rpcError(res, 400, -32700, `Invalid JSON body: ${(err as Error).message}`);
           return;
         }
-        await runWithCallerIp(ip, () => serve(req, res, body, token, options.apiUrl, limits.timeoutMs));
+        await runWithCallerIp(ip, () => serve(req, res, body, sessions.get(token), limits.timeoutMs));
       } finally {
         running--;
         release();
@@ -297,11 +362,13 @@ async function serve(
   req: IncomingMessage,
   res: ServerResponse,
   body: unknown,
-  token: string,
-  apiUrl: string,
+  session: { api: DevDesignerApi; journal: Journal },
   timeoutMs: number,
 ): Promise<void> {
-  const server = createServer(new DevDesignerApi({ baseUrl: apiUrl, token }));
+  // A fresh MCP server per message (the protocol layer is stateless); the token's API
+  // client and undo journal carry over between messages.
+  const server = createServer(session.api, session.journal);
+  gzipResponses(req, res);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

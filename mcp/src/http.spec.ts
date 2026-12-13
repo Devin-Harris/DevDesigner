@@ -1,6 +1,8 @@
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mcpHandler, type FrontDoorLimits } from './http';
+import { gunzipSync } from 'node:zlib';
+import { gzipResponses } from './gzip-response';
+import { mcpHandler, SessionCache, type FrontDoorLimits } from './http';
 
 const PING = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' });
 
@@ -45,6 +47,24 @@ describe('remote MCP front door (security round 2, DS-7)', () => {
     expect(verify).toHaveBeenCalledTimes(2);
   });
 
+  it('answers a large tools/list through the transport, gzipped', async () => {
+    await start();
+    const r = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer good-list',
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'Accept-Encoding': 'gzip',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-encoding')).toBe('gzip');
+    const json = (await r.json()) as { result: { tools: unknown[] } };
+    expect(json.result.tools.length).toBeGreaterThan(20);
+  });
+
   it('slows down an address that keeps trying bad tokens', async () => {
     await start({ badTokensPerMinute: 3 });
     for (let i = 0; i < 3; i++) expect(await post(`bad-${i}`)).toBe(401);
@@ -76,5 +96,49 @@ describe('remote MCP front door (security round 2, DS-7)', () => {
     expect(await post('good-x')).toBe(429);
     expect(await post('good-y')).not.toBe(429);
     slow.destroy();
+  });
+});
+
+describe('remote MCP sessions and gzip (perf round 2, PM-2 / PM-15)', () => {
+  it('keeps one API client per token and drops it on a 401', () => {
+    const sessions = new SessionCache('http://127.0.0.1:1/api', 2);
+    const a = sessions.get('tok-a');
+    expect(sessions.get('tok-a')).toBe(a);
+    expect(sessions.get('tok-b')).not.toBe(a);
+    sessions.drop('tok-a');
+    expect(sessions.get('tok-a')).not.toBe(a);
+    sessions.get('tok-c');
+    expect(sessions.size).toBe(2);
+  });
+
+  it('expires idle sessions', () => {
+    const sessions = new SessionCache('http://127.0.0.1:1/api', 10, 1000);
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const a = sessions.get('tok-a');
+    now.mockReturnValue(1_000_000 + 2000);
+    expect(sessions.get('tok-a')).not.toBe(a);
+    now.mockRestore();
+  });
+
+  it('gzips a large JSON answer when the caller accepts it', async () => {
+    const big = JSON.stringify({ data: 'x'.repeat(5000) });
+    const server = createServer((req, res) => {
+      gzipResponses(req, res);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(big);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as AddressInfo).port;
+    const raw = await new Promise<{ encoding?: string; body: Buffer }>((resolve) => {
+      request({ host: '127.0.0.1', port, headers: { 'Accept-Encoding': 'gzip' } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => resolve({ encoding: res.headers['content-encoding'], body: Buffer.concat(chunks) }));
+      }).end();
+    });
+    expect(raw.encoding).toBe('gzip');
+    expect(gunzipSync(raw.body).toString()).toBe(big);
+    expect(raw.body.length).toBeLessThan(big.length / 10);
+    await new Promise((r) => server.close(r));
   });
 });

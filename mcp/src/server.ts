@@ -4,6 +4,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { MCP_VERSION, type DevDesignerApi } from './api';
+import type { Journal } from './journal';
 import { registerResourcesAndPrompts, registerTools } from './tools';
 
 export const INSTRUCTIONS = [
@@ -27,12 +28,13 @@ export const INSTRUCTIONS = [
   "Mistakes: undo_last_change reverts the most recent change(s) this session made (list_changes shows them)."
 ].join('\n');
 
-export function createServer(api: DevDesignerApi): McpServer {
+/** `journal`: the undo history to use (a remote session keeps one per token; see http.ts). */
+export function createServer(api: DevDesignerApi, journal?: Journal): McpServer {
   const server = new McpServer(
     { name: 'devdesigner', version: MCP_VERSION },
     { instructions: INSTRUCTIONS },
   );
-  registerTools(server, api);
+  registerTools(server, api, journal);
   registerResourcesAndPrompts(server, api);
   return server;
 }
