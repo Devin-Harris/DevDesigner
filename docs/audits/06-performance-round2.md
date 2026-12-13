@@ -684,6 +684,14 @@ Also record:
 
 **RP0.3** Dev-only client counters (behind a flag): recomputes of `zoomedItems`, `slideViewLayers$` and `frameScrollExtents`, and `setSchema` calls per frame.
 
+> **Status (Wave 0, 2026-12-13):** RP0.2 and RP0.3 have shipped on `audit/perf-r2` (see CHANGELOG, Round 2 Wave 0):
+> - `eventLoop` on `/health/ready`;
+> - graph-cache counters on the admin Realtime page;
+> - the debug-level `SQL statements` log;
+> - `window.__ddPerf` behind `localStorage['dd.perfCounters']`.
+>
+> The RP0.1 baseline run is still open. Use the new counters when you run it.
+
 ### RP1 — Quick wins (each S; about 1 week total)
 
 **Server**

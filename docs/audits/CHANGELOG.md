@@ -370,6 +370,25 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - Editing a desktop sync remote to point at a different server without pasting a token now fails with a message asking for the token.
 - A collaborator with an edit link gets 403 on mirror-content (no client used it that way).
 
+### Performance (`audit/perf-r2`): RP0 measurement hooks
+- **RP0.2 (server):**
+  - `GET /api/health/ready` reports the last minute's event-loop delay (p50/p99/max ms).
+  - The graph cache counts hits, misses and 304s.
+  - The admin Realtime page shows both in a new "Server load" row.
+  - At `LOG_LEVEL=debug` (the dev default), each request logs how many SQL statements it ran. TypeORM `query` logging is turned on only to feed this counter; the SQL itself is not logged.
+- **RP0.3 (client):** in dev builds with `localStorage['dd.perfCounters'] = '1'`, `window.__ddPerf.counts` counts runs of `zoomedItems`, `slideViewLayers`, `frameScrollExtents` and `setSchema`. `__ddPerf.reset()` clears them. Production builds compile it to a no-op check.
+- **RP0.1 (baseline run): not done yet.** The harness needs the P0 "small" and "big" projects on a scratch backend. It is the first task of the perf pass, before RP1. Record the results in 06-performance-round2.md.
+
+### Verified
+- `npm run verify` passes: shared 222, server 374, MCP 59, desktop 24, client 420 tests; lint, cycles and the full build.
+- New specs:
+  - sanitizer hostile inputs (deep nesting, a 2 MB whitespace `url(`);
+  - sync remote origin change;
+  - mirror replacement quota;
+  - desktop Host allowlist (HTTP and socket handshake);
+  - `/_db` header stripping and rate limit;
+  - `DB_ADMIN_PASSWORD` length.
+
 ## Wave 1: identity, sessions, guest identity
 
 ### Security (`audit/security-r2`)
