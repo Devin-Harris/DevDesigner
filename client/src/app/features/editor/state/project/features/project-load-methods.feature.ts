@@ -20,6 +20,8 @@ function viewSlotsOf(projectId: string, schema: SchemaModel): Pick<ProjectState,
    };
 }
 
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 function messageOf(err: unknown): string {
    if (err && typeof err === 'object' && 'message' in err) {
       return String((err as { message: unknown }).message);
@@ -121,12 +123,16 @@ export function withProjectLoadMethods() {
                      token ? shareLinksApi.getShared(token) : projectsApi.getGraph(projectId)
                   );
                   if (store.projectId() !== projectId || store._queue.hasPendingWrites()) return;
-                  // The shared home view and theme library ride in the graph; the viewport is personal.
+                  // The shared home view and theme library ride in the graph; the viewport is
+                  // personal. Unchanged ones keep their current objects: the deck's layout
+                  // check reads a new theme array as an edit and would save it back.
+                  const home = graph.schema.home ?? null;
+                  const themes = graph.schema.themes ?? [];
                   patchState(store, {
                      schema: graph.schema,
-                     home: graph.schema.home ?? null,
-                     customThemes: graph.schema.themes ?? [],
-                     accessMode: graph.accessLevel,
+                     ...(sameJson(home, store.home()) ? {} : { home }),
+                     ...(sameJson(themes, store.customThemes()) ? {} : { customThemes: themes }),
+                     ...(graph.accessLevel === store.accessMode() ? {} : { accessMode: graph.accessLevel }),
                   });
                } catch {
                   // Offline again or refused: the next reconnect tries again.
