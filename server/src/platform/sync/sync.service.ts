@@ -33,6 +33,7 @@ import {
   normalizeRemoteUrl,
   RemoteClient,
   RemoteHttpError,
+  remoteOrigin,
   RemoteUnreachableError,
 } from './remote-client';
 import { SyncRelay } from './sync-relay';
@@ -200,6 +201,14 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
       }
     }
     const newToken = dto.token?.trim() || null;
+    // A saved token is only ever sent to the server it was entered for: otherwise
+    // anything that can call this API could repoint the remote and collect the token
+    // (security round 2, AU-3).
+    if (remoteOrigin(url).origin !== remoteOrigin(remote.url).origin && newToken === null) {
+      throw new BadRequestException(
+        'Enter the API token for the new server. The saved token is only sent to the server it was created for.',
+      );
+    }
     const connectionChanged = url !== remote.url || newToken !== null;
     if (connectionChanged) {
       const token = newToken ?? this.tokenOf(remote);
