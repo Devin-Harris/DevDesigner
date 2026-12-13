@@ -49,16 +49,17 @@ export class SyncForwardInterceptor implements NestInterceptor {
       );
     }
 
-    return from(this.forward(req, projectId, target)).pipe(
+    return from(this.forward(req, http.getResponse<Response>(), projectId, target)).pipe(
       mergeMap((result) => (result === LOCAL ? next.handle() : of(result))),
     );
   }
 
   private async forward(
     req: Request,
+    response: Response,
     projectId: string,
     target: { client: RemoteClient; clientId: string | null },
-  ): Promise<StreamableFile | typeof LOCAL> {
+  ): Promise<StreamableFile | typeof LOCAL | undefined> {
     let res;
     try {
       res = await target.client.forward({
@@ -66,6 +67,8 @@ export class SyncForwardInterceptor implements NestInterceptor {
         path: req.originalUrl.replace(/^\/api/, ''),
         body: requestBody(req),
         contentType: req.headers['content-type'],
+        // The page's cached graph tag (perf round 2, PS-1): the server answers 304, no body.
+        ifNoneMatch: req.method === 'GET' ? firstHeader(req.headers['if-none-match']) : undefined,
         clientId: target.clientId,
       });
     } catch (err) {
@@ -85,6 +88,14 @@ export class SyncForwardInterceptor implements NestInterceptor {
       throw new HttpException(body as Record<string, unknown>, res.status);
     }
     if (req.method !== 'GET') this.sync.afterForwardedWrite(projectId);
+    // Pass the server's cache validators on, so the page's next GET can revalidate.
+    for (const name of ['etag', 'cache-control'] as const) {
+      if (res.headers[name]) response.setHeader(name, res.headers[name]);
+    }
+    if (res.status === 304) {
+      response.status(304);
+      return undefined;
+    }
     // The route's own status code applies (both servers run the same routes).
     return new StreamableFile(res.body, {
       type: res.headers['content-type'] ?? 'application/json',
@@ -103,6 +114,10 @@ export class SyncForwardInterceptor implements NestInterceptor {
 
 /** Marker: handle the request locally after all. */
 const LOCAL = Symbol('local');
+
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 function requestBody(req: Request): Buffer | string | undefined {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined;

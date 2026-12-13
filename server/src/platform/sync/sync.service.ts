@@ -448,15 +448,22 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
       );
       return;
     }
-    await this.goLive(link, remote);
+    await this.goLive(link, remote, step !== 'none');
   }
 
-  /** In step with the server: live (auto-sync on) or paused (off: no forwarding, no relay). */
-  private async goLive(link: SyncLinkEntity, remote: SyncRemoteEntity): Promise<void> {
-    link.status = link.autoSync ? 'live' : 'paused';
-    link.lastError = null;
-    link.lastSyncedAt = new Date();
-    await this.save(link);
+  /**
+   * In step with the server: live (auto-sync on) or paused (off: no forwarding, no relay).
+   * A poll that found nothing to do and leaves the status as it was writes nothing
+   * (perf round 2, PS-16): the row used to be saved every 10 s per linked project.
+   */
+  private async goLive(link: SyncLinkEntity, remote: SyncRemoteEntity, changed = true): Promise<void> {
+    const status = link.autoSync ? 'live' : 'paused';
+    if (changed || link.status !== status || link.lastError !== null) {
+      link.status = status;
+      link.lastError = null;
+      link.lastSyncedAt = new Date();
+      await this.save(link);
+    }
     if (link.autoSync) this.relay.ensure(link.projectId, remote, this.tokenOf(remote));
     else this.relay.close(link.projectId);
   }

@@ -76,3 +76,58 @@ describe('SyncService.updateRemote', () => {
     expect(me).toHaveBeenCalledTimes(1);
   });
 });
+
+/** Perf round 2, PS-16: a poll that finds nothing to do writes nothing. */
+describe('SyncService poll', () => {
+  const remote = {
+    id: 'r1',
+    ownerId: 'u1',
+    name: 'Cloud',
+    url: 'https://cloud.example.com/api',
+    token: 'dd_stored',
+  } as SyncRemoteEntity;
+
+  function setup(link: Partial<SyncLinkEntity>, remoteRevision: number) {
+    const links = {
+      find: jest.fn().mockResolvedValue([
+        { projectId: 'p-poll', remoteId: 'r1', autoSync: true, lastError: null, ...link },
+      ]),
+      save: jest.fn((l: SyncLinkEntity) => Promise.resolve(l)),
+    };
+    const relay = { ensure: jest.fn(), close: jest.fn() };
+    const service = new SyncService(
+      { findOne: jest.fn().mockResolvedValue({ ...remote }) } as unknown as Repository<SyncRemoteEntity>,
+      links as unknown as Repository<SyncLinkEntity>,
+      {} as Repository<Project>,
+      {} as ProjectsService,
+      relay as unknown as SyncRelay,
+      new ConfigService({}),
+    );
+    (service as unknown as { cipher: TokenCipher }).cipher = new TokenCipher('');
+    const list = jest
+      .spyOn(RemoteClient.prototype, 'listProjects')
+      .mockResolvedValue([{ id: 'p-poll', revision: remoteRevision }] as never);
+    return { service, links, relay, list };
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('does not rewrite a live link that is in step with the server', async () => {
+    const { service, links, relay } = setup(
+      { status: 'live', mirroredRevision: 5, localRevisionAtMirror: 0 },
+      5,
+    );
+    await service.checkAll();
+    expect(links.save).not.toHaveBeenCalled();
+    expect(relay.ensure).toHaveBeenCalledWith('p-poll', expect.anything(), 'dd_stored');
+  });
+
+  it('still saves when the link comes back from offline', async () => {
+    const { service, links } = setup(
+      { status: 'offline', mirroredRevision: 5, localRevisionAtMirror: 0, lastError: 'down' },
+      5,
+    );
+    await service.checkAll();
+    expect(links.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'live', lastError: null }));
+  });
+});

@@ -4,8 +4,15 @@ import type { AddSyncRemoteDto, MergeChoice, MergeConflict, UpdateSyncRemoteDto,
 import { ApiClientService } from '../http/api-client.service';
 import { runtimeConfig } from '../config/runtime-config';
 
-/** How often link states (live / offline / conflict) are re-read while the app is open. */
+/** How often link states (live / offline / conflict) are re-read while the window is visible. */
 const POLL_MS = 5_000;
+/** Longest wait between polls after failures (perf round 2, PN-13). */
+const MAX_POLL_MS = 60_000;
+
+/** Same JSON = same value: a poll that found nothing new notifies no one. */
+function sameJson<T>(a: T, b: T): boolean {
+   return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
 
 /**
  * Desktop server-backed projects: the servers this install uses and which projects
@@ -17,20 +24,51 @@ export class SyncService {
    private readonly api = inject(ApiClientService);
 
    readonly enabled = runtimeConfig.desktop;
-   readonly remotes$ = signal<SyncRemoteResponse[]>([]);
+   readonly remotes$ = signal<SyncRemoteResponse[]>([], { equal: sameJson });
    /** The hosted server this build offers ready-made (null when the build has none). */
-   readonly defaultRemote$ = signal<SyncDefaultRemoteResponse | null>(null);
-   private readonly linkList = signal<SyncLinkResponse[]>([]);
+   readonly defaultRemote$ = signal<SyncDefaultRemoteResponse | null>(null, { equal: sameJson });
+   private readonly linkList = signal<SyncLinkResponse[]>([], { equal: sameJson });
    readonly links$ = computed(() => new Map(this.linkList().map((l) => [l.projectId, l])));
-   private timer: ReturnType<typeof setInterval> | null = null;
+   private timer: ReturnType<typeof setTimeout> | null = null;
+   private failures = 0;
+   private destroyed = false;
 
+   /**
+    * Perf round 2, PN-13: link states are polled only while the window is visible and a
+    * server is set up (no server, no links to watch), one endpoint per poll, with backoff
+    * after failures. Servers and the default server change only through this service,
+    * which re-reads everything after each change, and when the window comes back.
+    */
    constructor() {
       if (!this.enabled) return;
-      void this.refresh().catch(() => undefined);
-      this.timer = setInterval(() => void this.refresh().catch(() => undefined), POLL_MS);
+      const onVisible = (): void => {
+         if (document.visibilityState === 'visible') void this.refresh().catch(() => undefined);
+      };
+      document.addEventListener('visibilitychange', onVisible);
       inject(DestroyRef).onDestroy(() => {
-         if (this.timer) clearInterval(this.timer);
+         this.destroyed = true;
+         if (this.timer) clearTimeout(this.timer);
+         document.removeEventListener('visibilitychange', onVisible);
       });
+      void this.refresh()
+         .catch(() => undefined)
+         .finally(() => this.schedule());
+   }
+
+   private schedule(): void {
+      if (this.destroyed) return;
+      const delay = Math.min(POLL_MS * 2 ** this.failures, MAX_POLL_MS);
+      this.timer = setTimeout(() => void this.poll().finally(() => this.schedule()), delay);
+   }
+
+   private async poll(): Promise<void> {
+      if (document.visibilityState === 'hidden' || this.remotes$().length === 0) return;
+      try {
+         this.linkList.set(await firstValueFrom(this.api.get<SyncLinkResponse[]>('/sync/links')));
+         this.failures = 0;
+      } catch {
+         this.failures = Math.min(this.failures + 1, 4);
+      }
    }
 
    async refresh(): Promise<void> {
