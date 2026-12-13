@@ -2,7 +2,7 @@ import { promisify } from 'node:util';
 import { gzip as gzipCb } from 'node:zlib';
 import { Injectable, StreamableFile } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AccessLevel, GraphCacheStats, ProjectGraphResponse } from '@devdesigner/shared';
+import type { AccessLevel, GraphCacheStats, ProjectGraphResponse, UpdateViewportDto } from '@devdesigner/shared';
 import type { Request, Response } from 'express';
 import {
   etagMatches,
@@ -18,8 +18,11 @@ const GZIP_MIN_BYTES = 1024;
 
 interface Entry {
   projectId: string;
+  revision: number;
   json: Buffer;
   gzip?: Buffer;
+  /** A viewport saved since the body was built; patched in on the next read. */
+  viewport?: UpdateViewportDto;
 }
 
 /**
@@ -79,9 +82,10 @@ export class GraphCache {
     let entry = this.get(key);
     if (entry) this.counts.hits++;
     else this.counts.misses++;
+    if (entry?.viewport) this.applyViewport(key, entry);
     if (!entry) {
       const graph = await build();
-      entry = { projectId, json: Buffer.from(JSON.stringify(graph)) };
+      entry = { projectId, revision, json: Buffer.from(JSON.stringify(graph)) };
       // Only a body read at the still-current revision may be reused.
       if (projectRevision(projectId) === revision) this.set(key, entry);
     }
@@ -98,9 +102,32 @@ export class GraphCache {
     return new StreamableFile(entry.json, { type: 'application/json; charset=utf-8', length: entry.json.length });
   }
 
-  /** Drop every cached body of a project (viewport change, delete). */
+  /** Drop every cached body of a project (delete, replace). */
   invalidateProject(projectId: string): void {
     for (const [key, entry] of this.entries) if (entry.projectId === projectId) this.remove(key);
+  }
+
+  /**
+   * The project's saved viewport changed (it rides in the graph body but does not
+   * bump the revision). Cached bodies are kept and patched on their next read, which
+   * costs a parse + stringify instead of a rebuild (perf round 2, PS-4: every pan
+   * save used to evict them).
+   */
+  updateViewport(projectId: string, viewport: UpdateViewportDto): void {
+    for (const entry of this.entries.values()) {
+      if (entry.projectId === projectId) entry.viewport = { ...viewport };
+    }
+  }
+
+  private applyViewport(key: string, entry: Entry): void {
+    const graph = JSON.parse(entry.json.toString('utf8')) as ProjectGraphResponse;
+    Object.assign(graph.project, entry.viewport);
+    const json = Buffer.from(JSON.stringify(graph));
+    const delta = json.length - entry.json.length - (entry.gzip?.length ?? 0);
+    entry.json = json;
+    entry.gzip = undefined;
+    entry.viewport = undefined;
+    if (this.entries.get(key) === entry) this.account(delta);
   }
 
   private get(key: string): Entry | undefined {
@@ -115,8 +142,12 @@ export class GraphCache {
   private set(key: string, entry: Entry): void {
     const size = entry.json.length;
     if (this.maxBytes <= 0 || size > this.maxBytes / 4) return;
-    // Older revisions of this project can never be asked for again.
-    this.invalidateProject(entry.projectId);
+    // Older revisions of this project can never be asked for again; the same
+    // revision at another access level can (owner and link viewers), so it stays.
+    for (const [other, cached] of this.entries) {
+      if (cached.projectId === entry.projectId && cached.revision !== entry.revision) this.remove(other);
+    }
+    this.remove(key);
     this.entries.set(key, entry);
     this.account(size);
   }

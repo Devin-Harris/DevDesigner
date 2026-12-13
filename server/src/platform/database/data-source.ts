@@ -1,6 +1,9 @@
 import { DataSource, DataSourceOptions } from 'typeorm';
 import { TypeOrmLogger } from './typeorm-logger';
 
+/** How often `PRAGMA optimize` runs on the open connection. */
+const OPTIMIZE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 /**
  * TypeORM datasource options for the SQLite application database.
  *
@@ -35,6 +38,20 @@ export function buildDataSourceOptions(env: NodeJS.ProcessEnv = process.env): Da
       db.pragma('busy_timeout = 5000');
       db.pragma('cache_size = -32000');
       db.pragma('temp_store = MEMORY');
+      // Perf round 2, PS-15: cap the WAL file left after checkpoints (64 MB) and read
+      // through a memory map (256 MB) instead of copying pages into the heap.
+      db.pragma('journal_size_limit = 67108864');
+      db.pragma('mmap_size = 268435456');
+      // Keep planner statistics fresh: once at open (bounded work), then every 6 h,
+      // as SQLite recommends for long-lived connections.
+      db.pragma('optimize = 0x10002');
+      setInterval(() => {
+        try {
+          db.pragma('optimize');
+        } catch {
+          // closed or busy: next time
+        }
+      }, OPTIMIZE_INTERVAL_MS).unref();
     },
   };
 }

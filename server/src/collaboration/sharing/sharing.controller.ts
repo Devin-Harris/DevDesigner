@@ -20,6 +20,7 @@ import { CreateShareLinkDto } from './dto/create-share-link.dto';
 import { CallerScoped, ProjectAccess, Public, RequiresAccess, SessionOnly, type ResolvedProjectAccess } from '../access/access-policy';
 import { RateLimit } from '../../platform/throttle/rate-limit';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
+import { etagMatches, projectGraphTag, projectRevision } from '../../platform/http/project-revision';
 
 /**
  * Sharing routes (BUILD_INSTRUCTIONS.md section 5). Owner-only link management
@@ -76,9 +77,12 @@ export class SharingController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile | undefined> {
-    const { projectId, accessLevel } = await this.sharing.sharedAccess(token);
-    // Signed in (cookie session): remember the link for the projects dialog.
-    if (caller.userId && !caller.viaToken) void this.sharedWithMe.recordVisit(caller.userId, projectId, token);
+    const { projectId, accessLevel, linkId } = await this.sharing.sharedAccess(token, { track: false });
+    // A revalidation (304) is not a new open: no analytics event (perf round 2, PS-5).
+    const tag = projectGraphTag(projectId, accessLevel, projectRevision(projectId));
+    if (!etagMatches(req.headers['if-none-match'], tag)) this.sharing.trackOpened(projectId, accessLevel, token);
+    // Signed in (cookie session): remember the link for the projects dialog (throttled).
+    if (caller.userId && !caller.viaToken) void this.sharedWithMe.recordVisit(caller.userId, projectId, linkId, token);
     return this.graphs.respond(projectId, accessLevel, req, res, () => this.sharing.graphFor(projectId, accessLevel));
   }
 

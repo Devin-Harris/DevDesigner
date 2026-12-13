@@ -18,11 +18,12 @@ import { ShareLink } from './share-link.entity';
  */
 @Entity('shared_project_visits')
 @Index('uq_shared_project_visits_user_link', ['userId', 'shareLinkId'], { unique: true })
+// FK cascade on share-link delete (PS-12). The unique (userId, shareLinkId) covers userId lookups.
+@Index('idx_shared_project_visits_link', ['shareLinkId'])
 export class SharedProjectVisit {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index()
   @Column({ type: 'varchar' })
   userId!: string;
 

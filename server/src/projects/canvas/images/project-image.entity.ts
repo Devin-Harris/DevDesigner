@@ -20,11 +20,12 @@ import { Project } from '../../projects/project.entity';
  */
 @Entity('project_images')
 @Index('idx_project_images_hash', ['projectId', 'sha256'])
+// Media dedupe / reference checks by hash alone (PS-12). (projectId, sha256) covers projectId lookups.
+@Index('idx_project_images_sha', ['sha256'])
 export class ProjectImageEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index()
   @Column({ type: 'varchar' })
   projectId!: string;
 

@@ -18,11 +18,11 @@ import { IndexEntity } from '../indexes/index.entity';
  * to its tables; deleting a table cascades to its columns.
  */
 @Entity('tables')
+@Index('idx_tables_project_name', ['projectId', 'name'])
 export class TableEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index()
   @Column({ type: 'varchar' })
   projectId!: string;
 

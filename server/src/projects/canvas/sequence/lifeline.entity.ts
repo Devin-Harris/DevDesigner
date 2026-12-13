@@ -16,11 +16,11 @@ import { SequenceDiagramEntity } from './sequence-diagram.entity';
  * service also deletes any messages referencing a lifeline when it is removed.
  */
 @Entity('lifelines')
+@Index('idx_lifelines_project_order', ['projectId', 'orderIndex'])
 export class LifelineEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index()
   @Column({ type: 'varchar' })
   projectId!: string;
 

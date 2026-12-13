@@ -85,9 +85,21 @@ export class ProjectsService {
     if (!ownerId) {
       return [];
     }
+    // Summary columns only: themesJson and the rest stay out of the dashboard list
+    // (perf round 2, PS-8). Express already adds a weak ETag to the response.
     const rows = await this.projects.find({
       where: { archived, ownerId },
       order: { updatedAt: 'DESC' },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        archived: true,
+        type: true,
+        createdAt: true,
+        updatedAt: true,
+        revision: true,
+      },
     });
     return rows.map((row) => toProjectSummary(row));
   }
@@ -140,7 +152,7 @@ export class ProjectsService {
       throw new NotFoundException(`Project ${id} not found.`);
     }
     // The viewport rides in the graph body but does not bump the revision.
-    this.graphCache.invalidateProject(id);
+    this.graphCache.updateViewport(id, { viewportX: dto.viewportX, viewportY: dto.viewportY, zoom: dto.zoom });
   }
 
   /** Set (or clear, with `home: null`) the project's shared home view and tell collaborators. */

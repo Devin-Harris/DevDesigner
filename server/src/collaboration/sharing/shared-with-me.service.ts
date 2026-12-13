@@ -8,7 +8,11 @@ import { In, Repository } from 'typeorm';
 import { Project } from '../../projects/projects/project.entity';
 import { ShareLink } from './share-link.entity';
 import { SharedProjectVisit } from './shared-project-visit.entity';
-import { hashShareToken, ShareTokenSealer } from './share-token';
+import { ShareTokenSealer } from './share-token';
+import { TouchThrottle } from '../../platform/analytics/touch-throttle';
+
+/** How often one user's visit through one link is re-recorded. */
+const VISIT_TOUCH_INTERVAL_MS = 10 * 60_000;
 
 /**
  * "Shared with me": remembers which share links a signed-in user has opened so the
@@ -18,6 +22,7 @@ import { hashShareToken, ShareTokenSealer } from './share-token';
 export class SharedWithMeService {
   private readonly logger = new Logger(SharedWithMeService.name);
   private readonly sealer: ShareTokenSealer;
+  private readonly visitThrottle = new TouchThrottle(VISIT_TOUCH_INTERVAL_MS);
 
   constructor(
     @InjectRepository(SharedProjectVisit)
@@ -38,23 +43,20 @@ export class SharedWithMeService {
    * The owner opening their own link is not recorded. Never throws: remembering
    * the link must not break opening it.
    */
-  async recordVisit(userId: string, projectId: string, token: string): Promise<void> {
+  async recordVisit(userId: string, projectId: string, linkId: string, token: string): Promise<void> {
+    // At most one write per (user, link) every 10 minutes: each reload and 304
+    // revalidation used to cost 3 SELECTs and an UPDATE (perf round 2, PS-5).
+    if (!this.visitThrottle.take(`${userId}:${linkId}`)) return;
     try {
       const project = await this.projects.findOne({ where: { id: projectId }, select: { id: true, ownerId: true } });
       if (!project || project.ownerId === userId) return;
-      const link = await this.shareLinks.findOne({ where: { tokenHash: hashShareToken(token) }, select: { id: true } });
-      if (!link) return;
-      const existing = await this.visits.findOne({ where: { userId, shareLinkId: link.id } });
-      if (existing) {
-        await this.visits.update({ id: existing.id }, { lastOpenedAt: new Date() });
-      } else {
-        await this.visits.insert({
-          userId,
-          shareLinkId: link.id,
-          tokenSealed: this.sealer.seal(token),
-          lastOpenedAt: new Date(),
-        });
-      }
+      await this.visits
+        .createQueryBuilder()
+        .insert()
+        .values({ userId, shareLinkId: linkId, tokenSealed: this.sealer.seal(token), lastOpenedAt: new Date() })
+        .orUpdate(['lastOpenedAt'], ['userId', 'shareLinkId'])
+        .updateEntity(false)
+        .execute();
     } catch (err) {
       this.logger.warn({ err }, 'Could not record shared project visit');
     }

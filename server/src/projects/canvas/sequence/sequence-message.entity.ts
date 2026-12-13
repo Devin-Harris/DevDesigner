@@ -18,11 +18,11 @@ import { SequenceDiagramEntity } from './sequence-diagram.entity';
  * (and the parent project).
  */
 @Entity('sequence_messages')
+@Index('idx_sequence_messages_project_y', ['projectId', 'y'])
 export class SequenceMessageEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index()
   @Column({ type: 'varchar' })
   projectId!: string;
 

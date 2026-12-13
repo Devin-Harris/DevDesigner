@@ -109,6 +109,28 @@ describe('ProjectsController graph ETag + graph cache', () => {
     expect(service.getGraph).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps both access levels of one revision cached (PS-4)', async () => {
+    const view = { projectId: 'p', accessLevel: 'VIEW' } as const;
+    await controller.get(owner, req(), res());
+    await controller.get(view, req(), res());
+    await controller.get(owner, req(), res());
+    await controller.get(view, req(), res());
+    expect(service.getGraph).toHaveBeenCalledTimes(2);
+    expect(cache.size).toBe(2);
+  });
+
+  it('patches a saved viewport into cached bodies instead of rebuilding (PS-4)', async () => {
+    await controller.get(owner, req(undefined, true), res());
+    cache.updateViewport('p', { viewportX: 10, viewportY: -20, zoom: 1.5 });
+    const plain = res();
+    const parsed = JSON.parse((await body(await controller.get(owner, req(), plain))).toString());
+    expect(parsed.project).toMatchObject({ viewportX: 10, viewportY: -20, zoom: 1.5, name: graph.project.name });
+    const zipped = res();
+    const z = JSON.parse(gunzipSync(await body(await controller.get(owner, req(undefined, true), zipped))).toString());
+    expect(z.project.zoom).toBe(1.5);
+    expect(service.getGraph).toHaveBeenCalledTimes(1);
+  });
+
   it('is bounded by bytes and can be invalidated per project', async () => {
     const small = cacheOf(20_000);
     const c = new ProjectsController(service as unknown as ProjectsService, small, new ConfigService({}));

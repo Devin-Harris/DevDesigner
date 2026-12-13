@@ -28,11 +28,13 @@ import { Project } from '../../projects/project.entity';
  * cascades to its elements.
  */
 @Entity('elements')
+@Index('idx_elements_project_z', ['projectId', 'zIndex'])
+// Image-element lookups by file (admin orphan scans, pruning); most rows have none (PS-3).
+@Index('idx_elements_file', ['fileId'], { where: '"fileId" IS NOT NULL' })
 export class ElementEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Index()
   @Column({ type: 'varchar' })
   projectId!: string;
 

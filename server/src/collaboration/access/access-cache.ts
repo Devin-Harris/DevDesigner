@@ -69,6 +69,8 @@ export class TtlLru<K, V> {
 
 /** What a share token grants, as cached (expiry is re-checked on every read). */
 export interface CachedShareLink {
+  /** share_links.id: lets the shared-with-me visit skip re-hashing the token (PS-5). */
+  id: string;
   projectId: string;
   accessLevel: 'EDIT' | 'VIEW';
   expiresAt: number | null;

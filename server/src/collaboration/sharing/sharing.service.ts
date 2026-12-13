@@ -133,7 +133,10 @@ export class SharingService implements OnModuleInit {
    * Resolve a token to its project and the level it grants there, without loading
    * the graph (conditional GET /shared/:token). Throws like getSharedGraph.
    */
-  async sharedAccess(token: string): Promise<{ projectId: string; accessLevel: AccessLevel }> {
+  async sharedAccess(
+    token: string,
+    options: { track?: boolean } = {},
+  ): Promise<{ projectId: string; accessLevel: AccessLevel; linkId: string }> {
     const link = await this.access.shareLink(token);
     if (!link || link.revoked) {
       throw new NotFoundException('This share link is no longer valid.');
@@ -142,9 +145,13 @@ export class SharingService implements OnModuleInit {
       throw new NotFoundException('This share link has expired.');
     }
     const accessLevel = await this.access.assertCanRead(link.projectId, null, token);
-    // Counted once per link and client per hour by the analytics listener (also share_links.useCount).
-    track(this.events, 'share.opened', { access: accessLevel }, { projectId: link.projectId, principal: { shareToken: token } });
-    return { projectId: link.projectId, accessLevel };
+    if (options.track !== false) this.trackOpened(link.projectId, accessLevel, token);
+    return { projectId: link.projectId, accessLevel, linkId: link.id };
+  }
+
+  /** Counted once per link and client per hour by the analytics listener (also share_links.useCount). */
+  trackOpened(projectId: string, accessLevel: AccessLevel, token: string): void {
+    track(this.events, 'share.opened', { access: accessLevel }, { projectId, principal: { shareToken: token } });
   }
 
   private toResponse(link: ShareLink, token = this.displayToken(link)): ShareLinkResponse {

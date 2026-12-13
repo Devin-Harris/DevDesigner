@@ -184,6 +184,7 @@ export class AccessService {
       (isHashedShareToken(token) ? null : await this.shareLinks.findOne({ where: { tokenHash: token } }));
     const link: CachedShareLink | null = row
       ? {
+          id: row.id,
           projectId: row.projectId,
           accessLevel: row.accessLevel as 'EDIT' | 'VIEW',
           expiresAt: row.expiresAt ? row.expiresAt.getTime() : null,
