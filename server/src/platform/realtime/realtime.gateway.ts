@@ -561,8 +561,15 @@ export class RealtimeGateway
     if (user) {
       const profile = await this.auth.me(user.id);
       // Never fall back to the email: the roster goes to every guest in the room.
+      const chosen = profile?.displayName?.trim();
+      // The roster's role comes from isOwner; a collaborator can't take the owner's label
+      // as a display name (security round 2, AZ-12).
       const name =
-        profile?.displayName?.trim() || (accessLevel === 'OWNER' ? 'Owner' : 'Collaborator');
+        chosen && (accessLevel === 'OWNER' || chosen.toLowerCase() !== 'owner')
+          ? chosen
+          : accessLevel === 'OWNER'
+            ? 'Owner'
+            : 'Collaborator';
       return { id: socketId, name, color, accessLevel, isOwner: accessLevel === 'OWNER' };
     }
     const guestNumber = this.nextGuestNumber(projectId);

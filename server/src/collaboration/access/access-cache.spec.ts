@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { Repository } from 'typeorm';
@@ -72,19 +72,19 @@ describe('AccessService with the access cache', () => {
     expect(await access.resolveProjectAccess('p1', null, 'tok')).toBe('EDIT');
     links.set(hashShareToken('tok'), { ...links.get(hashShareToken('tok')), revokedAt: new Date() });
     cache.onAccessRevoked({ projectId: 'p1', token: 'tok' });
-    await expect(access.resolveProjectAccess('p1', null, 'tok')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(access.resolveProjectAccess('p1', null, 'tok')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('ownership moves and deletes take effect at once (access.revoked without a token)', async () => {
     expect(await access.resolveProjectAccess('p1', 'u1')).toBe('OWNER');
     projects.set('p1', { id: 'p1', ownerId: 'u2' });
     cache.onAccessRevoked({ projectId: 'p1' });
-    await expect(access.resolveProjectAccess('p1', 'u1')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(access.resolveProjectAccess('p1', 'u1')).rejects.toBeInstanceOf(NotFoundException);
     expect(await access.resolveProjectAccess('p1', 'u2')).toBe('OWNER');
   });
 
   it('a link created after an unknown-token lookup is picked up (access.changed)', async () => {
-    await expect(access.resolveProjectAccess('p1', null, 'new')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(access.resolveProjectAccess('p1', null, 'new')).rejects.toBeInstanceOf(NotFoundException);
     links.set(hashShareToken('new'), { tokenHash: hashShareToken('new'), projectId: 'p1', accessLevel: 'VIEW', revokedAt: null, expiresAt: null });
     cache.onAccessChanged({ projectId: 'p1', token: 'new' });
     expect(await access.resolveProjectAccess('p1', null, 'new')).toBe('VIEW');
@@ -100,7 +100,7 @@ describe('AccessService with the access cache', () => {
     });
     expect(await access.resolveProjectAccess('p1', null, 'soon')).toBe('VIEW');
     await new Promise((r) => setTimeout(r, 60));
-    await expect(access.resolveProjectAccess('p1', null, 'soon')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(access.resolveProjectAccess('p1', null, 'soon')).rejects.toBeInstanceOf(NotFoundException);
     expect(linkRepo.findOne).toHaveBeenCalledTimes(1);
   });
 
@@ -111,7 +111,7 @@ describe('AccessService with the access cache', () => {
     expect(await access.resolveProjectAccess('p1', null, 'tok')).toBe('EDIT');
     // ...but a fresh re-check does not.
     await expect(access.resolveProjectAccess('p1', null, 'tok', { fresh: true })).rejects.toBeInstanceOf(
-      ForbiddenException,
+      NotFoundException,
     );
   });
 

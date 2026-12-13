@@ -102,13 +102,13 @@ describe('ProjectAccessGuard', () => {
 
   it('refuses a child id from a project the caller cannot access (cross-project id)', async () => {
     const { ctx, req } = context('write', 'table', { tableId: 'tableB' }, {}, { id: 'alice' });
-    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(NotFoundException);
     expect(req.projectAccess).toBeUndefined();
   });
 
   it("refuses an EDIT link for project A on project B's child", async () => {
     const { ctx } = context('write', 'table', { tableId: 'tableB' }, { 'x-share-token': 'edit-A' });
-    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('answers 404 for an unknown child id or project', async () => {
@@ -122,7 +122,7 @@ describe('ProjectAccessGuard', () => {
 
   it('refuses a stranger with no link', async () => {
     const { ctx } = context('read', 'project', { projectId: 'A' }, {}, { id: 'mallory' });
-    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('lets a VIEW link read but not write', async () => {
@@ -146,12 +146,12 @@ describe('ProjectAccessGuard', () => {
   it('refuses revoked and expired links', async () => {
     for (const token of ['revoked-A', 'expired-A']) {
       const { ctx } = context('read', 'project', { projectId: 'A' }, { 'x-share-token': token });
-      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(NotFoundException);
     }
   });
 
   it('refuses a link for another project', async () => {
     const { ctx } = context('read', 'project', { projectId: 'B' }, { 'x-share-token': 'edit-A' });
-    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(NotFoundException);
   });
 });

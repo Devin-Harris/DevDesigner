@@ -64,10 +64,10 @@ export class TablesService {
     dto: UpdateTableDto,
   ): Promise<TableModel> {
     await this.access.assertIdsInProject('element', [dto.slideId], projectId);
-    const table = await this.findOrThrow(tableId);
+    const table = await this.findOrThrow(projectId, tableId);
     applyTablePatch(table, dto);
     await this.tables.save(table);
-    const model = await this.getModel(tableId);
+    const model = await this.getModel(projectId, tableId);
     this.realtime.emit(projectId, { kind: 'table.updated', table: model });
     return model;
   }
@@ -77,7 +77,7 @@ export class TablesService {
     tableId: string,
     dto: UpdatePositionDto,
   ): Promise<void> {
-    const result = await this.tables.update({ id: tableId }, { x: dto.x, y: dto.y });
+    const result = await this.tables.update({ id: tableId, projectId }, { x: dto.x, y: dto.y });
     if (!result.affected) {
       throw new NotFoundException(`Table ${tableId} not found.`);
     }
@@ -94,16 +94,16 @@ export class TablesService {
     tableId: string,
   ): Promise<void> {
     // Columns (and any relationships referencing them) cascade via FK.
-    const result = await this.tables.delete({ id: tableId });
+    const result = await this.tables.delete({ id: tableId, projectId });
     if (!result.affected) {
       throw new NotFoundException(`Table ${tableId} not found.`);
     }
     this.realtime.emit(projectId, { kind: 'table.deleted', tableId });
   }
 
-  private async getModel(tableId: string): Promise<TableModel> {
+  private async getModel(projectId: string, tableId: string): Promise<TableModel> {
     const table = await this.tables.findOne({
-      where: { id: tableId },
+      where: { id: tableId, projectId },
       relations: { columns: true, indexes: true },
     });
     if (!table) {
@@ -112,8 +112,9 @@ export class TablesService {
     return toTableModel(table);
   }
 
-  private async findOrThrow(tableId: string): Promise<TableEntity> {
-    const table = await this.tables.findOne({ where: { id: tableId } });
+  /** Scoped to the guard-resolved project, never by id alone (security round 2, AZ-4). */
+  private async findOrThrow(projectId: string, tableId: string): Promise<TableEntity> {
+    const table = await this.tables.findOne({ where: { id: tableId, projectId } });
     if (!table) {
       throw new NotFoundException(`Table ${tableId} not found.`);
     }

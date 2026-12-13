@@ -33,7 +33,7 @@ export class ColumnsService {
     tableId: string,
     dto: CreateColumnDto,
   ): Promise<ColumnModel> {
-    const table = await this.tables.findOne({ where: { id: tableId } });
+    const table = await this.tables.findOne({ where: { id: tableId, projectId } });
     if (!table) {
       throw new NotFoundException(`Table ${tableId} not found.`);
     }
@@ -62,7 +62,7 @@ export class ColumnsService {
     columnId: string,
     dto: UpdateColumnDto,
   ): Promise<ColumnModel> {
-    const column = await this.findOrThrow(columnId);
+    const column = await this.findOrThrow(projectId, columnId);
     applyColumnPatch(column, dto);
     const saved = await this.columns.save(column);
     const model = toColumnModel(saved);
@@ -103,17 +103,18 @@ export class ColumnsService {
     projectId: string,
     columnId: string,
   ): Promise<void> {
-    const column = await this.findOrThrow(columnId);
+    const column = await this.findOrThrow(projectId, columnId);
     const tableId = column.tableId;
-    const result = await this.columns.delete({ id: columnId });
+    const result = await this.columns.delete({ id: columnId, tableId });
     if (!result.affected) {
       throw new NotFoundException(`Column ${columnId} not found.`);
     }
     this.realtime.emit(projectId, { kind: 'column.deleted', tableId, columnId });
   }
 
-  private async findOrThrow(columnId: string): Promise<ColumnEntity> {
-    const column = await this.columns.findOne({ where: { id: columnId } });
+  /** Scoped to the guard-resolved project through its table (security round 2, AZ-4). */
+  private async findOrThrow(projectId: string, columnId: string): Promise<ColumnEntity> {
+    const column = await this.columns.findOne({ where: { id: columnId, table: { projectId } } });
     if (!column) {
       throw new NotFoundException(`Column ${columnId} not found.`);
     }

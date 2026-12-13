@@ -47,9 +47,9 @@ describe('AccessService', () => {
     expect(projects.findOne).toHaveBeenCalledWith({ where: { id: 'p1' } });
   });
 
-  it('readProject applies the same rules (403 for a stranger)', async () => {
+  it('readProject applies the same rules (404 for a stranger)', async () => {
     projects.findOne.mockResolvedValue({ id: 'p1', ownerId: 'u1' });
-    await expect(service.readProject('p1', 'u2')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.readProject('p1', 'u2')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('grants nothing on an ownerless (quarantined) project, links included (security M-1)', async () => {
@@ -61,8 +61,8 @@ describe('AccessService', () => {
       revokedAt: null,
       expiresAt: null,
     });
-    await expect(service.resolveProjectAccess('p1', null)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.resolveProjectAccess('p1', 'u1', 't')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.resolveProjectAccess('p1', null)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.resolveProjectAccess('p1', 'u1', 't')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('grants OWNER to the project owner', async () => {
@@ -73,7 +73,7 @@ describe('AccessService', () => {
   it('rejects a non-owner with no token', async () => {
     projects.findOne.mockResolvedValue({ id: 'p1', ownerId: 'u1' });
     await expect(service.resolveProjectAccess('p1', 'u2')).rejects.toBeInstanceOf(
-      ForbiddenException,
+      NotFoundException,
     );
   });
 
@@ -99,7 +99,7 @@ describe('AccessService', () => {
       expiresAt: null,
     });
     await expect(service.resolveProjectAccess('p1', null, 't')).rejects.toBeInstanceOf(
-      ForbiddenException,
+      NotFoundException,
     );
   });
 
@@ -113,7 +113,7 @@ describe('AccessService', () => {
       expiresAt: new Date(Date.now() - 1000),
     });
     await expect(service.resolveProjectAccess('p1', null, 't')).rejects.toBeInstanceOf(
-      ForbiddenException,
+      NotFoundException,
     );
   });
 
@@ -127,7 +127,7 @@ describe('AccessService', () => {
       expiresAt: null,
     });
     await expect(service.resolveProjectAccess('p1', null, 't')).rejects.toBeInstanceOf(
-      ForbiddenException,
+      NotFoundException,
     );
   });
 

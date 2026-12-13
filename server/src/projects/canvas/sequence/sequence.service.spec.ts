@@ -19,6 +19,10 @@ describe('SequenceService project scoping', () => {
     findOne: jest.fn(async ({ where }: { where: { id: string; projectId: string } }) => (where.projectId === 'A' && where.id === 'l1' ? rows.lifeline : null)),
     update: jest.fn(async ({ projectId }: { projectId: string }) => ({ affected: projectId === 'A' ? 1 : 0 })),
     save: jest.fn(),
+    // Lifelines l1 and l2 are in diagram d1; l3 is in another diagram of the same project.
+    count: jest.fn(async ({ where }: { where: { id: { _value: string[] }; diagramId: string; projectId: string } }) =>
+      where.id._value.filter((id) => where.projectId === 'A' && where.diagramId === 'd1' && (id === 'l1' || id === 'l2')).length,
+    ),
   };
   const messages = { create: jest.fn((v) => v), save: jest.fn(async (v) => ({ id: 'm1', ...v })) };
   const access = { assertIdsInProject: jest.fn() };
@@ -44,12 +48,16 @@ describe('SequenceService project scoping', () => {
     expect(realtime.emit).not.toHaveBeenCalled();
   });
 
-  it('refuses a message whose endpoints are not lifelines of the project (security L-7)', async () => {
-    access.assertIdsInProject.mockRejectedValue(new BadRequestException('Lifeline x is not part of this project.'));
+  it('refuses a message whose endpoints are not lifelines of its diagram (security L-7, round 2 AZ-12)', async () => {
     await expect(
       service.createMessage('A', { diagramId: 'd1', fromLifelineId: 'l1', toLifelineId: 'foreign', y: 0 }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(access.assertIdsInProject).toHaveBeenCalledWith('lifeline', ['l1', 'foreign'], 'A');
+    await expect(
+      service.createMessage('A', { diagramId: 'd1', fromLifelineId: 'l1', toLifelineId: 'l3', y: 0 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(messages.save).not.toHaveBeenCalled();
+    await expect(
+      service.createMessage('A', { diagramId: 'd1', fromLifelineId: 'l1', toLifelineId: 'l2', y: 0 }),
+    ).resolves.toBeDefined();
   });
 });

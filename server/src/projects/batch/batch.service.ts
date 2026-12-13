@@ -269,7 +269,11 @@ export class BatchService {
       await persistChanged(m, ColumnEntity, columnRows.values());
 
       const indexRows = track(await loadViaTable(IndexEntity, indexPatches.map((p) => p.id), 'index(es)'));
-      for (const p of indexPatches) applyIndexPatch(indexRows.get(p.id)!.row, p.dto);
+      for (const p of indexPatches) {
+        const row = indexRows.get(p.id)!.row;
+        if (p.dto.columnIds) await assertInParent(m, ColumnEntity, p.dto.columnIds, { tableId: row.tableId }, `indexes[${p.id}]: an index can only use columns of its own table.`);
+        applyIndexPatch(row, p.dto);
+      }
       await persistChanged(m, IndexEntity, indexRows.values());
 
       const elementRows = track(await load(ElementEntity, elementPatches.map((p) => p.id), 'element(s)'));
@@ -291,6 +295,13 @@ export class BatchService {
       const messageRows = track(await load(SequenceMessageEntity, messagePatches.map((p) => p.id), 'message(s)'));
       for (const p of messagePatches) {
         const msg = messageRows.get(p.id)!.row;
+        await assertInParent(
+          m,
+          LifelineEntity,
+          [p.dto.fromLifelineId, p.dto.toLifelineId],
+          { diagramId: msg.diagramId, projectId },
+          `messages[${p.id}]: a message can only connect participants of its own diagram.`,
+        );
         applyMessagePatch(msg, p.dto);
         if (p.y !== undefined) msg.y = p.y;
       }
@@ -431,4 +442,21 @@ function patchMutations(rows: {
   each(rows.messageRows, toSequenceMessageModel, (r, c) => ({ kind: 'message.patched', messageId: r.id, ...c }));
   each(rows.relRows, toRelationshipModel, (r, c) => ({ kind: 'relationship.patched', relationshipId: r.id, ...c }));
   return out;
+}
+
+/**
+ * Every id (undefined ones skipped) must be a row under `parent` (security round 2,
+ * AZ-12: index columns within the index's table, message ends within its diagram).
+ */
+async function assertInParent<T extends ObjectLiteral>(
+  m: EntityManager,
+  target: EntityTarget<T>,
+  ids: ReadonlyArray<string | undefined>,
+  parent: Record<string, string>,
+  message: string,
+): Promise<void> {
+  const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+  if (!wanted.length) return;
+  const found = await m.getRepository(target).count({ where: { id: In(wanted), ...parent } as never });
+  if (found !== wanted.length) throw new BadRequestException(message);
 }

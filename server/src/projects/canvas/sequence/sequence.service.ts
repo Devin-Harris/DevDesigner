@@ -1,7 +1,7 @@
 import { clientId } from '../../common/client-id';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import type {
   LifelineModel,
   SequenceDiagramModel,
@@ -184,7 +184,7 @@ export class SequenceService {
     if (dto.style !== 'break' && dto.fromLifelineId === dto.toLifelineId) {
       throw new BadRequestException('A message must go between two different participants.');
     }
-    await this.access.assertIdsInProject('lifeline', [dto.fromLifelineId, dto.toLifelineId], projectId);
+    await this.assertLifelinesInDiagram([dto.fromLifelineId, dto.toLifelineId], dto.diagramId, projectId);
     const entity = this.messages.create({
       ...(await clientId(this.messages, dto.id, 'Message')),
       projectId,
@@ -211,8 +211,8 @@ export class SequenceService {
     messageId: string,
     dto: UpdateSequenceMessageDto,
   ): Promise<SequenceMessageModel> {
-    await this.access.assertIdsInProject('lifeline', [dto.fromLifelineId, dto.toLifelineId], projectId);
     const entity = await this.messageOrThrow(projectId, messageId);
+    await this.assertLifelinesInDiagram([dto.fromLifelineId, dto.toLifelineId], entity.diagramId, projectId);
     applyMessagePatch(entity, dto);
     const saved = await this.messages.save(entity);
     const model = toSequenceMessageModel(saved);
@@ -241,6 +241,23 @@ export class SequenceService {
       throw new NotFoundException(`Message ${messageId} not found.`);
     }
     this.realtime.emit(projectId, { kind: 'message.deleted', messageId });
+  }
+
+  /**
+   * A message runs between participants of its own diagram, not any participant in the
+   * project (security round 2, AZ-12).
+   */
+  private async assertLifelinesInDiagram(
+    ids: ReadonlyArray<string | undefined>,
+    diagramId: string,
+    projectId: string,
+  ): Promise<void> {
+    const wanted = [...new Set(ids.filter((id): id is string => !!id))];
+    if (!wanted.length) return;
+    const found = await this.lifelines.count({ where: { id: In(wanted), diagramId, projectId } });
+    if (found !== wanted.length) {
+      throw new BadRequestException('A message can only connect participants of its own diagram.');
+    }
   }
 
   private async diagramOrThrow(projectId: string, id: string): Promise<SequenceDiagramEntity> {

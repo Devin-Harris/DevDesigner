@@ -97,7 +97,7 @@ describe('ElementsService', () => {
 
   it('broadcasts element.moved on a position update', async () => {
     await service.updatePosition('p1', 'el1', { x: 42, y: 7 });
-    expect(elements.update).toHaveBeenCalledWith({ id: 'el1' }, { x: 42, y: 7 });
+    expect(elements.update).toHaveBeenCalledWith({ id: 'el1', projectId: 'p1' }, { x: 42, y: 7 });
     expect(realtime.emit).toHaveBeenCalledWith('p1', {
       kind: 'element.moved',
       elementId: 'el1',
@@ -109,7 +109,7 @@ describe('ElementsService', () => {
 
   it('broadcasts element.deleted on remove', async () => {
     await service.remove('p1', 'el1');
-    expect(elements.delete).toHaveBeenCalledWith({ id: 'el1' });
+    expect(elements.delete).toHaveBeenCalledWith({ id: 'el1', projectId: 'p1' });
     expect(realtime.emit).toHaveBeenCalledWith('p1', {
       kind: 'element.deleted',
       elementId: 'el1',

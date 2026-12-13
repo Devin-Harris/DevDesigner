@@ -148,7 +148,7 @@ export class ElementsService {
     dto: UpdateElementDto,
   ): Promise<CanvasElementModel> {
     await this.access.assertRefsInProject(elementRefs(dto), projectId);
-    const element = await this.findOrThrow(elementId);
+    const element = await this.findOrThrow(projectId, elementId);
     if (element.type === 'embed' && dto.text !== undefined) {
       assertEmbedUrl(dto.text);
     }
@@ -180,7 +180,7 @@ export class ElementsService {
     if (dto.points !== undefined) {
       patch.pointsJson = JSON.stringify(dto.points);
     }
-    const result = await this.elements.update({ id: elementId }, patch);
+    const result = await this.elements.update({ id: elementId, projectId }, patch);
     if (!result.affected) {
       throw new NotFoundException(`Element ${elementId} not found.`);
     }
@@ -222,7 +222,7 @@ export class ElementsService {
     projectId: string,
     elementId: string,
   ): Promise<void> {
-    const result = await this.elements.delete({ id: elementId });
+    const result = await this.elements.delete({ id: elementId, projectId });
     if (!result.affected) {
       throw new NotFoundException(`Element ${elementId} not found.`);
     }
@@ -239,8 +239,13 @@ export class ElementsService {
     return top ? top.zIndex + 1 : 0;
   }
 
-  private async findOrThrow(elementId: string): Promise<ElementEntity> {
-    const element = await this.elements.findOne({ where: { id: elementId } });
+  /**
+   * Rows are always looked up inside the project the access guard resolved, never by
+   * id alone (security round 2, AZ-4): a stale id -> project mapping can then at worst
+   * answer 404, never reach another project's row.
+   */
+  private async findOrThrow(projectId: string, elementId: string): Promise<ElementEntity> {
+    const element = await this.elements.findOne({ where: { id: elementId, projectId } });
     if (!element) {
       throw new NotFoundException(`Element ${elementId} not found.`);
     }

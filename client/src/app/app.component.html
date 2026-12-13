@@ -100,7 +100,13 @@
                         <span class="pn">
                            {{ p.id === realtime.selfId$() ? p.name + ' (you)' : p.name }}
                            <small>{{
-                              p.presenting ? 'Presenting' : p.accessLevel === 'VIEW' ? 'View only' : 'Editing'
+                              p.presenting
+                                 ? 'Presenting'
+                                 : p.isOwner
+                                   ? 'Owner'
+                                   : p.accessLevel === 'VIEW'
+                                     ? 'View only'
+                                     : 'Editing'
                            }}</small>
                         </span>
                         @if (p.id !== realtime.selfId$()) {

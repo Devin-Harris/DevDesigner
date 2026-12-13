@@ -67,7 +67,7 @@ export class RelationshipsService {
     id: string,
     dto: UpdateRelationshipDto,
   ): Promise<RelationshipModel> {
-    const relationship = await this.findOrThrow(id);
+    const relationship = await this.findOrThrow(projectId, id);
 
     // Re-pointing an endpoint: validate the new column(s) and reject self/duplicate.
     const nextSource = dto.sourceColumnId ?? relationship.sourceColumnId;
@@ -98,7 +98,7 @@ export class RelationshipsService {
     projectId: string,
     id: string,
   ): Promise<void> {
-    const result = await this.relationships.delete({ id });
+    const result = await this.relationships.delete({ id, projectId });
     if (!result.affected) {
       throw new NotFoundException(`Relationship ${id} not found.`);
     }
@@ -141,8 +141,9 @@ export class RelationshipsService {
     }
   }
 
-  private async findOrThrow(id: string): Promise<RelationshipEntity> {
-    const relationship = await this.relationships.findOne({ where: { id } });
+  /** Scoped to the guard-resolved project (security round 2, AZ-4). */
+  private async findOrThrow(projectId: string, id: string): Promise<RelationshipEntity> {
+    const relationship = await this.relationships.findOne({ where: { id, projectId } });
     if (!relationship) {
       throw new NotFoundException(`Relationship ${id} not found.`);
     }

@@ -103,7 +103,7 @@ export class AccessService {
         select: { id: true, ownerId: true },
       });
       if (!project) {
-        throw new NotFoundException(`Project ${projectId} not found.`);
+        throw noAccess();
       }
       ownerId = project.ownerId;
       this.cache.owners.set(projectId, ownerId);
@@ -122,7 +122,7 @@ export class AccessService {
   ): Promise<{ project: Project; accessLevel: AccessLevel }> {
     const project = await this.projects.findOne({ where: { id: projectId } });
     if (!project) {
-      throw new NotFoundException(`Project ${projectId} not found.`);
+      throw noAccess();
     }
     this.cache.owners.set(projectId, project.ownerId);
     return { project, accessLevel: await this.levelFor(project, userId, shareToken) };
@@ -136,7 +136,7 @@ export class AccessService {
   ): Promise<AccessLevel> {
     if (project.ownerId === null) {
       // Ownerless (legacy) projects are quarantined: nobody, not even a link, gets in.
-      throw new ForbiddenException('You do not have access to this project.');
+      throw noAccess();
     }
     if (userId && project.ownerId === userId) {
       return 'OWNER';
@@ -147,7 +147,7 @@ export class AccessService {
         return level;
       }
     }
-    throw new ForbiddenException('You do not have access to this project.');
+    throw noAccess();
   }
 
   /**
@@ -236,4 +236,13 @@ export class AccessService {
       throw new ForbiddenException('Only the project owner can perform this action.');
     }
   }
+}
+
+/**
+ * A project the caller cannot open answers exactly like one that does not exist, so
+ * ids cannot be probed for existence (security round 2, AZ-11). Insufficient level on
+ * a project the caller can open (read-only link, owner-only action) stays 403.
+ */
+function noAccess(): NotFoundException {
+  return new NotFoundException('Not found.');
 }
