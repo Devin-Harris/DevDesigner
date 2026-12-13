@@ -117,6 +117,50 @@ export class DevDesignerApi {
     return this.request<void>('DELETE', path);
   }
 
+  /**
+   * One HTTP exchange with a timeout. 429 (the request was not processed) is retried
+   * for every method; 502/503/504 and network errors only for idempotent methods,
+   * so a POST that may have landed is never sent twice.
+   */
+  private async send(method: string, path: string, body?: unknown): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt >= MAX_TRIES - 1;
+      let response: Response;
+      try {
+        response = await fetch(`${this.config.baseUrl}${path}`, {
+          method,
+          headers: {
+            ...baseHeaders(this.config.token),
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            ...(method === 'GET' && this.etags.has(path) ? { 'If-None-Match': this.etags.get(path)!.tag } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+      } catch (err) {
+        if (!last && IDEMPOTENT.has(method)) {
+          await sleep(retryDelayMs(null, attempt));
+          continue;
+        }
+        const timedOut = (err as Error).name === 'TimeoutError';
+        throw new ApiError(
+          0,
+          timedOut
+            ? `The DevDesigner API at ${this.config.baseUrl} did not answer within ${REQUEST_TIMEOUT_MS / 1000} s.`
+            : `Cannot reach the DevDesigner API at ${this.config.baseUrl} (${(err as Error).message}). ` +
+                'Is the server running, and is DEVDESIGNER_API_URL correct?',
+        );
+      }
+      const retryable = response.status === 429 || (RETRY_STATUSES.has(response.status) && IDEMPOTENT.has(method));
+      if (!last && retryable) {
+        await response.body?.cancel().catch(() => undefined);
+        await sleep(retryDelayMs(response, attempt));
+        continue;
+      }
+      return response;
+    }
+  }
+
   /** Raw bytes of a binary resource (e.g. an uploaded image) plus its content type. */
   async getBytes(path: string): Promise<{ mimeType: string; data: Buffer }> {
     const cached = this.images.get(path);
@@ -126,14 +170,7 @@ export class DevDesignerApi {
       this.images.set(path, cached);
       return cached;
     }
-    let response: Response;
-    try {
-      response = await fetch(`${this.config.baseUrl}${path}`, {
-        headers: baseHeaders(this.config.token),
-      });
-    } catch (err) {
-      throw new ApiError(0, `Cannot reach the DevDesigner API at ${this.config.baseUrl} (${(err as Error).message}).`);
-    }
+    const response = await this.send('GET', path);
     if (!response.ok) throw new ApiError(response.status, await describeFailure(response));
     const out = {
       mimeType: (response.headers.get('content-type') ?? 'application/octet-stream').split(';')[0].trim(),
@@ -152,24 +189,7 @@ export class DevDesignerApi {
   }
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    let response: Response;
-    try {
-      response = await fetch(`${this.config.baseUrl}${path}`, {
-        method,
-        headers: {
-          ...baseHeaders(this.config.token),
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          ...(method === 'GET' && this.etags.has(path) ? { 'If-None-Match': this.etags.get(path)!.tag } : {}),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch (err) {
-      throw new ApiError(
-        0,
-        `Cannot reach the DevDesigner API at ${this.config.baseUrl} (${(err as Error).message}). ` +
-          'Is the server running, and is DEVDESIGNER_API_URL correct?',
-      );
-    }
+    const response = await this.send(method, path, body);
     if (method === 'GET' && response.status === 304) {
       const hit = this.etags.get(path);
       // Parse afresh: callers may mutate what they get back.
@@ -190,6 +210,28 @@ export class DevDesignerApi {
     }
     return (text ? JSON.parse(text) : undefined) as T;
   }
+}
+
+/** Per-request timeout (perf round 2, PM-9): a hung API no longer hangs the tool call. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+/** Tries per request when the API is rate limiting or briefly unavailable. */
+export const MAX_TRIES = 3;
+const RETRY_STATUSES = new Set([429, 502, 503, 504]);
+const IDEMPOTENT = new Set(['GET', 'HEAD', 'PUT', 'DELETE']);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Retry-After (seconds or a date) in ms, capped at 10 s; else exponential backoff. */
+export function retryDelayMs(response: Response | null, attempt: number): number {
+  const header = response?.headers.get('retry-after');
+  if (header) {
+    const secs = Number(header);
+    const ms = Number.isFinite(secs) ? secs * 1000 : new Date(header).getTime() - Date.now();
+    if (Number.isFinite(ms) && ms >= 0) return Math.min(ms, 10_000);
+  }
+  return Math.min(500 * 2 ** attempt, 4000);
 }
 
 async function describeFailure(response: Response): Promise<string> {

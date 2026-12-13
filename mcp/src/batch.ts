@@ -73,7 +73,8 @@ export class Batch {
   async send(api: DevDesignerApi, projectId: string): Promise<number> {
     const n = this.size;
     if (n === 0) return 0;
-    await api.patch<BatchUpdateResponse>(`/projects/${projectId}/batch`, this.toDto());
+    // Ack only (ids + revision): nothing reads the echoed rows (perf round 2, PM-8).
+    await api.patch<BatchUpdateResponse>(`/projects/${projectId}/batch?return=none`, this.toDto());
     return n;
   }
 }

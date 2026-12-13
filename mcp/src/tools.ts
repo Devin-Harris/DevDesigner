@@ -163,7 +163,8 @@ type Json = object;
 function text(value: unknown): { content: Array<{ type: 'text'; text: string }> } {
   return {
     content: [
-      { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) },
+      // Compact: indentation was a third of every result's tokens (perf round 2, PM-5).
+      { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
     ],
   };
 }
@@ -1157,7 +1158,7 @@ export function registerResourcesAndPrompts(server: McpServer, api: DevDesignerA
         {
           uri: uri.href,
           mimeType: 'application/json',
-          text: JSON.stringify(await api.get('/projects'), null, 2),
+          text: JSON.stringify(await api.get('/projects')),
         },
       ],
     }),
@@ -1172,7 +1173,7 @@ export function registerResourcesAndPrompts(server: McpServer, api: DevDesignerA
         {
           uri: uri.href,
           mimeType: 'application/json',
-          text: JSON.stringify(await api.get(`/projects/${String(vars.projectId)}/export-file`), null, 2),
+          text: JSON.stringify(await api.get(`/projects/${String(vars.projectId)}/export-file`)),
         },
       ],
     }),
