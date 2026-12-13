@@ -31,6 +31,18 @@ describe('ImagesService.validate', () => {
 
   it('accepts bytes that match the declared type', () => {
     expect(service.validate('image/png', PNG_1x1).length).toBeGreaterThan(0);
+  });
+
+  it('refuses a raster that declares an enormous canvas (security round 2, DS-15)', () => {
+    // Same 1x1 PNG with its IHDR width/height rewritten (bytes 16-23, big-endian).
+    const huge = Buffer.from(PNG);
+    huge.writeUInt32BE(20_000, 16);
+    huge.writeUInt32BE(10, 20);
+    expect(() => service.validateBytes('image/png', huge)).toThrow(/16,384 px per side/);
+    const area = Buffer.from(PNG);
+    area.writeUInt32BE(12_000, 16);
+    area.writeUInt32BE(12_000, 20);
+    expect(() => service.validateBytes('image/png', area)).toThrow(/megapixels/);
     expect(service.validate('image/svg+xml', b64('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>')).length).toBeGreaterThan(0);
     expect(service.validate('video/webm', b64(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f]))).length).toBe(5);
     expect(service.validate('video/mp4', b64(Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom')]))).length).toBe(12);

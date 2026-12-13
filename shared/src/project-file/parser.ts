@@ -85,6 +85,30 @@ export interface ParsedProjectImport {
 }
 
 const MAX_POINTS = 100_000;
+
+/**
+ * Child-row caps for an imported file (security round 2, DS-4). Tables, elements and
+ * images are capped by the server's quotas; everything else was unbounded and went
+ * into one synchronous insert. Per-table caps match the REST DTOs.
+ */
+export const PROJECT_FILE_LIMITS = {
+  columnsPerTable: 1_000,
+  columnsTotal: 50_000,
+  indexesPerTable: 500,
+  indexesTotal: 20_000,
+  columnsPerIndex: 100,
+  typeArgs: 500,
+  typeArgLength: 255,
+  relationships: 20_000,
+  sequenceDiagrams: 1_000,
+  lifelines: 5_000,
+  sequenceMessages: 20_000,
+  themes: 100,
+  /** Labels longer than the REST DTOs allow are cut to fit (older files may have them). */
+  lifelineLabel: 120,
+  messageLabel: 200,
+} as const;
+
 type Obj = Record<string, unknown>;
 
 function fail(path: string, message: string): never {
@@ -107,11 +131,26 @@ function obj(value: unknown, path: string): Obj {
   return value as Obj;
 }
 
-/** A missing array is treated as empty so older/leaner files still import. */
-function list(value: unknown, path: string): unknown[] {
+/**
+ * A missing array is treated as empty so older/leaner files still import. `max` is
+ * checked before any item is parsed.
+ */
+function list(value: unknown, path: string, max = Number.POSITIVE_INFINITY): unknown[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) fail(path, 'must be an array');
+  if (value.length > max) fail(path, `has too many items (max ${max.toLocaleString('en-US')})`);
   return value as unknown[];
+}
+
+/** Items across every `key` array of `parents` (non-arrays count as 0). */
+function totalOf(parents: unknown, key: string): number {
+  if (!Array.isArray(parents)) return 0;
+  let n = 0;
+  for (const p of parents) {
+    const v = p && typeof p === 'object' ? (p as Obj)[key] : undefined;
+    if (Array.isArray(v)) n += v.length;
+  }
+  return n;
 }
 
 function str(o: Obj, key: string, path: string, max = 1000): string {
@@ -143,9 +182,10 @@ function optColor(o: Obj, key: string, path: string): string | undefined {
 /** A theme's free-form design part, checked like the theme DTOs (security M-4 / S2.2). */
 function themeDesign<T>(value: unknown, part: ThemeDesignPart, path: string, opts: ParseProjectExportOptions): T | undefined {
   if (value === undefined || value === null) return undefined;
+  // Size first: the per-item check is far more expensive (security round 2, DS-14).
+  if (jsonSize(value) > MAX_THEME_DESIGN_BYTES) fail(path, 'is too large');
   const error = opts.checkThemeDesign?.(part, value, path);
   if (error) throw new ProjectFileError(`Invalid project file: ${error}.`);
-  if (jsonSize(value) > MAX_THEME_DESIGN_BYTES) fail(path, 'is too large');
   return value as T;
 }
 
@@ -405,9 +445,12 @@ function parseColumn(raw: unknown, path: string): ColumnModel {
     typeof c['dataType'] === 'string' && c['dataType'].length <= 100
       ? (parseDataType(c['dataType']) as unknown as Obj)
       : obj(c['dataType'], `${path}.dataType`);
-  const args = dt['args'] === undefined || dt['args'] === null ? undefined : list(dt['args'], `${path}.dataType.args`);
-  if (args && !args.every((a) => typeof a === 'string')) {
-    fail(`${path}.dataType.args`, 'must be an array of strings');
+  const args =
+    dt['args'] === undefined || dt['args'] === null
+      ? undefined
+      : list(dt['args'], `${path}.dataType.args`, PROJECT_FILE_LIMITS.typeArgs);
+  if (args && !args.every((a) => typeof a === 'string' && a.length <= PROJECT_FILE_LIMITS.typeArgLength)) {
+    fail(`${path}.dataType.args`, `must be strings of at most ${PROJECT_FILE_LIMITS.typeArgLength} characters`);
   }
   return {
     id: str(c, 'id', path, 100),
@@ -429,9 +472,9 @@ function parseColumn(raw: unknown, path: string): ColumnModel {
 
 function parseIndex(raw: unknown, path: string): IndexModel {
   const i = obj(raw, path);
-  const columnIds = list(i['columnIds'], `${path}.columnIds`);
-  if (!columnIds.every((id) => typeof id === 'string')) {
-    fail(`${path}.columnIds`, 'must be an array of strings');
+  const columnIds = list(i['columnIds'], `${path}.columnIds`, PROJECT_FILE_LIMITS.columnsPerIndex);
+  if (!columnIds.every((id) => typeof id === 'string' && id.length <= 100)) {
+    fail(`${path}.columnIds`, 'must be an array of ids');
   }
   return {
     id: str(i, 'id', path, 100),
@@ -446,10 +489,10 @@ function parseTable(raw: unknown, path: string): TableModel {
   return {
     id: str(t, 'id', path, 100),
     name: str(t, 'name', path, 255),
-    columns: list(t['columns'], `${path}.columns`).map((c, i) =>
+    columns: list(t['columns'], `${path}.columns`, PROJECT_FILE_LIMITS.columnsPerTable).map((c, i) =>
       parseColumn(c, `${path}.columns[${i}]`),
     ),
-    indexes: list(t['indexes'], `${path}.indexes`).map((x, i) =>
+    indexes: list(t['indexes'], `${path}.indexes`, PROJECT_FILE_LIMITS.indexesPerTable).map((x, i) =>
       parseIndex(x, `${path}.indexes[${i}]`),
     ),
     x: num(t, 'x', path, 0),
@@ -606,7 +649,7 @@ function parseLifeline(raw: unknown, path: string): LifelineModel {
   return {
     id: str(l, 'id', path, 100),
     diagramId: str(l, 'diagramId', path, 100),
-    label: str(l, 'label', path, 255),
+    label: str(l, 'label', path, 255).slice(0, PROJECT_FILE_LIMITS.lifelineLabel),
     color: optColor(l, 'color', path),
     lineColor: optColor(l, 'lineColor', path),
     strokeColor: optColor(l, 'strokeColor', path),
@@ -625,7 +668,7 @@ function parseMessage(raw: unknown, path: string): SequenceMessageModel {
     diagramId: str(m, 'diagramId', path, 100),
     fromLifelineId: str(m, 'fromLifelineId', path, 100),
     toLifelineId: str(m, 'toLifelineId', path, 100),
-    label: optStr(m, 'label', path, 10_000),
+    label: optStr(m, 'label', path, 10_000)?.slice(0, PROJECT_FILE_LIMITS.messageLabel),
     y: num(m, 'y', path, 0),
     style: oneOf(m, 'style', path, ['solid', 'dashed', 'break'] as const, 'solid'),
     direction: oneOf(m, 'direction', path, ['forward', 'reverse'] as const, 'forward'),
@@ -663,6 +706,13 @@ export function parseProjectExport(raw: unknown, opts: ParseProjectExportOptions
   if (!name) fail('project.name', 'must not be empty');
 
   const s = obj(file['schema'], 'schema');
+  const L = PROJECT_FILE_LIMITS;
+  if (totalOf(s['tables'], 'columns') > L.columnsTotal) {
+    fail('schema.tables', `have too many columns in all (max ${L.columnsTotal.toLocaleString('en-US')})`);
+  }
+  if (totalOf(s['tables'], 'indexes') > L.indexesTotal) {
+    fail('schema.tables', `have too many indexes in all (max ${L.indexesTotal.toLocaleString('en-US')})`);
+  }
   const viewport = s['viewport'] === undefined ? {} : obj(s['viewport'], 'schema.viewport');
   const homeRaw = s['home'];
   const home =
@@ -677,20 +727,20 @@ export function parseProjectExport(raw: unknown, opts: ParseProjectExportOptions
       tables: list(s['tables'], 'schema.tables').map((t, i) =>
         parseTable(t, `schema.tables[${i}]`),
       ),
-      relationships: list(s['relationships'], 'schema.relationships').map((r, i) =>
+      relationships: list(s['relationships'], 'schema.relationships', L.relationships).map((r, i) =>
         parseRelationship(r, `schema.relationships[${i}]`),
       ),
       notes: [],
       elements: list(s['elements'], 'schema.elements').map((e, i) =>
         parseElement(e, `schema.elements[${i}]`, opts),
       ),
-      sequenceDiagrams: list(s['sequenceDiagrams'], 'schema.sequenceDiagrams').map((d, i) =>
+      sequenceDiagrams: list(s['sequenceDiagrams'], 'schema.sequenceDiagrams', L.sequenceDiagrams).map((d, i) =>
         parseDiagram(d, `schema.sequenceDiagrams[${i}]`),
       ),
-      lifelines: list(s['lifelines'], 'schema.lifelines').map((l, i) =>
+      lifelines: list(s['lifelines'], 'schema.lifelines', L.lifelines).map((l, i) =>
         parseLifeline(l, `schema.lifelines[${i}]`),
       ),
-      sequenceMessages: list(s['sequenceMessages'], 'schema.sequenceMessages').map((m, i) =>
+      sequenceMessages: list(s['sequenceMessages'], 'schema.sequenceMessages', L.sequenceMessages).map((m, i) =>
         parseMessage(m, `schema.sequenceMessages[${i}]`),
       ),
       viewport: {
@@ -705,7 +755,7 @@ export function parseProjectExport(raw: unknown, opts: ParseProjectExportOptions
             zoom: num(home, 'zoom', 'schema.home'),
           }
         : null,
-      themes: list(s['themes'], 'schema.themes').map((t, i) => slideTheme(t, `schema.themes[${i}]`, opts)!),
+      themes: list(s['themes'], 'schema.themes', L.themes).map((t, i) => slideTheme(t, `schema.themes[${i}]`, opts)!),
     },
   };
 }

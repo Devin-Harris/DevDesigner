@@ -10,7 +10,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThan, Not, Repository } from 'typeorm';
-import { MEDIA_MIME_TYPES, bytesMatchMediaType, maxMediaBytes } from '@devdesigner/shared';
+import { MEDIA_MIME_TYPES, bytesMatchMediaType, imageSize, maxMediaBytes } from '@devdesigner/shared';
 import type { ProjectExportImage, UploadImageResponse } from '@devdesigner/shared';
 import type { Readable } from 'node:stream';
 import { ElementEntity } from '../elements/element.entity';
@@ -36,6 +36,10 @@ const PRUNE_INTERVAL_MS = 10 * 60 * 1000;
 export type ImageSource =
   | { mimeType: string; sha256: string; size: number; data?: undefined }
   | { mimeType: string; sha256: string; size: number; data: Buffer };
+
+/** Largest raster accepted, per side and in total (security round 2, DS-15). */
+export const MAX_IMAGE_SIDE = 16_384;
+export const MAX_IMAGE_PIXELS = 100_000_000;
 
 /**
  * Storage and access control for the images and videos behind canvas image elements.
@@ -249,6 +253,16 @@ export class ImagesService implements OnModuleInit {
     }
     if (!bytesMatchMediaType(mimeType, data)) {
       throw new BadRequestException(`The file's contents are not a valid ${mimeType} file.`);
+    }
+    if (mimeType.startsWith('image/') && mimeType !== 'image/svg+xml') {
+      // A small file can declare a huge canvas that every viewer then decodes
+      // (security round 2, DS-15). SVG is vector and drawn at display size.
+      const size = imageSize(mimeType, data);
+      if (size && (size.width > MAX_IMAGE_SIDE || size.height > MAX_IMAGE_SIDE || size.width * size.height > MAX_IMAGE_PIXELS)) {
+        throw new BadRequestException(
+          `Images can be at most ${MAX_IMAGE_SIDE.toLocaleString('en-US')} px per side and ${MAX_IMAGE_PIXELS / 1e6} megapixels.`,
+        );
+      }
     }
     if (mimeType === 'image/svg+xml') {
       try {
