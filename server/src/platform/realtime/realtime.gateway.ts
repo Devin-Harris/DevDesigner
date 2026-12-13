@@ -141,7 +141,14 @@ function clientRoomOf(clientId: string): string {
   // CORS headers do not apply to websocket upgrades: check Origin on the handshake.
   allowRequest: allowRealtimeRequest,
   maxHttpBufferSize: MAX_SOCKET_MESSAGE_BYTES,
-  perMessageDeflate: { threshold: DEFLATE_THRESHOLD_BYTES },
+  // No context takeover (perf round 2, PS-9): each socket used to keep its own ~200-300 KB
+  // zlib window for its lifetime; frames are compressed on their own, at a cheaper level.
+  perMessageDeflate: {
+    threshold: DEFLATE_THRESHOLD_BYTES,
+    serverNoContextTakeover: true,
+    clientNoContextTakeover: true,
+    zlibDeflateOptions: { level: 3, memLevel: 7 },
+  },
 })
 export class RealtimeGateway
   implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy
