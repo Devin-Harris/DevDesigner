@@ -6,7 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'reflect-metadata';
 import compression from 'compression';
 import helmet from 'helmet';
-import { json, raw, urlencoded } from 'body-parser';
+import { json, raw } from 'body-parser';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { guestCookieMiddleware } from './identity/auth/guest-id';
@@ -14,7 +14,8 @@ import { REQUEST_ID_HEADER } from './platform/http/request-context';
 import { desktopClientMiddleware } from './platform/http/desktop-client';
 import { configureDesktopHosts, desktopHostMiddleware } from './platform/http/desktop-host';
 import { DB_ADMIN_PATH, dbAdminProxy } from './platform/http/db-admin-proxy';
-import { TELEMETRY_MAX_BODY_BYTES } from '@devdesigner/shared';
+import { MEDIA_MIME_TYPES, TELEMETRY_MAX_BODY_BYTES } from '@devdesigner/shared';
+import { originGuard } from './platform/http/origin-guard';
 
 /**
  * JSON body limits. Body parsing runs before guards, so the global cap stays small;
@@ -81,6 +82,10 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
+  // Cross-site writes are refused before any parsing (security round 2, AU-9).
+  const corsOrigin = config.get<string>('CORS_ORIGIN', 'http://localhost:4242');
+  app.use('/api', originGuard(corsOrigin.split(',')));
+
   // Guest identity comes from the server-issued httpOnly cookie (security L-2).
   app.use(guestCookieMiddleware(config));
 
@@ -88,7 +93,13 @@ async function bootstrap(): Promise<void> {
   // Raw media upload: the body is the file itself (40 MB video max, checked again in the service).
   app.use(
     '/api/projects/:projectId/images/raw',
-    raw({ type: () => true, limit: '41mb', inflate: false }),
+    // Media types only: anything else stays unparsed and the route refuses it, so a
+    // plain cross-site form (text/plain, multipart) cannot reach it (round 2, AU-9).
+    raw({
+      type: (req) => MEDIA_MIME_TYPES.includes(String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()),
+      limit: '41mb',
+      inflate: false,
+    }),
   );
   // Analytics beacon: tiny bodies only. sendBeacon posts text/plain to avoid a CORS preflight.
   app.use(
@@ -102,8 +113,9 @@ async function bootstrap(): Promise<void> {
   for (const { path, limit } of LARGE_BODY_ROUTES) {
     app.use(path, json({ limit, inflate: false }));
   }
+  // JSON only: no urlencoded parser, so a plain HTML form cannot post a body any
+  // route accepts (login CSRF, security round 2 AZ-6 / AU-9).
   app.use(json({ limit: GLOBAL_BODY_LIMIT, inflate: false }));
-  app.use(urlencoded({ extended: true, limit: GLOBAL_BODY_LIMIT, inflate: false }));
   // Project graphs and export files are large, repetitive JSON; gzip cuts them 5-10x.
   // Raster images are already compressed, so they are skipped (SVG is text and is not).
   app.use(
@@ -127,7 +139,6 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
-  const corsOrigin = config.get<string>('CORS_ORIGIN', 'http://localhost:4242');
   app.enableCors({
     origin: corsOrigin.split(',').map((o) => o.trim()),
     // Share tokens travel in X-Share-Token for anonymous link-based access;
