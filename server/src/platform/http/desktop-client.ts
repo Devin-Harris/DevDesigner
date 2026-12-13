@@ -1,6 +1,9 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import express, { type RequestHandler } from 'express';
+
+/** Angular's output names: `main-TW6K7UOF.js`, `chunk-B5-pZ3RI.js`, `styles-KZMLH427.css`. */
+export const HASHED_BUNDLE = /^[a-z]+-[A-Za-z0-9_-]{8}\.(?:js|css)$/;
 
 /**
  * CLIENT_DIR set (desktop app, self-hosted image): the server also hosts the built
@@ -13,7 +16,16 @@ export function desktopClientMiddleware(clientDir: string): RequestHandler {
   if (!existsSync(index)) {
     throw new Error(`CLIENT_DIR has no index.html: ${clientDir}`);
   }
-  const files = express.static(clientDir, { index: false, fallthrough: true, maxAge: 0 });
+  const files = express.static(clientDir, {
+    index: false,
+    fallthrough: true,
+    maxAge: 0,
+    // Content-hashed bundles never change under their name: cache them for a year
+    // (perf round 2, PS-10). Everything else (index.html, assets/) revalidates.
+    setHeaders: (res, path) => {
+      if (HASHED_BUNDLE.test(basename(path))) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    },
+  });
   return (req, res, next) => {
     if (req.path.startsWith('/api/') || req.path === '/api' || req.path.startsWith('/socket.io')) {
       next();

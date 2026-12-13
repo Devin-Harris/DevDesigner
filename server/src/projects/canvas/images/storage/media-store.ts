@@ -16,6 +16,15 @@ export interface ByteRange {
  * the same interface (put = PutObject after a local hash check, openRead = ranged
  * GetObject, ...) and is selected with MEDIA_DRIVER.
  */
+export interface PutOptions {
+  /**
+   * `hash` (default): re-hash the bytes and any existing file. `size`: the caller hashed
+   * `data` itself just now, so trust it and check files by size (perf round 2, PS-11:
+   * an upload was hashed four times and read back from disk twice).
+   */
+  verify?: 'hash' | 'size';
+}
+
 export interface MediaStore {
   /** Driver name, for logs. */
   readonly kind: string;
@@ -23,7 +32,7 @@ export interface MediaStore {
    * Store `data` under `sha256` and verify what landed (re-hash). Idempotent: an
    * existing, intact file is kept. Rejects when the bytes do not hash to `sha256`.
    */
-  put(sha256: string, data: Buffer): Promise<void>;
+  put(sha256: string, data: Buffer, options?: PutOptions): Promise<void>;
   /** Size in bytes, or null when the file is missing. */
   size(sha256: string): Promise<number | null>;
   /** The whole file (exports, migrations). Rejects when missing. */

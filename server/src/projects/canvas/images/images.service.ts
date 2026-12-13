@@ -111,12 +111,13 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
       return { id: existing.id };
     }
     await this.quota.assertImageRoom(projectId, data.length);
-    await this.store.put(sha256, data);
+    // Hashed just above: the store checks what lands by size (perf round 2, PS-11).
+    await this.store.put(sha256, data, { verify: 'size' });
     const saved = await this.images.save(
       this.images.create({ projectId, mimeType, data: null, location: 'media', sha256, byteSize: data.length }),
     );
     // A concurrent orphan prune elsewhere may have removed a shared file in between.
-    if ((await this.store.size(sha256)) === null) await this.store.put(sha256, data);
+    if ((await this.store.size(sha256)) === null) await this.store.put(sha256, data, { verify: 'size' });
     void this.pruneOrphans(projectId);
     track(this.events, 'image.uploaded', { mimeType: mediaTypeOf(mimeType), bytes: data.length, deduped: false }, { projectId });
     return { id: saved.id };
@@ -212,7 +213,7 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
     const out: ImportedImage[] = [];
     for (const file of files) {
       const sha256 = imageHash(file.data);
-      await this.store.put(sha256, file.data);
+      await this.store.put(sha256, file.data, { verify: 'size' });
       out.push({ ...file, sha256, stored: true });
     }
     return out;

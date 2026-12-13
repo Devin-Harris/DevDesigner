@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
-import { SHA256_HEX, type ByteRange, type MediaStore } from './media-store';
+import { SHA256_HEX, type ByteRange, type MediaStore, type PutOptions } from './media-store';
 
 const sha256Of = (data: Buffer): string => createHash('sha256').update(data).digest('hex');
 
@@ -26,10 +26,12 @@ export class FsMediaStore implements MediaStore {
     return join(this.root, sha256.slice(0, 2), sha256.slice(2, 4), sha256);
   }
 
-  async put(sha256: string, data: Buffer): Promise<void> {
-    if (sha256Of(data) !== sha256) throw new Error('Media bytes do not match their hash.');
+  async put(sha256: string, data: Buffer, options: PutOptions = {}): Promise<void> {
+    const bySize = options.verify === 'size';
+    if (!bySize && sha256Of(data) !== sha256) throw new Error('Media bytes do not match their hash.');
     const path = this.pathOf(sha256);
-    if (await this.intact(path, sha256)) return;
+    const intact = (): Promise<boolean> => (bySize ? this.sizeIs(path, data.length) : this.intact(path, sha256));
+    if (await intact()) return;
     await mkdir(dirname(path), { recursive: true });
     const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
     try {
@@ -39,7 +41,7 @@ export class FsMediaStore implements MediaStore {
       await rm(tmp, { force: true });
       throw err;
     }
-    if (!(await this.intact(path, sha256))) {
+    if (!(await intact())) {
       throw new Error(`Media file ${sha256} failed verification after write.`);
     }
   }
@@ -78,6 +80,14 @@ export class FsMediaStore implements MediaStore {
           if (info?.isFile()) yield { sha256: name, modifiedAt: info.mtime };
         }
       }
+    }
+  }
+
+  private async sizeIs(path: string, bytes: number): Promise<boolean> {
+    try {
+      return (await stat(path)).size === bytes;
+    } catch {
+      return false;
     }
   }
 

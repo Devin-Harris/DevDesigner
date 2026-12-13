@@ -45,6 +45,18 @@ const LARGE_BODY_ROUTES: Array<{ path: string; limit: string }> = [
 ];
 const RAW_UPLOAD_PATH = '/api/projects/:projectId/images/raw';
 
+/**
+ * gzip for API JSON and the static client. Raster images are already compressed, so
+ * they are skipped (SVG is text and is not). Mounted once, as early as the client.
+ */
+function compressResponses() {
+  return compression({
+    threshold: 1024,
+    filter: (req, res) =>
+      !/^image\/(?!svg)/.test(String(res.getHeader('Content-Type') ?? '')) && compression.filter(req, res),
+  });
+}
+
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bodyParser: false,
@@ -70,8 +82,10 @@ async function bootstrap(): Promise<void> {
     app.use(DB_ADMIN_PATH, dbAdminProxy(Number(process.env.DB_ADMIN_PORT ?? 8081)));
   }
   // Desktop app / self-hosted image: serve the client from this origin (before helmet's API-only CSP).
+  // Compressed like the API (perf round 2, PS-10: the 1+ MB bundles went out raw).
   const clientDir = config.get<string>('CLIENT_DIR', '');
   if (clientDir) {
+    app.use(compressResponses());
     app.use(desktopClientMiddleware(clientDir));
   }
   // Security headers (security S4.1). The API only serves JSON and media, so its CSP
@@ -160,15 +174,7 @@ async function bootstrap(): Promise<void> {
   // route accepts (login CSRF, security round 2 AZ-6 / AU-9).
   app.use(json({ limit: GLOBAL_BODY_LIMIT, inflate: false }));
   // Project graphs and export files are large, repetitive JSON; gzip cuts them 5-10x.
-  // Raster images are already compressed, so they are skipped (SVG is text and is not).
-  app.use(
-    compression({
-      threshold: 1024,
-      filter: (req, res) =>
-        !/^image\/(?!svg)/.test(String(res.getHeader('Content-Type') ?? '')) &&
-        compression.filter(req, res),
-    }),
-  );
+  if (!clientDir) app.use(compressResponses());
 
   // All routes are served under /api (see BUILD_INSTRUCTIONS.md section 5).
   app.setGlobalPrefix('api');
@@ -198,6 +204,8 @@ async function bootstrap(): Promise<void> {
     ],
     exposedHeaders: [REQUEST_ID_HEADER],
     credentials: true,
+    // Browsers cap this (Chrome 2 h); without it every write preflights again (perf round 2, PN-1a).
+    maxAge: 7200,
   });
 
   // Desktop: the server is private to this machine (the Electron shell talks to it over loopback).
