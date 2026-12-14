@@ -46,7 +46,7 @@ import { Batch } from './batch';
 import { UserError } from './model';
 import { resolvePresentation, resolveSlide, slideFrames, type Frame, type ToolFn } from './presentation-tools';
 
-const projectId = z.string().describe('Project id (from list_projects).');
+const projectId = z.string();
 const presentation = z.string().optional().describe('Presentation name (optional when the project has one).');
 const confirm = z.literal(true).describe('Must be true. Destructive: confirm the user wants this deleted.');
 
@@ -735,7 +735,7 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
     cornerRadius: z.number().optional(),
     opacity: z.number().min(0).max(100).optional(),
   });
-  const itemSchema = z.discriminatedUnion('kind', [textItem, labelItem, barItem, shapeItem]);
+  const itemSchema = z.discriminatedUnion('kind', [textItem, labelItem, barItem, shapeItem]).meta({ id: 'LayoutItem' });
   type AiItem = z.infer<typeof itemSchema>;
 
   const toSpecItem = (i: AiItem): LayoutSpecItem => {
@@ -784,7 +784,9 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
         .optional()
         .describe("Default: the base design's theme."),
       layouts: z
-        .record(z.enum(STARTER_KINDS as unknown as [string, ...string[]]), z.array(itemSchema))
+        // String keys (checked below): enum keys made the JSON schema repeat the item
+        // schema once per kind (perf round 2, PM-4).
+        .record(z.string(), z.array(itemSchema))
         .optional()
         .describe(`Items per layout kind: ${STARTER_KINDS.join(', ')}.`),
       master: z.array(itemSchema).optional().describe('Items drawn under every slide (e.g. a logo bar, footer). Omit to keep the base design\'s master.'),
@@ -793,6 +795,10 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
     },
     {},
     async ({ projectId: pid, name, baseDesign, theme: themeArg, layouts, master, extraLayouts, applyTo }) => {
+      const unknownKinds = Object.keys(layouts ?? {}).filter((k) => !(STARTER_KINDS as readonly string[]).includes(k));
+      if (unknownKinds.length) {
+        throw new UserError(`Unknown layout kind(s): ${unknownKinds.join(', ')}. Kinds: ${STARTER_KINDS.join(', ')} (use extraLayouts for others).`);
+      }
       const { schema } = await graph(pid);
       const lib = await loadLib(schema);
       const base = baseDesign ? find(lib, 'design', baseDesign) : DEFAULT_DESIGN;

@@ -63,7 +63,7 @@ import {
 
 // --- Shared input schemas ------------------------------------------------------
 
-const projectId = z.string().describe('Project id (from list_projects).');
+const projectId = z.string();
 const confirm = z
   .literal(true)
   .describe('Must be true. Destructive: confirm the user actually wants this deleted.');
@@ -96,7 +96,7 @@ const specTable = z.object({
     .string()
     .optional()
     .describe(
-      'Header color: a palette name (blue, green, violet, amber, sky, pink, teal, orange, red, slate, or a *-soft tint such as blue-soft; see list_colors) (#hex only if the user asked for an exact color). Use ONE color per domain/area so related tables read together. Unset: tables connected by relationships automatically share a color per group.',
+      'Header color: a palette name (blue, green, violet, amber, sky, pink, teal, orange, red, slate, or a *-soft tint such as blue-soft; see list_colors). Use ONE color per domain/area so related tables read together. Unset: tables connected by relationships automatically share a color per group.',
     ),
   note: z.string().optional(),
   columns: z.array(specColumn),
@@ -113,7 +113,7 @@ const specMessage = z.object({
   to: z.string().describe('Participant name (same as from = self call).'),
   label: z.string().optional(),
   style: z.enum(['solid', 'dashed', 'break']).optional().describe('solid = call, dashed = return/async, break = divider label.'),
-  color: z.string().optional().describe('Arrow color (palette name (swatch; #hex only if the user asked for an exact color)). Leave unset unless it carries meaning (e.g. red for the error path).'),
+  color: z.string().optional().describe('Arrow color (palette name). Leave unset unless it carries meaning (e.g. red for the error path).'),
   morph: z
     .string()
     .max(60)
@@ -127,7 +127,7 @@ const specParticipant = z.union([
     color: z
       .string()
       .optional()
-      .describe('Header color (palette name (swatch; #hex only if the user asked for an exact color)). One color per system boundary, e.g. clients blue, services violet, data stores slate.'),
+      .describe('Header color (palette name). One color per system boundary, e.g. clients blue, services violet, data stores slate.'),
     lineColor: z.string().optional().describe('Color of the dashed line under the header.'),
     strokeColor: z.string().optional().describe('Header border (palette name). Unset: no border.'),
     textColor: z.string().optional().describe('Header label color (palette name). Unset: automatic - theme text on swatches.'),
@@ -147,7 +147,7 @@ const specSequence = z.object({
   background: z
     .string()
     .optional()
-    .describe('Diagram box background (palette name (swatch; #hex only if the user asked for an exact color)); prefer a soft tint or white. Text color adapts.'),
+    .describe('Diagram box background (palette name); prefer a soft tint or white. Text color adapts.'),
   morph: z.string().max(60).optional().describe('Morph tag pairing this whole diagram with the same tag on the next slide.'),
 });
 const diagramSpec = z.object({
@@ -402,12 +402,12 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
 
   tool(
     'update_table',
-    'Rename a table or change its header color (palette name (swatch; #hex only if the user asked for an exact color); empty string removes it) / note.',
+    'Rename a table or change its header color (palette name; empty string removes it) / note.',
     {
       projectId,
       table: z.string().describe('Table name or id.'),
       name: z.string().optional(),
-      color: z.string().optional().describe('Palette name (swatch; #hex only if the user asked for an exact color); empty string removes the color.'),
+      color: z.string().optional().describe('Palette name; empty string removes the color.'),
       note: z.string().optional(),
     },
     { idempotent: true },
@@ -613,11 +613,11 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       projectId,
       diagramId: z.string(),
       name: z.string(),
-      color: z.string().optional().describe('Header color: palette name (swatch; #hex only if the user asked for an exact color).'),
+      color: z.string().optional().describe('Header color: palette name.'),
       lineColor: z.string().optional(),
       strokeColor: z.string().optional().describe('Header border (palette name). Unset: no border.'),
       textColor: z.string().optional().describe('Header label color (palette name). Unset: automatic - theme text on swatches.'),
-      morph: z.string().max(60).optional().describe('Morph tag (see create_presentation).'),
+      morph: z.string().max(60).optional().describe('Morph tag (pairs it with the same tag on the next slide).'),
     },
     {},
     async ({ projectId: id, diagramId, name, color, lineColor, strokeColor, textColor, morph }) => {
@@ -650,7 +650,7 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       diagramId: z.string(),
       participant: z.string().describe('Participant name or id.'),
       name: z.string().optional(),
-      color: z.string().optional().describe('Header color: palette name (swatch; #hex only if the user asked for an exact color); empty string clears.'),
+      color: z.string().optional().describe('Header color: palette name; empty string clears.'),
       lineColor: z.string().optional(),
       strokeColor: z.string().optional().describe('Header border (palette name). Unset: no border.'),
       textColor: z.string().optional().describe('Header label color (palette name). Unset: automatic - theme text on swatches.'),
@@ -685,7 +685,7 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       projectId,
       diagramId: z.string(),
       title: z.string().optional().describe('Empty string clears it.'),
-      background: z.string().optional().describe('Palette name (swatch; #hex only if the user asked for an exact color) (prefer soft tints / white); empty string clears.'),
+      background: z.string().optional().describe('Palette name (prefer soft tints / white); empty string clears.'),
       morph: z.string().max(60).optional().describe('Morph tag pairing this diagram with the same tag on the next slide. Empty string clears.'),
       isolate: z.boolean().optional().describe('Give it a unique tag so it never morphs into a diagram of the next slide.'),
     },
@@ -712,9 +712,9 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       to: z.string(),
       label: z.string().optional(),
       style: z.enum(['solid', 'dashed', 'break']).optional(),
-      color: z.string().optional().describe('Arrow color: palette name (swatch; #hex only if the user asked for an exact color).'),
+      color: z.string().optional().describe('Arrow color: palette name.'),
       wrap: z.boolean().optional().describe('Auto-wrap the label to the message width (default on).'),
-      morph: z.string().max(60).optional().describe('Morph tag (see create_presentation).'),
+      morph: z.string().max(60).optional().describe('Morph tag (pairs it with the same tag on the next slide).'),
     },
     {},
     async ({ projectId: id, diagramId, from, to, label, style, color, wrap, morph }) => {
@@ -756,7 +756,7 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       style: z.enum(['solid', 'dashed', 'break']).optional(),
       from: z.string().optional(),
       to: z.string().optional(),
-      color: z.string().optional().describe('Arrow color: palette name (swatch; #hex only if the user asked for an exact color); empty string clears.'),
+      color: z.string().optional().describe('Arrow color: palette name; empty string clears.'),
       wrap: z.boolean().optional().describe('Auto-wrap the label to the message width (default on).'),
       morph: z
         .string()
@@ -846,6 +846,80 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
   };
 
   tool(
+    'add_elements',
+    'Add one or many shapes (rectangle, ellipse, diamond, triangle; optionally labelled) and free text blocks to the canvas in one call. Each item goes to free space unless it has x/y or `near` (an earlier item of this call counts as taken space). Returns ids in order, for connect_items. Slides take items through add_to_slide.',
+    {
+      projectId,
+      items: z
+        .array(
+          z.object({
+            type: z.enum(['rectangle', 'ellipse', 'diamond', 'triangle', 'text']),
+            text: z.string().optional().describe('Shape label (centered) or the text block (\\n for line breaks).'),
+            width: z.number().optional().describe('Shapes: default 180.'),
+            height: z.number().optional().describe('Shapes: default 90.'),
+            fontSize: z.number().optional().describe('Text: default 20.'),
+            color: z.string().optional().describe('Text color (palette name).'),
+            strokeColor: z.string().optional().describe('Shape outline (palette name).'),
+            backgroundColor: z.string().optional().describe('Shape fill (palette name; soft tints read best).'),
+            x: z.number().optional(),
+            y: z.number().optional(),
+            near: z.string().optional().describe('Table name or element id to place beside.'),
+          }),
+        )
+        .min(1)
+        .max(200),
+    },
+    {},
+    async ({ projectId: id, items }) => {
+      const schema = structuredClone((await graph(id)).schema);
+      const out: Array<{ id: string; type: string; x: number; y: number; width: number; height: number }> = [];
+      for (const it of items) {
+        if (it.type === 'text' && !it.text) throw new UserError('A text item needs `text`.');
+      }
+      for (const it of items) {
+        const isText = it.type === 'text';
+        const size = it.fontSize ?? 20;
+        const box = isText ? estimateTextSize(it.text as string, size) : { width: it.width ?? 180, height: it.height ?? 90 };
+        const pos = placeBox(schema, box.width, box.height, it.near, it.x, it.y);
+        const body = isText
+          ? {
+              ...baseStyle,
+              type: 'text',
+              x: Math.round(pos.x),
+              y: Math.round(pos.y),
+              width: box.width,
+              height: box.height,
+              text: it.text,
+              fontSize: size,
+              fontFamily: 'normal',
+              textAlign: 'left',
+              ...(it.color ? { strokeColor: colorArg(it.color, 'the text') } : {}),
+            }
+          : {
+              ...baseStyle,
+              type: it.type,
+              x: Math.round(pos.x),
+              y: Math.round(pos.y),
+              width: box.width,
+              height: box.height,
+              ...(it.strokeColor ? { strokeColor: colorArg(it.strokeColor, 'the outline') } : {}),
+              ...(it.backgroundColor
+                ? { backgroundColor: colorArg(it.backgroundColor, 'the fill'), fillStyle: 'solid' }
+                : {}),
+              ...(it.text
+                ? { text: it.text, fontSize: it.fontSize ?? 18, fontFamily: 'normal', textAlign: 'center', verticalAlign: 'middle' }
+                : {}),
+            };
+        const el = await api.post<CanvasElementModel>(`/projects/${id}/elements`, body);
+        // Later items of this call avoid this one.
+        schema.elements.push(el);
+        out.push({ id: el.id, type: el.type, x: el.x, y: el.y, width: el.width, height: el.height });
+      }
+      return { created: out.length, items: out };
+    },
+  );
+
+  tool(
     'add_shape',
     'Add a rectangle, ellipse, diamond or triangle (optionally labelled) to the canvas. Position is auto-chosen free space unless x/y or near is given. Returns its id for add_arrow.',
     {
@@ -857,8 +931,8 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       x: z.number().optional(),
       y: z.number().optional(),
       near: z.string().optional().describe('Table name or element id to place beside.'),
-      strokeColor: z.string().optional().describe('Outline color: palette name (swatch; #hex only if the user asked for an exact color).'),
-      backgroundColor: z.string().optional().describe('Solid fill: palette name (soft tints read best; #hex only if the user asked for an exact color).'),
+      strokeColor: z.string().optional().describe('Outline color: palette name.'),
+      backgroundColor: z.string().optional().describe('Solid fill: palette name (soft tints read best).'),
     },
     {},
     async ({ projectId: id, shape, text: label, width, height, x, y, near, strokeColor, backgroundColor }) => {
@@ -892,7 +966,7 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       projectId,
       text: z.string(),
       fontSize: z.number().optional().describe('Default 20.'),
-      color: z.string().optional().describe('Text color: palette name (swatch; #hex only if the user asked for an exact color).'),
+      color: z.string().optional().describe('Text color: palette name.'),
       x: z.number().optional(),
       y: z.number().optional(),
       near: z.string().optional(),
@@ -932,7 +1006,7 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       x2: z.number().optional(),
       y2: z.number().optional(),
       line: z.boolean().optional().describe('Plain line without an arrowhead.'),
-      strokeColor: z.string().optional().describe('Palette name (swatch; #hex only if the user asked for an exact color).'),
+      strokeColor: z.string().optional().describe('Palette name.'),
       dashed: z.boolean().optional(),
     },
     {},
@@ -1025,7 +1099,7 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
 
   tool(
     'add_image',
-    "Add an image or an SVG drawing to the canvas (it is uploaded to the project, so it persists and exports). Give exactly one source: `svg` (inline <svg> markup you write - ideal for icons, logos and simple illustrations; include a viewBox), `data` (base64 PNG/JPEG/GIF/WebP/SVG with `mimeType`), `filePath` (a file on the machine running this MCP server) or `url` (http/https download). Max 5 MB. Scripts, event handlers and external references in SVG are rejected. Position is auto-chosen free space unless x/y or near is given. To put an image on a presentation slide use add_to_slide / create_presentation with an image item instead.",
+    "Add an image or an SVG drawing to the canvas (it is uploaded to the project, so it persists and exports). Give exactly one source: `svg` (inline <svg> markup you write - ideal for icons, logos and simple illustrations; include a viewBox), `data` (base64 PNG/JPEG/GIF/WebP/SVG with `mimeType`), `filePath` (a file on the machine running this MCP server) or `url` (http/https download). Max 5 MB. Scripts, event handlers and external references in SVG are rejected. Position is auto-chosen free space unless x/y or near is given. To put an image on a presentation slide use add_to_slide / add_slides with an image item instead.",
     {
       projectId,
       svg: z.string().optional().describe('Inline SVG markup, e.g. <svg viewBox="0 0 24 24"><path d="..."/></svg>.'),

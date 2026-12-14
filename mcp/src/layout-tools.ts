@@ -21,6 +21,9 @@ import {
   estimateTextSize,
   presentationSlides,
   readableTextOn,
+  morphIdForTag,
+  soloMorphId,
+  shiftPresentation,
   type CanvasElementModel,
   type PointModel,
   type ProjectGraphResponse,
@@ -51,8 +54,8 @@ import {
   type LayoutItem,
   type ScalePlan,
 } from './layout';
-import { UserError, findTable } from './model';
-import { resolvePresentation, resolveSlide, slideFrames, type ToolFn } from './presentation-tools';
+import { UserError, findLifeline, findTable } from './model';
+import { applyLayoutDiff, resolvePresentation, resolveSlide, slideFrames, type ToolFn } from './presentation-tools';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -85,7 +88,7 @@ export const SLIDE_LAYOUTS = {
   full: { body: { x: 48, y: 48, w: 1184, h: 624 } },
 } as const;
 
-const projectId = z.string().describe('Project id (from list_projects).');
+const projectId = z.string();
 const slideRef = z
   .string()
   .optional()
@@ -222,10 +225,10 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
 
   tool(
     'set_slide_background',
-    "Set a slide's background color on the slide itself (its frame fill) - never draw a rectangle behind the content. Give a palette name (swatch; #hex only if the user asked for an exact color); an empty string removes the fill. `allSlides` applies it to the whole presentation. Text and shape outlines that would be hard to read on the new color are reported (`lowContrast`) and, with `recolorText`, switched to white/near-black. Slides built later by add_slides take `background` per slide.",
+    "Set a slide's background color on the slide itself (its frame fill) - never draw a rectangle behind the content. Give a palette name; an empty string removes the fill. `allSlides` applies it to the whole presentation. Text and shape outlines that would be hard to read on the new color are reported (`lowContrast`) and, with `recolorText`, switched to white/near-black. Slides built later by add_slides take `background` per slide.",
     {
       projectId,
-      color: z.string().describe('Palette name (e.g. "ink", "blue-soft", "white"; #hex only if the user asked for an exact color); empty string clears the fill.'),
+      color: z.string().describe('Palette name (e.g. "ink", "blue-soft", "white"); empty string clears the fill.'),
       slide: slideRef,
       presentation: presentationRef,
       allSlides: z.boolean().optional().describe('Every slide of the presentation instead of one slide.'),
@@ -300,17 +303,17 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
 
   tool(
     'style_elements',
-    "Restyle existing drawing elements - shapes, text, code blocks, images' frames, lines, slide frames - and/or table headers, using palette names (swatches; #hex only if the user asked for an exact color). Works on many ids at once. Fields: `strokeColor` is the outline AND the text color of text/labels; `backgroundColor` is the fill (for a code block: the card surface - dark swatches such as ink/charcoal flip the token colors to a light palette; '' or 'transparent' removes the fill / resets a code card to the theme default). Also fill style, stroke width/style, opacity, corner radius, font size, bold/italic, alignment, code language and file name, and size. Use list_colors for what suits what.",
+    "Restyle existing drawing elements - shapes, text, code blocks, images' frames, lines, slide frames - and/or table headers, using palette names. Works on many ids at once. Fields: `strokeColor` is the outline AND the text color of text/labels; `backgroundColor` is the fill (for a code block: the card surface - dark swatches such as ink/charcoal flip the token colors to a light palette; '' or 'transparent' removes the fill / resets a code card to the theme default). Also fill style, stroke width/style, opacity, corner radius, font size, bold/italic, alignment, code language and file name, and size. Use list_colors for what suits what.",
     {
       projectId,
       elements: z.array(z.string()).optional().describe('Drawing element ids (from get_project_summary / get_slide).'),
       tables: z.array(z.string()).optional().describe('Table names or ids (only `headerColor` applies to tables).'),
-      headerColor: z.string().optional().describe('Table header color: palette name (swatch; #hex only if the user asked for an exact color); empty string removes it.'),
-      strokeColor: z.string().optional().describe('Outline / text color: palette name (swatch; #hex only if the user asked for an exact color).'),
+      headerColor: z.string().optional().describe('Table header color: palette name; empty string removes it.'),
+      strokeColor: z.string().optional().describe('Outline / text color: palette name.'),
       backgroundColor: z
         .string()
         .optional()
-        .describe("Fill: palette name (swatch; #hex only if the user asked for an exact color). '' or 'transparent' = no fill (a code card goes back to the theme default)."),
+        .describe("Fill: palette name. '' or 'transparent' = no fill (a code card goes back to the theme default)."),
       fillStyle: enumOf(FILL_STYLES).optional(),
       strokeWidth: z.number().min(0).max(40).optional(),
       strokeStyle: enumOf(STROKE_STYLES).optional(),
@@ -509,14 +512,14 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
     async ({ projectId: id, tables, allTables, slide, presentation, factor, scale, reposition, dryRun }) => {
       const { schema } = await graph(id);
       const sel = selectionOf(schema, { tables, allTables, slide, presentation });
-      // `scale_tables` only touches tables, even when a slide is named.
+      // `scale_tables` (retired, still callable) only touches tables, even when a slide is named.
       return runScale(id, { tableIds: sel.tableIds, elementIds: new Set(), diagramIds: new Set() }, { factor, scale, reposition, dryRun });
     },
   );
 
   tool(
     'scale_items',
-    'Scale any mix of tables, drawing elements (shapes, text, code blocks, images, lines) and everything on a slide up or down by `factor`, as one group about its top-left corner (sizes, font sizes, line vertices and spacing scale together). Sequence diagrams cannot be scaled; they are only repositioned. For tables alone prefer scale_tables.',
+    `Scale any mix of tables, drawing elements (shapes, text, code blocks, images, lines) and everything on a slide. With \`factor\` the selection scales as one group about its top-left corner: sizes, font sizes, line vertices and spacing scale together, so the arrangement keeps its shape (compact_layout tightens it afterwards). With \`scale\` each table gets that exact display scale (${MIN_TABLE_SCALE}-${MAX_TABLE_SCALE}x) and keeps its top-left. Sequence diagrams cannot be scaled; they are only repositioned. After shrinking for a slide, fit_to_bounds fits the whole slide's content.`,
     {
       ...scaleShape,
       tables: z.array(z.string()).optional().describe('Table names or ids.'),
@@ -778,11 +781,11 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
     | { kind: 'message'; id: string; diagramId: string; y: number; label: string };
 
   /** Resolve any id (element, diagram, participant, message) or table name/id. */
-  const resolveRef = (schema: SchemaModel, ref: string): Ref => {
+  const resolveRef = (schema: SchemaModel, ref: string, allowFrames = false): Ref => {
     const e = schema.elements.find((x) => x.id === ref);
     if (e) {
-      if (e.type === 'frame' && e.slide) {
-        throw new UserError(`"${ref}" is a slide frame; move a presentation with move_element on one of its slides.`);
+      if (e.type === 'frame' && e.slide && !allowFrames) {
+        throw new UserError(`"${ref}" is a slide frame; move a presentation with move_items on one of its slides.`);
       }
       return { kind: 'element', id: e.id, key: keyOf('element', e.id), label: e.id };
     }
@@ -807,8 +810,8 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
   };
 
   /** Resolve refs, expanding group ids (from group_items) to their members. */
-  const resolveRefs = (schema: SchemaModel, refs: string[]): Ref[] =>
-    refs.flatMap((r) => groupMembers(schema, r) ?? [resolveRef(schema, r)]);
+  const resolveRefs = (schema: SchemaModel, refs: string[], allowFrames = false): Ref[] =>
+    refs.flatMap((r) => groupMembers(schema, r) ?? [resolveRef(schema, r, allowFrames)]);
 
   /** Rects of tables/elements/diagrams by key (lines included, so arrows can be aligned too). */
   const rectsOf = (schema: SchemaModel): Map<string, { x: number; y: number; w: number; h: number }> =>
@@ -867,7 +870,7 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
 
   tool(
     'move_items',
-    "Move many things in ONE call - tables (name/id), drawing elements, sequence diagrams (the whole box), participants (horizontal only) and messages (vertical only), by id. Either give `items` plus a shared offset (`dx`/`dy`) or a group destination (`x`/`y` = new top-left of the selection's bounding box, spacing kept), or give `moves` with per-item absolute `x`/`y` or relative `dx`/`dy`. Relationship bend points follow when both tables move together. Prefer this over repeated move_element calls.",
+    "Move many things in ONE call - tables (name/id), drawing elements, sequence diagrams (the whole box), participants (horizontal only) and messages (vertical only), by id. Either give `items` plus a shared offset (`dx`/`dy`) or a group destination (`x`/`y` = new top-left of the selection's bounding box, spacing kept), or give `moves` with per-item absolute `x`/`y` or relative `dx`/`dy`. Relationship bend points follow when both tables move together. Moving a slide frame moves its whole presentation.",
     {
       projectId,
       items: z.array(z.string()).optional().describe('Ids / table names moved together by dx/dy or to x/y.'),
@@ -917,7 +920,8 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
       };
       // Group move: offset, or translate the selection's bounding box to x/y.
       if (items?.length) {
-        const refs = resolveRefs(schema, items);
+        // Slide frames are allowed here: moving one moves its presentation (below).
+        const refs = resolveRefs(schema, items, !toSlide);
         let gx = dx ?? 0;
         let gy = dy ?? 0;
         if (x !== undefined || y !== undefined) {
@@ -935,7 +939,7 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
         for (const r of refs) add(r, gx, gy);
       }
       for (const mv of moves ?? []) {
-        const ref = resolveRef(schema, mv.target);
+        const ref = resolveRef(schema, mv.target, !toSlide);
         let mx = mv.dx ?? 0;
         let my = mv.dy ?? 0;
         if (ref.kind === 'participant') {
@@ -953,6 +957,20 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
           if (mv.y !== undefined) my = mv.y - oy;
         }
         add(ref, mx, my);
+      }
+      // A slide frame carries its whole presentation (slides are locked together).
+      const deckMoves = [...blocks.entries()].flatMap(([key, d]) => {
+        const el = schema.elements.find((e) => keyOf('element', e.id) === key);
+        return el?.type === 'frame' && el.slide ? [{ el, d }] : [];
+      });
+      if (deckMoves.length && !toSlide) {
+        if (deckMoves.length > 1 || blocks.size + parts.size > 1) {
+          throw new UserError('A slide moves its whole presentation; move one slide frame on its own (use move_slides to reorder).');
+        }
+        const { el, d } = deckMoves[0];
+        const name = presentationOf(el);
+        const writes = await applyLayoutDiff(api, id, schema, shiftPresentation(schema, name, d.dx, d.dy));
+        return { movedPresentation: name, x: el.x + d.dx, y: el.y + d.dy, writes };
       }
       for (const { ref } of parts.values()) {
         if (blocks.has(keyOf('diagram', (ref as { diagramId: string }).diagramId))) {
@@ -1301,7 +1319,7 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
 
   tool(
     'update_messages',
-    'Edit many sequence messages in one call (label, style, color, wrap) - e.g. restyle every reply as dashed. Use update_message to change endpoints or morph tags.',
+    'Edit one or many sequence messages in one call: label, style, color, wrap, endpoints (from/to participant name or id) and morph tag - e.g. restyle every reply as dashed.',
     {
       projectId,
       updates: z
@@ -1310,8 +1328,12 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
             messageId: z.string(),
             label: z.string().optional(),
             style: z.enum(['solid', 'dashed', 'break']).optional(),
-            color: z.string().optional().describe('Palette name (swatch; #hex only if the user asked for an exact color); empty string clears.'),
-            wrap: z.boolean().optional(),
+            color: z.string().optional().describe('Palette name; empty string clears.'),
+            wrap: z.boolean().optional().describe('Auto-wrap the label to the message width (default on).'),
+            from: z.string().optional().describe('Participant name or id.'),
+            to: z.string().optional(),
+            morph: z.string().max(60).optional().describe('Morph tag (pairs it with the same tag on the next slide even if reworded); empty string clears.'),
+            isolate: z.boolean().optional().describe('Unique tag: never morphs into a message of the next slide.'),
           }),
         )
         .min(1),
@@ -1321,19 +1343,24 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
       const { schema } = await graph(id);
       const missing = updates.filter((u) => !schema.sequenceMessages.some((m) => m.id === u.messageId));
       if (missing.length) throw new UserError(`No message(s): ${missing.map((u) => u.messageId).join(', ')}.`);
-      for (const u of updates) {
-        const m = schema.sequenceMessages.find((v) => v.id === u.messageId);
-        if (u.style && u.style !== 'break' && m && m.fromLifelineId === m.toLifelineId) {
-          throw new UserError(`Message ${u.messageId} has the same participant at both ends; it can only be a 'break'.`);
-        }
-      }
       const batch = new Batch();
+      // Resolve every endpoint first, so a bad name fails before anything is written.
       for (const u of updates) {
+        const m = schema.sequenceMessages.find((v) => v.id === u.messageId)!;
+        const fromId = u.from ? findLifeline(schema, m.diagramId, u.from).id : m.fromLifelineId;
+        const toId = u.to ? findLifeline(schema, m.diagramId, u.to).id : m.toLifelineId;
+        if (fromId === toId && (u.style ?? m.style) !== 'break') {
+          throw new UserError(`Message ${u.messageId} would have the same participant at both ends; only a 'break' can.`);
+        }
+        const tag = u.isolate ? soloMorphId() : u.morph !== undefined ? (morphIdForTag(u.morph) ?? '') : undefined;
         batch.set('messages', u.messageId, {
           ...(u.label !== undefined ? { label: u.label } : {}),
           ...(u.style ? { style: u.style, arrowhead: u.style === 'dashed' ? 'open' : 'arrow' } : {}),
           ...(u.color !== undefined ? { color: colorArg(u.color, 'the message arrow') } : {}),
           ...(u.wrap !== undefined ? { wrap: u.wrap } : {}),
+          ...(fromId !== m.fromLifelineId ? { fromLifelineId: fromId } : {}),
+          ...(toId !== m.toLifelineId ? { toLifelineId: toId } : {}),
+          ...(tag !== undefined ? { morphId: tag } : {}),
         });
       }
       await batch.send(api, id);
@@ -1379,7 +1406,7 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
 
   tool(
     'check_layout',
-    "Find layout problems without changing anything: (1) overlaps - items that partly cover each other (a label fully inside a box is intentional nesting and ignored; items on different slides are never compared); (2) outOfBounds - slide content sticking out past its slide frame, with how far per side (items wholly outside the frame are staging for morph entrances/exits: listed under offSlide, not counted as problems); (3) unattached - free items that sit on a slide but are not part of it; (4) textOverflow - shape labels / code cards whose text probably does not fit. Positions are estimates of the rendered size. Check one slide, or everything. Fix with fit_to_bounds, compact_layout, move_element or style_elements.",
+    "Find layout problems without changing anything: (1) overlaps - items that partly cover each other (a label fully inside a box is intentional nesting and ignored; items on different slides are never compared); (2) outOfBounds - slide content sticking out past its slide frame, with how far per side (items wholly outside the frame are staging for morph entrances/exits: listed under offSlide, not counted as problems); (3) unattached - free items that sit on a slide but are not part of it; (4) textOverflow - shape labels / code cards whose text probably does not fit. Positions are estimates of the rendered size. Check one slide, or everything. Fix with fit_to_bounds, compact_layout, move_items or style_elements.",
     {
       projectId,
       slide: slideRef,
@@ -1432,7 +1459,7 @@ export function registerLayoutTools(tool: ToolFn, api: DevDesignerApi): void {
         out.outOfBounds = {
           count: rows.length,
           ...c,
-          ...(rows.length ? { fix: 'fit_to_bounds (scales to fit) or move_element / scale_items for single items' } : {}),
+          ...(rows.length ? { fix: 'fit_to_bounds (scales to fit) or move_items / scale_items for single items' } : {}),
         };
         // Wholly outside the frame = staged for a morph entrance/exit: listed, not a problem.
         const staged = findOffSlide(items, frames);

@@ -80,7 +80,7 @@ export type ToolFn = <S extends z.ZodRawShape>(
 
 // --- Schemas ---------------------------------------------------------------------
 
-const projectId = z.string().describe('Project id (from list_projects).');
+const projectId = z.string();
 const confirm = z.literal(true).describe('Must be true. Destructive: confirm the user wants this deleted.');
 
 const animationSchema = z.object({
@@ -141,9 +141,10 @@ const transitionSchema = z.object({
     .enum(MORPH_BY_OPTIONS as unknown as [string, ...string[]])
     .optional()
     .describe(
-      "Morph only - what changed text animates by (like PowerPoint's Effect Options): 'character' (default; letters and words glide), 'word' (whole words glide, leftovers fade) or 'object' (text moves as one piece and cross-fades). Words tagged with the same `runs[].morph` always glide.",
+      "Morph only: what changed text animates by - 'character' (default), 'word' or 'object' (one piece, cross-fades).",
     ),
-});
+  // An id makes the tool schema define it once and refer to it (perf round 2, PM-4).
+}).meta({ id: 'SlideTransition' });
 
 const morph = {
   morph: z
@@ -151,13 +152,13 @@ const morph = {
     .max(60)
     .optional()
     .describe(
-      'OPT-IN morph link: items on different slides with the same tag are the same object for morph transitions (they glide, resize and restyle into each other). Omit it for almost everything - untagged items get a unique id and never morph. Only share a tag for the few objects that really persist between slides (e.g. one box that moves). Use short names like "api-box".',
+      'Opt-in morph tag (e.g. "api-box"): items with the same tag on different slides glide into each other. Omit for almost everything.',
     ),
 };
 const color = z
   .string()
   .optional()
-  .describe('Palette name (e.g. "ink", "blue", "amber-soft"; see list_colors; #hex only if the user asked for an exact color).');
+  .describe('Theme token or palette name.');
 const runs = z
   .array(
     z.object({
@@ -171,15 +172,15 @@ const runs = z
         .max(60)
         .optional()
         .describe(
-          'Per-word morph tag: the same tag on another slide glides these words into those words, wherever they are and whatever the rest of the text does. Use for the one or two words that persist (e.g. a number that changes).',
+          'Per-word morph tag: glides these words into the words with the same tag on another slide.',
         ),
     }),
   )
   .optional()
   .describe('Styled/tagged stretches of the text; they replace `text` (their texts are concatenated).');
 const at = {
-  x: z.number().optional().describe('Slide-local X (px from the slide\'s left). Omit to flow top-to-bottom.'),
-  y: z.number().optional().describe('Slide-local Y (px from the slide\'s top).'),
+  x: z.number().optional().describe('Slide px from the left; omit to flow.'),
+  y: z.number().optional().describe('Slide px from the top.'),
 };
 const slideItem = z.discriminatedUnion('type', [
   z.object({
@@ -207,9 +208,9 @@ const slideItem = z.discriminatedUnion('type', [
       .string()
       .optional()
       .describe('Inline SVG markup (<svg viewBox=...>): icons, logos, simple illustrations you draw yourself.'),
-    data: z.string().optional().describe('Base64 PNG/JPEG/GIF/WebP/SVG (needs mimeType unless a data: URL).'),
+    data: z.string().optional().describe('Base64 image (with mimeType unless a data: URL).'),
     mimeType: z.string().optional(),
-    filePath: z.string().optional().describe('Path of an image file (.png/.jpg/.jpeg/.gif/.webp/.svg) on the MCP server machine; reads a local file, and its bytes must be a real image.'),
+    filePath: z.string().optional().describe('Image file path on the MCP server machine.'),
     url: z.string().optional().describe('http(s) URL of an image to download.'),
     width: z.number().optional().describe('Slide px; height follows the aspect ratio. Default: fits the space left.'),
     height: z.number().optional(),
@@ -230,8 +231,8 @@ const slideItem = z.discriminatedUnion('type', [
     text: z.string().optional(),
     width: z.number().optional(),
     height: z.number().optional(),
-    backgroundColor: z.string().optional().describe('Fill: palette name (soft tints read best; #hex only if the user asked for an exact color).'),
-    strokeColor: z.string().optional().describe('Outline: palette name (swatch; #hex only if the user asked for an exact color).'),
+    backgroundColor: z.string().optional().describe('Fill color.'),
+    strokeColor: z.string().optional().describe('Outline color.'),
     ...morph,
     ...at,
   }),
@@ -245,25 +246,25 @@ const slideItem = z.discriminatedUnion('type', [
       .string()
       .max(120)
       .optional()
-      .describe('Optional file name (e.g. "user.service.ts") shown in a title bar, as if the code lived in that file.'),
+      .describe('File name shown in a title bar.'),
     fontSize: z.number().optional(),
     backgroundColor: z
       .string()
       .optional()
       .describe(
-        'Card surface: palette name (e.g. "ink", "charcoal" for a dark editor look, "slate-soft"; #hex only if the user asked for an exact color). Default: light grey. Token colors switch to a light palette on dark surfaces.',
+        'Card surface (default light grey; "ink"/"charcoal" for a dark editor look).',
       ),
     diffCode: z
       .string()
       .max(50000)
       .optional()
       .describe(
-        'Makes this a code DIFF card: `code` is the ORIGINAL (before) version and `diffCode` the CHANGED (after) version, both as full plain source (no +/- prefixes, no unified-diff headers). Lines are compared automatically; removed lines show red, added green, changed words emphasised.',
+        'Makes a DIFF card: `code` is the before version and `diffCode` the after version, both full plain source (no +/- prefixes).',
       ),
     diffView: z
       .enum(['split', 'inline'])
       .optional()
-      .describe('How a diff shows (only with `diffCode`): "split" = before | after side by side (default), "inline" = one column with removed and added lines interleaved.'),
+      .describe('With diffCode: "split" (default) or "inline".'),
     ...morph,
     ...at,
   }),
@@ -275,7 +276,7 @@ const slideItem = z.discriminatedUnion('type', [
         color: z
           .string()
           .optional()
-          .describe('Header color: palette name (swatch; #hex only if the user asked for an exact color). One color per domain; unset = connected tables share one automatically.'),
+          .describe('Header color (palette name); unset = connected tables share one.'),
         columns: z.array(
           z.object({
             name: z.string(),
@@ -301,7 +302,7 @@ const slideItem = z.discriminatedUnion('type', [
         z.string(),
         z.object({
           name: z.string(),
-          color: z.string().optional().describe('Header color: palette name (swatch; #hex only if the user asked for an exact color).'),
+          color: z.string().optional().describe('Header color.'),
           lineColor: z.string().optional(),
           strokeColor: z.string().optional(),
           textColor: z.string().optional(),
@@ -315,11 +316,11 @@ const slideItem = z.discriminatedUnion('type', [
         to: z.string(),
         label: z.string().optional(),
         style: z.enum(['solid', 'dashed', 'break']).optional(),
-        color: z.string().optional().describe('Arrow color: palette name (swatch; #hex only if the user asked for an exact color) (leave unset unless meaningful).'),
+        color: z.string().optional().describe('Arrow color (leave unset unless meaningful).'),
         morph: z.string().max(60).optional().describe('Pairs with the same tag on the next slide even if reworded.'),
       }),
     ),
-    background: z.string().optional().describe('Diagram background: palette name (swatch; #hex only if the user asked for an exact color).'),
+    background: z.string().optional().describe('Diagram background.'),
     morph: z.string().max(60).optional().describe('Pairs this whole diagram with the same tag on the next slide.'),
     ...at,
   }),
@@ -333,36 +334,36 @@ const slideSpec = z.object({
     .string()
     .optional()
     .describe(
-      'add_slides only: an existing slide id to copy the look from - its background, title styling/position and decorative shapes (accent bars etc.); the content is still yours.',
+      'Existing presentation only: a slide id to copy the look from (background, title styling, decorative shapes).',
     ),
   layout: z
     .string()
     .optional()
     .describe(
-      'A layout of the presentation (name or id, see list_layouts; a new presentation has its design\'s layouts, e.g. "Title", "Title and content", "Two content", "Section header"). Its repeated items show under the slide and its placeholders become text boxes on it, filled from `fill` (the slide `title` fills the title placeholder). Prefer a layout for every slide: it keeps the deck consistent with its design.',
+      'Layout name or id (list_layouts; a new presentation has its design\'s, e.g. "Title", "Title and content", "Two content", "Section header"). Its placeholders become text boxes filled from `fill`; `title` fills the title placeholder. Use one on every slide.',
     ),
   fill: z
     .record(z.string(), z.union([z.string(), z.array(z.string())]))
     .optional()
     .describe(
-      'With `layout`: text per placeholder role from list_layouts (untyped placeholders are "text"), e.g. {"title": "Q3", "body": "..."}; an array fills several placeholders of one role in reading order. Unfilled placeholders stay empty (hidden when presenting).',
+      'With `layout`: text per placeholder role, e.g. {"title": "Q3", "body": "..."}; an array fills several of one role in reading order. Unfilled ones are hidden when presenting.',
     ),
   background: z
     .string()
     .optional()
     .describe(
-      'Slide background: palette name (e.g. "ink", "blue-soft"; #hex only if the user asked for an exact color), set on the slide itself (never draw a rectangle for this). On a dark background, text/outlines without an explicit color default to white. Change later with set_slide_background.',
+      'Slide background, set on the slide itself (never draw a rectangle for it).',
     ),
   transition: transitionSchema
     .optional()
     .describe(
-      "How this slide is entered (ignored on the first slide). Leave it out: slides default to a 300ms morph, which is almost always right. Only override for a deliberate change (e.g. {type:'none'}).",
+      "How this slide is entered. Leave it out (default: 300ms morph) unless deliberately changing it.",
     ),
   content: z
     .array(slideItem)
     .optional()
     .describe(
-      'Items placed in flow top-to-bottom on a 1280x720 slide. Keep each slide to what fits: ~5 bullets, or one diagram.',
+      'Items in flow top-to-bottom on a 1280x720 slide; ~5 bullets or one diagram per slide.',
     ),
 });
 
@@ -412,7 +413,7 @@ export function slideFrames(schema: SchemaModel): Frame[] {
 export function resolvePresentation(schema: SchemaModel, name: string | undefined): string {
   const names = presentationNames(slideFrames(schema));
   if (names.length === 0) {
-    throw new UserError('This project has no presentations yet. Use create_presentation.');
+    throw new UserError('This project has no presentations yet. add_slides creates one.');
   }
   if (!name) {
     if (names.length === 1) return names[0];
@@ -747,6 +748,79 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
     },
   );
 
+  type NewDeck = {
+    projectId: string;
+    name?: string;
+    slides: z.infer<typeof slideSpec>[];
+    design?: string;
+    defaultTransition?: z.infer<typeof transitionSchema>;
+    x?: number;
+    y?: number;
+  };
+  /** A new presentation: frames, the design's theme and layouts, slides placed on their layouts. */
+  const createDeck = async ({ projectId: id, name, slides, design, defaultTransition, x, y }: NewDeck): Promise<object> => {
+    const { schema } = await graph(id);
+    const taken = new Set(presentationNames(slideFrames(schema)).map((n) => n.toLowerCase()));
+    let presentation = name?.trim();
+    if (presentation) {
+      if (taken.has(presentation.toLowerCase())) {
+        throw new UserError(`Presentation "${presentation}" already exists; add_slides with that name extends it.`);
+      }
+    } else {
+      let n = 1;
+      while (taken.has(`presentation ${n}`)) n += 1;
+      presentation = `Presentation ${n}`;
+    }
+    const spot =
+      typeof x === 'number' && typeof y === 'number'
+        ? { x, y }
+        : findFreeSpot(schemaRects(schema), SLIDE_WIDTH, SLIDE_HEIGHT, { gap: 160 });
+    // Slides on a layout put their title in its title placeholder, not a flow heading.
+    const specs = slides.map(({ template: _t, layout, fill: _f, ...sl }) => (layout ? { ...sl, title: undefined } : sl));
+    const built = buildPresentationFile((await resolveImages(specs)) as SlideSpec[], {
+      presentation,
+      frame: { x: Math.round(spot.x), y: Math.round(spot.y), width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
+      defaultTransition: defaultTransition as never,
+    });
+    const mutations = await importFile(id, built.file);
+    const frames = mutations
+      .flatMap((m) => (m.kind === 'element.created' && m.element.type === 'frame' ? [m.element] : []))
+      .sort((a, b) => (a.slide?.order ?? 0) - (b.slide?.order ?? 0));
+    // The design's theme on every slide and its layouts in the deck.
+    const applied = await designs.applyDesign(id, presentation, design);
+    const warnings = [...built.warnings];
+    if (slides.some((sl) => sl.layout)) {
+      // One read: placing a slide on its layout does not change what the next one needs.
+      const fresh = (await graph(id)).schema;
+      const frameList = slideFrames(fresh);
+      const all = presentationLayouts(frameList, presentation);
+      const placements: LayoutPlacement[] = [];
+      for (const [i, f] of frames.entries()) {
+        const ref = slides[i]?.layout;
+        if (!ref) continue;
+        const hit = all.find((l) => l.id === ref || layoutNameOf(l, frameList).toLowerCase() === ref.toLowerCase());
+        if (!hit) {
+          warnings.push(
+            `Slide ${i + 1}: no layout "${ref}". Layouts: ${all.map((l) => layoutNameOf(l, frameList)).join(', ') || 'none'}.`,
+          );
+          continue;
+        }
+        const fill = { ...(slides[i].fill ?? {}) } as Record<string, string | string[]>;
+        if (slides[i].title && fill['title'] === undefined) fill['title'] = slides[i].title as string;
+        placements.push({ frame: f, layout: hit, fill });
+      }
+      await applyLayouts(api, id, fresh, placements);
+    }
+    return {
+      presentation,
+      design: applied.design,
+      theme: applied.theme,
+      slides: frames.map((f, i) => ({ id: f.id, number: i + 1, title: slides[i]?.title ?? null })),
+      placedAt: { x: Math.round(spot.x), y: Math.round(spot.y) },
+      warnings,
+    };
+  };
+
   tool(
     'create_presentation',
     'Create a NEW presentation (16:9 slides, stacked in one spot on the canvas) from a declarative description. It gets a design (default: Default; see list_designs): the design\'s theme styles every slide and its layouts are available - give each slide a `layout` and fill its placeholders. Each slide has a title, notes, an optional transition, and content items (heading/text/bullets/shape/code/image - incl. inline SVG you draw, plus `schema` and `sequence` blocks that draw real ER / sequence diagrams on the slide) laid out in flow. Colors on slides: use theme tokens only ($heading, $text, $muted, $surface, $background, $accent1-4) - items without a color already use them; palette names / hex ignore the theme. Morph granularity: set `transition.morphBy` to object, word or character (default) and tag individual words with `runs[].morph`. Every slide enters with a 300ms morph by default. Objects get unique morph ids, so nothing animates between slides unless you give the same `morph` tag to the few items that should (e.g. one box that moves or grows). Use add_slides to extend it later.',
@@ -762,85 +836,40 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
       y: z.number().optional(),
     },
     {},
-    async ({ projectId: id, name, slides, design, defaultTransition, x, y }) => {
-      const { schema } = await graph(id);
-      const taken = new Set(presentationNames(slideFrames(schema)).map((n) => n.toLowerCase()));
-      let presentation = name?.trim();
-      if (presentation) {
-        if (taken.has(presentation.toLowerCase())) {
-          throw new UserError(`Presentation "${presentation}" already exists; use add_slides to extend it.`);
-        }
-      } else {
-        let n = 1;
-        while (taken.has(`presentation ${n}`)) n += 1;
-        presentation = `Presentation ${n}`;
-      }
-      const spot =
-        typeof x === 'number' && typeof y === 'number'
-          ? { x, y }
-          : findFreeSpot(schemaRects(schema), SLIDE_WIDTH, SLIDE_HEIGHT, { gap: 160 });
-      // Slides on a layout put their title in its title placeholder, not a flow heading.
-      const specs = slides.map(({ template: _t, layout, fill: _f, ...sl }) => (layout ? { ...sl, title: undefined } : sl));
-      const built = buildPresentationFile((await resolveImages(specs)) as SlideSpec[], {
-        presentation,
-        frame: { x: Math.round(spot.x), y: Math.round(spot.y), width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
-        defaultTransition: defaultTransition as never,
-      });
-      const mutations = await importFile(id, built.file);
-      const frames = mutations
-        .flatMap((m) => (m.kind === 'element.created' && m.element.type === 'frame' ? [m.element] : []))
-        .sort((a, b) => (a.slide?.order ?? 0) - (b.slide?.order ?? 0));
-      // The design's theme on every slide and its layouts in the deck.
-      const applied = await designs.applyDesign(id, presentation, design);
-      const warnings = [...built.warnings];
-      if (slides.some((sl) => sl.layout)) {
-        // One read: placing a slide on its layout does not change what the next one needs.
-        const fresh = (await graph(id)).schema;
-        const frameList = slideFrames(fresh);
-        const all = presentationLayouts(frameList, presentation);
-        const placements: LayoutPlacement[] = [];
-        for (const [i, f] of frames.entries()) {
-          const ref = slides[i]?.layout;
-          if (!ref) continue;
-          const hit = all.find((l) => l.id === ref || layoutNameOf(l, frameList).toLowerCase() === ref.toLowerCase());
-          if (!hit) {
-            warnings.push(
-              `Slide ${i + 1}: no layout "${ref}". Layouts: ${all.map((l) => layoutNameOf(l, frameList)).join(', ') || 'none'}.`,
-            );
-            continue;
-          }
-          const fill = { ...(slides[i].fill ?? {}) } as Record<string, string | string[]>;
-          if (slides[i].title && fill['title'] === undefined) fill['title'] = slides[i].title as string;
-          placements.push({ frame: f, layout: hit, fill });
-        }
-        await applyLayouts(api, id, fresh, placements);
-      }
-      return {
-        presentation,
-        design: applied.design,
-        theme: applied.theme,
-        slides: frames.map((f, i) => ({ id: f.id, number: i + 1, title: slides[i]?.title ?? null })),
-        placedAt: { x: Math.round(spot.x), y: Math.round(spot.y) },
-        warnings,
-      };
-    },
+    (args) => createDeck(args),
   );
 
   tool(
     'add_slides',
-    'Append slides to an existing presentation (or insert them after `afterSlide`). Same slide description as create_presentation; new slides take the presentation\'s frame position and size.',
+    'Add slides to a presentation, creating the presentation when `presentation` names one that does not exist yet (or the project has none). A NEW presentation gets 16:9 slides stacked in one spot on the canvas and a design (`design`, default: Default; see list_designs): its theme styles every slide and its layouts are available. Give every slide a `layout` and fill its placeholders. Content items (heading/text/bullets/shape/code/image - incl. inline SVG you draw - plus `schema` and `sequence` blocks that draw real ER / sequence diagrams) are laid out in flow. On slides use theme tokens only ($heading, $text, $muted, $surface, $background, $accent1-4); items without a color already use them. Slides enter with a 300ms morph by default; only items sharing a `morph` tag animate between slides. Into an existing presentation slides are appended (or inserted after `afterSlide`) at its frame position and size.',
     {
       projectId,
-      presentation: z.string().optional().describe('Required when the project has several presentations.'),
+      presentation: z
+        .string()
+        .optional()
+        .describe('Presentation name. A new name creates it (default for a new one: first free "Presentation N"). Required when several exist.'),
       slides: z.array(slideSpec).min(1),
-      afterSlide: z.string().optional().describe('Slide id or 1-based number to insert after; default append.'),
+      afterSlide: z.string().optional().describe('Existing presentation: slide id or 1-based number to insert after; default append.'),
       defaultTransition: transitionSchema
         .optional()
-        .describe('Default: morph, 300ms - leave it unset.'),
+        .describe('For slides without their own transition. Default: morph, 300ms - leave it unset.'),
+      design: z.string().optional().describe('New presentation only: design name or id (list_designs). Default: the Default design.'),
+      x: z.number().optional().describe('New presentation only: world X of the slide area (with y; default: free space).'),
+      y: z.number().optional(),
     },
     {},
-    async ({ projectId: id, presentation, slides, afterSlide, defaultTransition }) => {
+    async ({ projectId: id, presentation, slides, afterSlide, defaultTransition, design, x, y }) => {
       const { schema } = await graph(id);
+      const names = presentationNames(slideFrames(schema));
+      const wanted = presentation?.trim().toLowerCase();
+      const isNew = wanted ? !names.some((n) => n.toLowerCase() === wanted) : names.length === 0;
+      if (isNew) {
+        if (afterSlide) throw new UserError(`"${presentation ?? 'The presentation'}" does not exist yet, so there is no slide to insert after.`);
+        return createDeck({ projectId: id, name: presentation, slides, design, defaultTransition, x, y });
+      }
+      if (design !== undefined || x !== undefined || y !== undefined) {
+        throw new UserError('`design`, `x` and `y` only apply to a new presentation. Use set_presentation_design, or move_items on a slide frame.');
+      }
       const name = resolvePresentation(schema, presentation);
       const existing = presentationSlides(slideFrames(schema), name);
       const anchor = existing[0];
@@ -851,7 +880,7 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
       const layouts = slides.map((sl) => {
         if (!sl.layout) return null;
         const all = presentationLayouts(frameList, name);
-        const hit = all.find((l) => l.id === sl.layout || layoutNameOf(l, frameList) === sl.layout);
+        const hit = all.find((l) => l.id === sl.layout || layoutNameOf(l, frameList).toLowerCase() === sl.layout!.toLowerCase());
         if (!hit) {
           throw new UserError(
             `No layout "${sl.layout}" in "${name}". Layouts: ${all.map((l) => layoutNameOf(l, frameList)).join(', ') || 'none'}.`,
@@ -861,9 +890,11 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
       });
       const specs = slides.map(({ template: _t, layout: _l, fill: _f, ...sl }, i) => {
         const t = templates[i];
+        // A slide on a layout puts its title in the title placeholder, not a flow heading.
+        const own = layouts[i] ? { ...sl, title: undefined } : sl;
         return t && sl.background === undefined && t.fillStyle !== 'none' && t.backgroundColor
-          ? { ...sl, background: t.backgroundColor }
-          : sl;
+          ? { ...own, background: t.backgroundColor }
+          : own;
       });
       const built = buildPresentationFile((await resolveImages(specs)) as SlideSpec[], {
         presentation: name,
@@ -884,12 +915,15 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
       }
       const templated = created.flatMap((f, i) => {
         const t = templates[i];
-        return t ? [{ frame: f, template: t, titled: !!slides[i].title }] : [];
+        return t ? [{ frame: f, template: t, titled: !!slides[i].title && !layouts[i] }] : [];
       });
       if (templated.length) await applyTemplates(id, fresh, templated);
       const placements = created.flatMap((f, i) => {
         const layout = layouts[i];
-        return layout ? [{ frame: f, layout, fill: (slides[i].fill ?? {}) as Record<string, string | string[]> }] : [];
+        if (!layout) return [];
+        const fill = { ...(slides[i].fill ?? {}) } as Record<string, string | string[]>;
+        if (slides[i].title && fill['title'] === undefined) fill['title'] = slides[i].title as string;
+        return [{ frame: f, layout, fill }];
       });
       if (placements.length) {
         // The links keep each frame's slide as it is now (applyOrder may have renumbered it).
@@ -1451,19 +1485,49 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
     },
   );
 
+  /** Give every untagged element on a presentation's slides its own morph id. */
+  const isolateUntagged = async (id: string, presentation: string | undefined, resetCopies: boolean | undefined) => {
+    const { schema } = await graph(id);
+    const name = resolvePresentation(schema, presentation);
+    const slideIds = new Set(presentationSlides(slideFrames(schema), name).map((f) => f.id));
+    const batch = new Batch();
+    let isolated = 0;
+    for (const e of schema.elements) {
+      if (e.type === 'frame' || !e.slideId || !slideIds.has(e.slideId)) continue;
+      const plainLineage = !!e.morphId && morphTagOf(e.morphId) === null;
+      if (e.morphId && !(resetCopies && plainLineage)) continue;
+      batch.set('elements', e.id, { morphId: soloMorphId() });
+      isolated += 1;
+    }
+    await batch.send(api, id);
+    return { presentation: name, isolated };
+  };
+
   tool(
     'set_morph_tag',
-    "Morph is meant to be minimal: link only the few objects that truly persist between slides. This tags drawing elements (by id, on the same or different slides) so a morph transition treats them as THE SAME object (they glide, resize and restyle into each other). A tagged element only pairs with its own tag. An empty tag isolates the elements instead (a unique id: they never morph). Tables and diagrams can't be tagged (they pair by name). Layout items and placeholders (ids from list_layouts) can be tagged too: a layout placeholder's tag applies to every slide's copy of it unless the copy has its own tag (an empty tag on a copy overrides it so it doesn't morph). Check the effect with preview_morph.",
+    "Morph is meant to be minimal: link only the few objects that truly persist between slides. This tags drawing elements (by id, on the same or different slides) so a morph transition treats them as THE SAME object (they glide, resize and restyle into each other). A tagged element only pairs with its own tag. An empty tag isolates the elements instead (a unique id: they never morph). Tables and diagrams can't be tagged (they pair by name). Layout items and placeholders (ids from list_layouts) can be tagged too: a layout placeholder's tag applies to every slide's copy of it unless the copy has its own tag (an empty tag on a copy overrides it so it doesn't morph). `isolateUntagged` instead gives every untagged element of a presentation its own id (for decks made before morph was opt-in, or after pasting content). Check the effect with preview_morph.",
     {
       projectId,
-      elementIds: z.array(z.string()).min(1),
+      elementIds: z.array(z.string()).min(1).optional(),
       tag: z
         .string()
         .max(80)
-        .describe('Short name, e.g. "title" or "api-box". Empty string removes the tag.'),
+        .optional()
+        .describe('With elementIds: short name, e.g. "title" or "api-box". Empty string removes the tag.'),
+      isolateUntagged: z.boolean().optional().describe('Isolate every untagged element of `presentation` (existing tags stay).'),
+      presentation: z.string().optional(),
+      resetCopies: z
+        .boolean()
+        .optional()
+        .describe('With isolateUntagged: also isolate elements that share a plain lineage because their slide was duplicated.'),
     },
     { idempotent: true },
-    async ({ projectId: id, elementIds, tag }) => {
+    async ({ projectId: id, elementIds, tag, isolateUntagged: isolateAll, presentation, resetCopies }) => {
+      if (isolateAll) {
+        if (elementIds?.length) throw new UserError('Give `elementIds` + `tag`, or `isolateUntagged`, not both.');
+        return isolateUntagged(id, presentation, resetCopies);
+      }
+      if (!elementIds?.length || tag === undefined) throw new UserError('Give `elementIds` and `tag` (or `isolateUntagged: true`).');
       const { schema } = await graph(id);
       const morphId = morphIdForTag(tag);
       for (const eid of elementIds) {
@@ -1493,22 +1557,7 @@ export function registerPresentationTools(tool: ToolFn, api: DevDesignerApi, des
         .describe('Also isolate elements that share a plain lineage because their slide was duplicated.'),
     },
     { idempotent: true },
-    async ({ projectId: id, presentation, resetCopies }) => {
-      const { schema } = await graph(id);
-      const name = resolvePresentation(schema, presentation);
-      const slideIds = new Set(presentationSlides(slideFrames(schema), name).map((f) => f.id));
-      const batch = new Batch();
-      let isolated = 0;
-      for (const e of schema.elements) {
-        if (e.type === 'frame' || !e.slideId || !slideIds.has(e.slideId)) continue;
-        const plainLineage = !!e.morphId && morphTagOf(e.morphId) === null;
-        if (e.morphId && !(resetCopies && plainLineage)) continue;
-        batch.set('elements', e.id, { morphId: soloMorphId() });
-        isolated += 1;
-      }
-      await batch.send(api, id);
-      return { presentation: name, isolated };
-    },
+    async ({ projectId: id, presentation, resetCopies }) => isolateUntagged(id, presentation, resetCopies),
   );
 
   tool(

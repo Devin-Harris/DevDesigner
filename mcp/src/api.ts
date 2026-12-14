@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /** Reported in the User-Agent and the MCP server info. */
-export const MCP_VERSION = '0.1.0';
+export const MCP_VERSION = '0.2.0';
 export const MCP_USER_AGENT = `devdesigner-mcp/${MCP_VERSION}`;
 
 /**

@@ -25,7 +25,7 @@ import { colorArg } from './colors';
 import { UserError, findTarget } from './model';
 import { resolveSlide, type ToolFn } from './presentation-tools';
 
-const projectId = z.string().describe('Project id (from list_projects).');
+const projectId = z.string();
 const cells = z.array(z.array(z.string())).describe('Rows of cell text, top to bottom (use \\n for a line break inside a cell).');
 const idx = z.number().int().min(0);
 const block = { r0: idx, c0: idx, r1: idx, c1: idx };
@@ -36,8 +36,8 @@ const cellStyle = z
     italic: z.boolean().nullable().optional(),
     align: z.enum(TEXT_ALIGNS as unknown as [string, ...string[]]).nullable().optional(),
     vAlign: z.enum(VERTICAL_ALIGNS as unknown as [string, ...string[]]).nullable().optional(),
-    color: z.string().nullable().optional().describe('Text color: palette name (swatch; #hex only if the user asked for an exact color).'),
-    fill: z.string().nullable().optional().describe('Cell background: palette name (soft tints read best; #hex only if the user asked for an exact color).'),
+    color: z.string().nullable().optional().describe('Text color: palette name.'),
+    fill: z.string().nullable().optional().describe('Cell background: palette name (soft tints read best).'),
   })
   .describe('Per-cell overrides; null clears one back to the table default.');
 
@@ -77,8 +77,8 @@ function resolveOps(ops: z.infer<typeof opSchema>[]): GridOp[] {
   });
 }
 
-/** What get_grid_table / the write tools report back. */
-function describeGrid(el: CanvasElementModel): object {
+/** What get_items_detail / the grid write tools report back. */
+export function describeGrid(el: CanvasElementModel): object {
   const g = parseGrid(el.text);
   const { cols, rows } = gridSizes(g, el.width, el.height);
   const styles = Object.entries(g.styles ?? {});
@@ -116,8 +116,8 @@ export function registerTableTools(tool: ToolFn, api: DevDesignerApi): void {
       fontSize: z.number().min(6).max(96).optional().describe('Default 14.'),
       merges: z.array(z.object(block)).optional().describe('Blocks to merge after filling, e.g. {r0:0,c0:0,r1:0,c1:2} for a title spanning three columns.'),
       cellStyles: z.array(z.object({ ...block, style: cellStyle })).optional().describe('Per-cell styling, applied to each block.'),
-      strokeColor: z.string().optional().describe('Border + text color: palette name (swatch; #hex only if the user asked for an exact color) (default ink).'),
-      backgroundColor: z.string().optional().describe("Table background: palette name (swatch; #hex only if the user asked for an exact color) (default the theme surface)."),
+      strokeColor: z.string().optional().describe('Border + text color: palette name (default ink).'),
+      backgroundColor: z.string().optional().describe("Table background: palette name (default the theme surface)."),
       x: z.number().optional(),
       y: z.number().optional(),
       near: z.string().optional().describe('Table name or element id to place beside.'),
@@ -192,7 +192,7 @@ export function registerTableTools(tool: ToolFn, api: DevDesignerApi): void {
 
   tool(
     'edit_grid_table',
-    'Edit a grid table (spreadsheet-style table element) with a list of operations applied in order, as one change: setCells (write a block of text; grows the table if needed), insertRows / deleteRows, insertColumns / deleteColumns, merge / unmerge a block, style a block (bold, italic, align, vAlign, color, fill), header on/off, columnWidths, rowHeights. Indices are 0-based and refer to the table as it is at that step (call get_grid_table first). Inserting grows the table; rows grow to fit text. Also takes table-wide fontSize / colors.',
+    'Edit a grid table (spreadsheet-style table element) with a list of operations applied in order, as one change: setCells (write a block of text; grows the table if needed), insertRows / deleteRows, insertColumns / deleteColumns, merge / unmerge a block, style a block (bold, italic, align, vAlign, color, fill), header on/off, columnWidths, rowHeights. Indices are 0-based and refer to the table as it is at that step (read it with get_items_detail first). Inserting grows the table; rows grow to fit text. Also takes table-wide fontSize / colors.',
     {
       projectId,
       tableId: z.string().describe('Grid table element id.'),

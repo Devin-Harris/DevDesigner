@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { Resvg } from '@resvg/resvg-js';
 import {
   gridSummary,
-  parseGrid,
   PROJECT_EXPORT_FORMAT,
   PROJECT_EXPORT_VERSION,
   edgePoint,
@@ -36,11 +35,12 @@ import { planUndo, type Journal } from './journal';
 import { collectItems, unionOf, type LayoutItem } from './layout';
 import { UserError, findTable, formatDataType } from './model';
 import { resolveSlide, slideFrames, type ToolFn } from './presentation-tools';
+import { describeGrid } from './table-tools';
 import { previewWidth, renderSvg, type Rect } from './render';
 import { describeDiff, diffSchema } from './schema-diff';
 import { parseSqlDdl } from './sql-import';
 
-const projectId = z.string().describe('Project id (from list_projects).');
+const projectId = z.string();
 const confirm = z.literal(true).describe('Must be true. Destructive: confirm the user actually wants this.');
 
 /** A tool result carrying MCP content blocks (images) instead of plain JSON text. */
@@ -105,7 +105,7 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
 
   tool(
     'undo_last_change',
-    "Revert the most recent change(s) THIS MCP session made to a project (any tool: moves, styles, scaling, creates, deletes). Restores changed fields, deletes what was created and re-creates what was deleted (re-created items get new ids). Fields someone changed again since are left alone and reported as conflicts. `steps` undoes several calls, newest first. Use dryRun to see what would happen.",
+    "Revert the most recent change(s) THIS MCP session made to a project (any tool: moves, styles, scaling, creates, deletes). Restores changed fields, deletes what was created and re-creates what was deleted (re-created items get new ids). Fields someone changed again since are left alone and reported as conflicts. `steps` undoes several calls, newest first. With dryRun nothing changes: it lists the recorded changes (newest first) and what undoing `steps` of them would do.",
     {
       projectId,
       steps: z.number().int().min(1).max(25).optional().describe('How many recorded changes to undo (default 1).'),
@@ -115,7 +115,12 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
     async ({ projectId: id, steps, dryRun }) => {
       const n = steps ?? 1;
       const entries = journal.list(id);
-      if (!entries.length) throw new UserError('Nothing to undo: no changes recorded for this project in this MCP session.');
+      const history = (): Array<{ step: number; tool: string; at: string }> =>
+        entries.map((e, i) => ({ step: entries.length - i, tool: e.tool, at: e.at })).reverse();
+      if (!entries.length) {
+        if (dryRun) return { history: [], note: 'No changes recorded for this project in this MCP session.' };
+        throw new UserError('Nothing to undo: no changes recorded for this project in this MCP session.');
+      }
       const results: Record<string, unknown>[] = [];
       for (let i = 0; i < n; i += 1) {
         const entry = dryRun ? entries[entries.length - 1 - i] : journal.pop(id);
@@ -145,6 +150,7 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
         const warnings = await restore(id, entry.before, plan.restore);
         results.push({ ...summary, ...(warnings.length ? { warnings } : {}) });
       }
+      if (dryRun) return { wouldUndo: results, history: history() };
       return { undone: results.length, results, remaining: journal.list(id).length };
     },
   );
@@ -353,7 +359,7 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
       slide: z.string().optional().describe('Slide id or 1-based number (with presentation): items owned by that slide.'),
       presentation: z.string().optional(),
       group: z.string().optional().describe('Group id.'),
-      color: z.string().optional().describe('Palette name (swatch; #hex only if the user asked for an exact color): items using that stroke / fill / header color.'),
+      color: z.string().optional().describe('Palette name: items using that stroke / fill / header color.'),
       region: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional(),
       limit: z.number().int().min(1).max(500).optional(),
     },
@@ -391,7 +397,7 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
 
   tool(
     'get_items_detail',
-    'Full current properties of specific items by id (tables also by name): every style field, text, points, bindings, slide/group membership, plus the estimated on-canvas box. Use it to verify a bulk edit without exporting the whole project. Long text is truncated to 2000 chars.',
+    'Full current properties of specific items by id (tables also by name): every style field, text, points, bindings, slide/group membership, plus the estimated on-canvas box; grid tables also give their cells as rows, sizes, header flag, merges and cell styles (0-based). Use it to verify a bulk edit without exporting the whole project. Long text is truncated to 2000 chars.',
     { projectId, items: z.array(z.string()).min(1).max(100) },
     { readOnly: true },
     async ({ projectId: id, items }) => {
@@ -406,7 +412,7 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
         if (e) {
           out.push(
             e.type === 'grid'
-              ? { kind: 'element', ...e, text: gridSummary(e.text), gridRows: parseGrid(e.text).cells, box: boxes.get(`element:${e.id}`) }
+              ? { kind: 'element', ...e, text: gridSummary(e.text), grid: describeGrid(e), box: boxes.get(`element:${e.id}`) }
               : { kind: 'element', ...e, text: clip(e.text), box: boxes.get(`element:${e.id}`) },
           );
           continue;
@@ -510,16 +516,18 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
 
   tool(
     'connect_items',
-    'Draw many arrows/lines between shapes, text, images, code blocks and tables in one call. Each connection is bound to both ends (it follows them when they move) and starts/ends on the facing edges. Optional per-connection label, color, dashed, plain line, or arrowheads on both ends.',
+    'Draw one or many arrows/lines in one call. Between shapes, text, images, code blocks and tables (`from`/`to`), a connection is bound to both ends (it follows them when they move) and starts/ends on the facing edges; `start`/`end` give a free canvas point instead. Optional per-connection label, color, dashed, plain line, or arrowheads on both ends.',
     {
       projectId,
       connections: z
         .array(
           z.object({
-            from: z.string().describe('Element id or table name/id.'),
-            to: z.string(),
+            from: z.string().optional().describe('Element id or table name/id.'),
+            to: z.string().optional(),
+            start: z.object({ x: z.number(), y: z.number() }).optional().describe('Free start point (instead of `from`).'),
+            end: z.object({ x: z.number(), y: z.number() }).optional().describe('Free end point (instead of `to`).'),
             label: z.string().max(200).optional(),
-            color: z.string().optional().describe('Palette name (swatch; #hex only if the user asked for an exact color).'),
+            color: z.string().optional().describe('Palette name.'),
             dashed: z.boolean().optional(),
             line: z.boolean().optional().describe('No arrowhead.'),
             both: z.boolean().optional().describe('Arrowheads on both ends.'),
@@ -532,18 +540,23 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
     {},
     async ({ projectId: id, connections, strokeWidth }) => {
       const { schema } = await graph(id);
-      const end = (ref: string): { rect: Rect; binding: { targetKind: 'table' | 'element'; targetId: string } } => {
-        const e = schema.elements.find((x) => x.id === ref);
-        if (e) return { rect: elementRect(e), binding: { targetKind: 'element', targetId: e.id } };
-        const t = findTable(schema, ref);
-        return { rect: tableRect(t), binding: { targetKind: 'table', targetId: t.id } };
+      type End = { rect: Rect; binding?: { targetKind: 'table' | 'element'; targetId: string } };
+      const end = (ref: string | undefined, point: { x: number; y: number } | undefined, side: string): End => {
+        if (ref) {
+          const e = schema.elements.find((x) => x.id === ref);
+          if (e) return { rect: elementRect(e), binding: { targetKind: 'element', targetId: e.id } };
+          const t = findTable(schema, ref);
+          return { rect: tableRect(t), binding: { targetKind: 'table', targetId: t.id } };
+        }
+        if (point) return { rect: { x: point.x, y: point.y, w: 0, h: 0 } };
+        throw new UserError(`Each connection needs \`${side === 'start' ? 'from' : 'to'}\` or \`${side}\`.`);
       };
       // Resolve everything first so a bad reference fails before anything is drawn.
-      const planned = connections.map((c) => ({ c, a: end(c.from), b: end(c.to) }));
+      const planned = connections.map((c) => ({ c, a: end(c.from, c.start, 'start'), b: end(c.to, c.end, 'end') }));
       const created: string[] = [];
       for (const { c, a, b } of planned) {
-        const start = edgePoint(a.rect, b.rect);
-        const stop = edgePoint(b.rect, a.rect);
+        const start = a.binding ? edgePoint(a.rect, b.rect) : { x: a.rect.x, y: a.rect.y };
+        const stop = b.binding ? edgePoint(b.rect, a.rect) : { x: b.rect.x, y: b.rect.y };
         const dx = Math.round(stop.x - start.x);
         const dy = Math.round(stop.y - start.y);
         const el = await api.post<CanvasElementModel>(`/projects/${id}/elements`, {
@@ -562,8 +575,8 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
             { x: 0, y: 0 },
             { x: dx, y: dy },
           ],
-          startBinding: a.binding,
-          endBinding: b.binding,
+          ...(a.binding ? { startBinding: a.binding } : {}),
+          ...(b.binding ? { endBinding: b.binding } : {}),
           ...(c.line ? { endArrowhead: 'none' } : {}),
           ...(c.both && !c.line ? { startArrowhead: 'arrow' } : {}),
           ...(c.label ? { text: c.label, fontSize: 16 } : {}),
