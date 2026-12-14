@@ -41,6 +41,7 @@ import {
 } from '@devdesigner/shared';
 import { ApiError, countingWrites, runWithTool, type DevDesignerApi } from './api';
 import { applySpec } from './apply';
+import { insertContent, newId, topZ } from './insert';
 import { colorArg, describePalette, tableColorArg } from './colors';
 import { loadImage } from './images';
 import { Batch } from './batch';
@@ -873,6 +874,8 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
     async ({ projectId: id, items }) => {
       const schema = structuredClone((await graph(id)).schema);
       const out: Array<{ id: string; type: string; x: number; y: number; width: number; height: number }> = [];
+      const created: CanvasElementModel[] = [];
+      let z = topZ(schema);
       for (const it of items) {
         if (it.type === 'text' && !it.text) throw new UserError('A text item needs `text`.');
       }
@@ -910,11 +913,15 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
                 ? { text: it.text, fontSize: it.fontSize ?? 18, fontFamily: 'normal', textAlign: 'center', verticalAlign: 'middle' }
                 : {}),
             };
-        const el = await api.post<CanvasElementModel>(`/projects/${id}/elements`, body);
+        z += 1;
+        const el = { backgroundColor: 'transparent', ...body, id: newId(), zIndex: z } as unknown as CanvasElementModel;
         // Later items of this call avoid this one.
         schema.elements.push(el);
+        created.push(el);
         out.push({ id: el.id, type: el.type, x: el.x, y: el.y, width: el.width, height: el.height });
       }
+      // One request for all of them (perf round 2, PM-11).
+      await insertContent(api, id, { elements: created });
       return { created: out.length, items: out };
     },
   );
@@ -1186,13 +1193,15 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
       );
       const ox = Math.min(...schema.tables.map((t) => t.x));
       const oy = Math.min(...schema.tables.map((t) => t.y));
+      // One batch for every table (perf round 2, PM-6): it used to be one PATCH each.
+      const batch = new Batch();
       for (const t of schema.tables) {
         const p = pos.get(t.id)!;
-        await api.patch(`/tables/${t.id}/position`, {
-          x: Math.round(ox + p.x),
-          y: Math.round(oy + p.y),
-        });
+        const x = Math.round(ox + p.x);
+        const y = Math.round(oy + p.y);
+        if (x !== t.x || y !== t.y) batch.set('tables', t.id, { x, y });
       }
+      await batch.send(api, id);
       return { moved: schema.tables.length };
     },
   );

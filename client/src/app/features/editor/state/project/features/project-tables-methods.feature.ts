@@ -2,6 +2,7 @@ import { patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals
 import { firstValueFrom } from 'rxjs';
 import {
    type ColumnModel,
+   type CanvasElementModel,
    type CreateColumnDto,
    type CreateIndexDto,
    type CreateTableDto,
@@ -16,6 +17,8 @@ import {
 import type { ColumnSnapshot, TableGeometry } from '../models/project-state.model';
 import { TABLE_PALETTE, uniqueTableName } from '../helpers/table-defaults.helper';
 import { applyItemMoves } from '../helpers/item-moves.helper';
+import { restoreFile } from '../helpers/restore-file.helper';
+import { applySchemaMutation } from '../helpers/schema-mutation.helper';
 import type { SlidePlacement } from './project-slides-methods.feature';
 import type { ProjectInternalsWith } from './project-internals';
 import { freezeBoundLines, linesBoundTo, type ElementOps } from './project-elements-methods.feature';
@@ -36,12 +39,26 @@ function fieldsBefore<T extends object>(row: T, patch: object): Partial<T> {
 /** ERD tables, their columns and indexes, with undo (re-created rows keep their ids; see `rid`). */
 export function withProjectTablesMethods() {
    return signalStoreFeature(
-      type<ProjectInternalsWith<{ _placement: SlidePlacement; _elementOps: ElementOps }>>(),
+      type<
+         ProjectInternalsWith<
+            { _placement: SlidePlacement; _elementOps: ElementOps },
+            {
+               cloneItems: (
+                  tableIds: ReadonlySet<string>,
+                  diagramIds: ReadonlySet<string>,
+                  sources: readonly CanvasElementModel[],
+                  dx: number,
+                  dy: number
+               ) => { tables: Map<string, string> };
+            }
+         >
+      >(),
       withMethods((store) => {
          const { setSchema, mapTable } = store._schema;
-         const { debounce, flushTimers, runSave, optimistic, createOptimistic, stage, patchTableLocal, deleteVia } = store._queue;
+         const { debounce, flushTimers, runSave, enqueue, optimistic, createOptimistic, stage, patchTableLocal, deleteVia } =
+            store._queue;
          const { push: pushHistory, rid, aliasTo } = store._history;
-         const { tablesApi, columnsApi, indexesApi, relationshipsApi } = store._api;
+         const { tablesApi, columnsApi, indexesApi, relationshipsApi, projectsApi } = store._api;
          const { shownSlideAt } = store._placement;
 
          // ---- Column undo/redo ----
@@ -179,92 +196,46 @@ export function withProjectTablesMethods() {
          }
 
          /** Re-create a deleted table under its own ids: columns, indexes, then its relationships. */
+         /**
+          * Re-create a deleted table (columns, indexes, its relationships whose other end
+          * still exists) under its own ids: one POST /insert-content, one transaction (perf round
+          * 2, RP2.2). It used to be one request per column, index and relationship.
+          */
          async function restoreTable(snap: TableSnapshot): Promise<void> {
             const projectId = store.projectId();
             const t = snap.table;
             const id = rid(t.id);
             if (!projectId || store.tables().some((x) => x.id === id)) return;
-            await runSave(() =>
-               firstValueFrom(
-                  tablesApi.create(projectId, {
-                     id,
-                     name: t.name,
-                     x: t.x,
-                     y: t.y,
-                     color: t.color,
-                     slideId: t.slideId ? rid(t.slideId) : undefined,
-                     morphId: t.morphId,
-                  })
+            const table: TableModel = {
+               ...t,
+               id,
+               slideId: t.slideId ? rid(t.slideId) : undefined,
+               columns: t.columns.map((c) => ({ ...c, id: rid(c.id) })),
+               indexes: (t.indexes ?? []).map((ix) => ({ ...ix, id: rid(ix.id), columnIds: ix.columnIds.map(rid) })),
+            };
+            const own = new Set(table.columns.map((c) => c.id));
+            const has = (cid: string): boolean =>
+               own.has(cid) || store.tables().some((x) => x.columns.some((c) => c.id === cid));
+            const relationships = snap.relationships
+               .map((rel) => ({
+                  ...rel,
+                  id: rid(rel.id),
+                  sourceColumnId: rid(rel.sourceColumnId),
+                  targetColumnId: rid(rel.targetColumnId),
+               }))
+               .filter(
+                  (rel) =>
+                     has(rel.sourceColumnId) &&
+                     has(rel.targetColumnId) &&
+                     !store.relationships().some((r) => r.id === rel.id)
+               );
+            // On the write queue: it runs after the delete it undoes has reached the server.
+            const { mutations } = await enqueue(`table:${id}`, () =>
+               runSave(() =>
+                  firstValueFrom(projectsApi.insertContent(projectId, { file: restoreFile({ tables: [table], relationships }) }))
                )
             );
-            const columns: ColumnModel[] = [];
-            for (const c of t.columns) {
-               const saved = await runSave(() =>
-                  firstValueFrom(
-                     columnsApi.create(id, {
-                        id: rid(c.id),
-                        name: c.name,
-                        dataType: c.dataType,
-                        isPrimaryKey: c.isPrimaryKey,
-                        isNullable: c.isNullable,
-                        isUnique: c.isUnique,
-                        isAutoIncrement: c.isAutoIncrement,
-                        isUnsigned: c.isUnsigned,
-                        defaultValue: c.defaultValue,
-                     })
-                  )
-               );
-               if (c.note) void runSave(() => firstValueFrom(columnsApi.update(saved.id, { note: c.note })));
-               columns.push({ ...saved, note: c.note });
-            }
-            const indexes: IndexModel[] = [];
-            for (const ix of t.indexes ?? []) {
-               indexes.push(
-                  await runSave(() =>
-                     firstValueFrom(
-                        indexesApi.create(id, {
-                           id: rid(ix.id),
-                           name: ix.name,
-                           columnIds: ix.columnIds.map(rid),
-                           isUnique: ix.isUnique,
-                        })
-                     )
-                  )
-               );
-            }
-            setSchema((s) => ({ ...s, tables: [...s.tables, { ...t, id, columns, indexes }] }));
-            const extra: UpdateTableDto = {};
-            if (t.note) extra.note = t.note;
-            if (t.scale) extra.scale = t.scale;
-            if (t.groupId) extra.groupId = t.groupId;
-            if (Object.keys(extra).length) patchTableLocal(id, extra);
-            const has = (cid: string): boolean => store.tables().some((x) => x.columns.some((c) => c.id === cid));
-            for (const rel of snap.relationships) {
-               const sourceColumnId = rid(rel.sourceColumnId);
-               const targetColumnId = rid(rel.targetColumnId);
-               if (!has(sourceColumnId) || !has(targetColumnId)) continue;
-               if (store.relationships().some((r) => r.id === rid(rel.id))) continue;
-               let rc = await runSave(() =>
-                  firstValueFrom(
-                     relationshipsApi.create(projectId, {
-                        id: rid(rel.id),
-                        sourceColumnId,
-                        targetColumnId,
-                        type: rel.type,
-                        onDelete: rel.onDelete,
-                        onUpdate: rel.onUpdate,
-                        sourceSide: rel.sourceSide,
-                        targetSide: rel.targetSide,
-                        autoRoute: rel.autoRoute,
-                     })
-                  )
-               );
-               if (rel.waypoints?.length) {
-                  const waypoints = rel.waypoints.map((w) => ({ ...w }));
-                  rc = await runSave(() => firstValueFrom(relationshipsApi.update(rc.id, { waypoints })));
-               }
-               setSchema((s) => ({ ...s, relationships: [...s.relationships, rc] }));
-            }
+            setSchema((s) => mutations.reduce(applySchemaMutation, s));
          }
 
          function captureIndex(tableId: string, indexId: string): IndexModel | null {
@@ -378,68 +349,24 @@ export function withProjectTablesMethods() {
                });
             },
 
-            /** Duplicate a table (offset copy) with all its columns; selects the copy. */
-            async duplicateTable(
-               tableId: string,
-               dx = 40,
-               dy = 40,
-               select = true,
-               waitForColumns = true,
-               columnMap?: Map<string, string>
-            ): Promise<string | null> {
-               const projectId = store.projectId();
-               const source = store.tables().find((t) => t.id === tableId);
-               if (!projectId || !source) {
+            /**
+             * Duplicate a table (offset copy, with its columns, indexes and any relationship to
+             * itself) and select the copy. One optimistic POST /clone and one undo step (perf
+             * round 2, RP2.2); it used to be a create plus one request per column, with no undo.
+             */
+            duplicateTable(tableId: string, dx = 40, dy = 40, select = true): string | null {
+               if (!store.tables().some((t) => t.id === tableId)) {
                   return null;
                }
-               const created = await runSave(() =>
-                  firstValueFrom(
-                     tablesApi.create(projectId, {
-                        name: source.name,
-                        x: source.x + dx,
-                        y: source.y + dy,
-                        color: source.color ?? undefined,
-                        slideId: source.slideId,
-                        morphId: source.morphId,
-                     })
-                  )
-               );
-               // Show the copy as soon as the table exists; columns stream in after, so
-               // an Alt-drag can grab it immediately instead of waiting on N round trips.
-               setSchema((s) => ({ ...s, tables: [...s.tables, created] }));
-               if (source.scale && source.scale !== 1) {
-                  mapTable(created.id, (t) => ({ ...t, scale: source.scale }));
-                  void tablesApi.update(created.id, { scale: source.scale }).subscribe();
-               }
-               if (select) {
+               const id = store.cloneItems(new Set([tableId]), new Set(), [], dx, dy).tables.get(tableId) ?? null;
+               if (id && select) {
                   patchState(store, {
-                     selectedTableIds: [created.id],
+                     selectedTableIds: [id],
                      selectedRelationshipIds: [],
                      selectedElementIds: [],
                   });
                }
-               const fillColumns = (async () => {
-                  for (const col of source.columns) {
-                     const newCol = await firstValueFrom(
-                        columnsApi.create(created.id, {
-                           name: col.name,
-                           dataType: col.dataType,
-                           isPrimaryKey: col.isPrimaryKey,
-                           isNullable: col.isNullable,
-                           isUnique: col.isUnique,
-                           isAutoIncrement: col.isAutoIncrement,
-                        })
-                     );
-                     columnMap?.set(col.id, newCol.id);
-                     mapTable(created.id, (t) => ({ ...t, columns: [...t.columns, newCol] }));
-                  }
-               })();
-               if (waitForColumns) {
-                  await fillColumns;
-               } else {
-                  void fillColumns;
-               }
-               return created.id;
+               return id;
             },
 
             /** Record a finished table scale gesture (scale + position, already applied). */

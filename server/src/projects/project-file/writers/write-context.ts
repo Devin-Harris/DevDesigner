@@ -66,7 +66,7 @@ export interface WriteOptions {
    * (slide ownership, arrow bindings), instead of being dropped. Used when content is
    * duplicated inside the same project.
    */
-  linkExisting?: { elementIds: ReadonlySet<string>; tableIds: ReadonlySet<string> };
+  linkExisting?: { elementIds: ReadonlySet<string>; tableIds: ReadonlySet<string>; columnIds?: ReadonlySet<string> };
   /**
    * Slides join an existing presentation of the same name instead of forming a
    * renamed "(copy)" clone. Used when slides are added to a deck (MCP add_slides).

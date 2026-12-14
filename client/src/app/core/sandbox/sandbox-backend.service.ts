@@ -5,7 +5,15 @@ import type { CanvasElementModel, ProjectExportFile, ProjectGraphResponse, Relat
 import { parseProjectExport } from '@devdesigner/shared';
 import { assertColors, assertContentRules, type Dict, isSandboxId, patch, SANDBOX_PREFIX, SandboxError, type SandboxProject, uuid } from './sandbox.helpers';
 import { diagramRoute, entityRoute, lifelineRoute, messageRoute, type SandboxEntityKind } from './sandbox-routes.helpers';
-import { applyBatch, applyClone, applyImportContent, fitCodeBlocks, normalizeSchema, remapFile } from './sandbox-schema.helpers';
+import {
+   applyBatch,
+   applyClone,
+   applyImportContent,
+   applyInsertContent,
+   fitCodeBlocks,
+   normalizeSchema,
+   remapFile,
+} from './sandbox-schema.helpers';
 
 export { isSandboxId, SANDBOX_PREFIX, SandboxError } from './sandbox.helpers';
 
@@ -176,7 +184,7 @@ export class SandboxBackendService {
       const seg = path.split('?')[0].split('/').filter(Boolean);
       // Imports are checked by the shared file parser (as on the server), which drops
       // stray run colors instead of refusing the file.
-      if (method !== 'GET' && seg[seg.length - 1] !== 'import-content' && seg[seg.length - 1] !== 'import') {
+      if (method !== 'GET' && seg[seg.length - 1] !== 'import-content' && seg[seg.length - 1] !== 'insert-content' && seg[seg.length - 1] !== 'import') {
          assertColors(b);
          assertContentRules(b);
       }
@@ -265,6 +273,8 @@ export class SandboxBackendService {
             return done({ mutations: [] });
          case 'import-content':
             return done({ mutations: applyImportContent(p, b) });
+         case 'insert-content':
+            return done({ mutations: applyInsertContent(p, b) });
          case 'elements':
             if (id === 'reorder') {
                const order = (b['orderedElementIds'] as string[]) ?? [];

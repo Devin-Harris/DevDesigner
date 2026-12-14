@@ -7,8 +7,6 @@ import { z } from 'zod';
 import { Resvg } from '@resvg/resvg-js';
 import {
   gridSummary,
-  PROJECT_EXPORT_FORMAT,
-  PROJECT_EXPORT_VERSION,
   edgePoint,
   elementRect,
   isUnsignedType,
@@ -21,7 +19,6 @@ import {
   type DiagramSpec,
   type ImportIntoProjectResponse,
   type ProjectExportFile,
-  type ProjectExportImage,
   type ProjectGraphResponse,
   type RelationshipModel,
   type SchemaModel,
@@ -36,6 +33,7 @@ import { collectItems, unionOf, type LayoutItem } from './layout';
 import { UserError, findTable, formatDataType } from './model';
 import { resolveSlide, slideFrames, type ToolFn } from './presentation-tools';
 import { describeGrid } from './table-tools';
+import { emptyFile, insertContent, newId, topZ } from './insert';
 import { previewWidth, renderSvg, type Rect } from './render';
 import { describeDiff, diffSchema } from './schema-diff';
 import { parseSqlDdl } from './sql-import';
@@ -50,28 +48,6 @@ export interface RichResult {
 export const isRich = (v: unknown): v is RichResult => !!v && typeof v === 'object' && '__rich' in v;
 
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) });
-
-function emptyFile(schema: Partial<SchemaModel>, images: ProjectExportImage[] = []): ProjectExportFile {
-  return {
-    format: PROJECT_EXPORT_FORMAT,
-    version: PROJECT_EXPORT_VERSION,
-    exportedAt: new Date().toISOString(),
-    project: { name: 'Copy', description: null, type: 'ERD' },
-    schema: {
-      tables: [],
-      relationships: [],
-      notes: [],
-      elements: [],
-      sequenceDiagrams: [],
-      lifelines: [],
-      sequenceMessages: [],
-      viewport: { x: 0, y: 0, zoom: 1 },
-      home: null,
-      ...schema,
-    },
-    ...(images.length ? { images } : {}),
-  };
-}
 
 export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: Journal): void {
   const graph = (id: string): Promise<ProjectGraphResponse> => api.get<ProjectGraphResponse>(`/projects/${id}`);
@@ -553,13 +529,18 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
       };
       // Resolve everything first so a bad reference fails before anything is drawn.
       const planned = connections.map((c) => ({ c, a: end(c.from, c.start, 'start'), b: end(c.to, c.end, 'end') }));
-      const created: string[] = [];
-      for (const { c, a, b } of planned) {
+      // One request for every connection (perf round 2, PM-6): it used to be one POST each.
+      let z = topZ(schema);
+      const elements = planned.map(({ c, a, b }) => {
         const start = a.binding ? edgePoint(a.rect, b.rect) : { x: a.rect.x, y: a.rect.y };
         const stop = b.binding ? edgePoint(b.rect, a.rect) : { x: b.rect.x, y: b.rect.y };
         const dx = Math.round(stop.x - start.x);
         const dy = Math.round(stop.y - start.y);
-        const el = await api.post<CanvasElementModel>(`/projects/${id}/elements`, {
+        z += 1;
+        return {
+          id: newId(),
+          zIndex: z,
+          backgroundColor: 'transparent',
           type: c.line ? 'line' : 'arrow',
           x: Math.round(start.x),
           y: Math.round(start.y),
@@ -580,10 +561,10 @@ export function registerAgentTools(tool: ToolFn, api: DevDesignerApi, journal: J
           ...(c.line ? { endArrowhead: 'none' } : {}),
           ...(c.both && !c.line ? { startArrowhead: 'arrow' } : {}),
           ...(c.label ? { text: c.label, fontSize: 16 } : {}),
-        });
-        created.push(el.id);
-      }
-      return { created: created.length, ids: created };
+        } as unknown as CanvasElementModel;
+      });
+      await insertContent(api, id, { elements });
+      return { created: elements.length, ids: elements.map((e) => e.id) };
     },
   );
 

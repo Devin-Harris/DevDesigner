@@ -33,6 +33,10 @@ function fakeApi(schema: SchemaModel) {
     }),
     post: jest.fn(async (path: string, body: Record<string, unknown>) => {
       calls.push({ method: 'POST', path, body });
+      if (path.endsWith('/insert-content')) {
+        const file = body.file as { schema: SchemaModel };
+        return { mutations: file.schema.elements.map((element) => ({ kind: 'element.created', element })) };
+      }
       n += 1;
       return { ...body, id: `new${n}` };
     }),
@@ -116,7 +120,10 @@ describe('tool consolidation (perf round 2, RP6.4)', () => {
       ],
     });
     expect(r.value).toMatchObject({ created: 2 });
-    const posts = calls.filter((c) => c.method === 'POST').map((c) => c.body as { type: string; x: number; y: number; width: number; height: number });
+    const sent = calls.filter((c) => c.method === 'POST');
+    expect(sent.map((c) => c.path)).toEqual(['/projects/p/insert-content']);
+    const posts = (sent[0].body as { file: { schema: SchemaModel } }).file.schema.elements as unknown as Array<{ type: string; x: number; y: number; width: number; height: number; zIndex: number }>;
+    expect(posts.map((p) => p.zIndex)).toEqual([0, 1]);
     expect(posts.map((p) => p.type)).toEqual(['rectangle', 'text']);
     const [a, b] = posts;
     const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -127,7 +134,9 @@ describe('tool consolidation (perf round 2, RP6.4)', () => {
     const { call, calls } = await connect();
     const r = await call('connect_items', { projectId: 'p', connections: [{ start: { x: 10, y: 20 }, end: { x: 110, y: 70 } }] });
     expect(r.error).toBeUndefined();
-    const body = calls.find((c) => c.method === 'POST')!.body as Record<string, unknown>;
+    const post = calls.find((c) => c.method === 'POST')!;
+    expect(post.path).toBe('/projects/p/insert-content');
+    const body = (post.body as { file: { schema: SchemaModel } }).file.schema.elements[0] as unknown as Record<string, unknown>;
     expect(body).toMatchObject({ type: 'arrow', x: 10, y: 20, points: [{ x: 0, y: 0 }, { x: 100, y: 50 }] });
     expect(body.startBinding).toBeUndefined();
     const missing = await call('connect_items', { projectId: 'p', connections: [{ to: 'x' }] });

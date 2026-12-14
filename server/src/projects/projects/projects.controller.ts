@@ -144,6 +144,22 @@ export class ProjectsController {
   }
 
   /**
+   * Insert rows under the ids they carry, at their own place and stacking, in one
+   * transaction: undo of a delete re-creates rows this way, and the MCP creates many
+   * items at once (perf round 2, RP2.2 / RP2.6). Same checks as import-content, plus
+   * UUID ids that must be unused. Ordinary write rate limit and body size.
+   */
+  @Post(':projectId/insert-content')
+  @RequiresAccess('write')
+  insertContent(
+    @ProjectAccess() { projectId }: ResolvedProjectAccess,
+    @Body() body: unknown,
+  ): Promise<ImportIntoProjectResponse> {
+    const { file } = (body ?? {}) as { file?: unknown };
+    return this.projects.importIntoProject(projectId, { file }, { restore: true });
+  }
+
+  /**
    * Make this project an exact, id-preserving mirror of an exported file (desktop
    * sync). Owner only: it replaces everything, name included, and desktop sync only
    * ever links projects the account owns (security round 2, AZ-3).

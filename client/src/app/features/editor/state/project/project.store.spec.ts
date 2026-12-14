@@ -13,6 +13,7 @@ import type {
    ColumnModel,
    IndexModel,
    LifelineModel,
+   ProjectExportFile,
    RelationshipModel,
    SchemaModel,
    SchemaMutation,
@@ -131,6 +132,18 @@ function createStore(start: Partial<SchemaModel> = {}) {
          batch: jest.fn(() => of({})),
          batchKeepalive: jest.fn(() => Promise.resolve(null)),
          importInto: jest.fn(),
+         // Answers like the server: the file's rows, under their own ids, as creations.
+         insertContent: jest.fn((_id: string, { file }: { file: ProjectExportFile }) =>
+            of({
+               mutations: [
+                  ...file.schema.tables.map((table) => ({ kind: 'table.created', table })),
+                  ...file.schema.relationships.map((relationship) => ({ kind: 'relationship.created', relationship })),
+                  ...file.schema.sequenceDiagrams.map((diagram) => ({ kind: 'sequenceDiagram.created', diagram })),
+                  ...file.schema.lifelines.map((lifeline) => ({ kind: 'lifeline.created', lifeline })),
+                  ...file.schema.sequenceMessages.map((message) => ({ kind: 'message.created', message })),
+               ],
+            })
+         ),
          updateHome: jest.fn(() => of({})),
          updateThemes: jest.fn(() => of({})),
          patchThemes: jest.fn(() => of(undefined)),
@@ -160,6 +173,11 @@ function createStore(start: Partial<SchemaModel> = {}) {
          remove: jest.fn((): Observable<unknown> => of(undefined)),
          update: jest.fn(() => of({})),
       },
+      sequence: {
+         deleteDiagram: jest.fn((): Observable<unknown> => of(undefined)),
+         deleteLifeline: jest.fn((): Observable<unknown> => of(undefined)),
+         deleteMessage: jest.fn((): Observable<unknown> => of(undefined)),
+      },
       snackBar: { open: jest.fn() },
    };
    TestBed.configureTestingModule({
@@ -170,7 +188,7 @@ function createStore(start: Partial<SchemaModel> = {}) {
          { provide: IndexesApiService, useValue: api.indexes },
          { provide: RelationshipsApiService, useValue: api.relationships },
          { provide: ElementsApiService, useValue: api.elements },
-         { provide: SequenceApiService, useValue: {} },
+         { provide: SequenceApiService, useValue: api.sequence },
          { provide: ShareLinksApiService, useValue: {} },
          { provide: ShareSessionService, useValue: { setToken: jest.fn() } },
          { provide: MatSnackBar, useValue: api.snackBar },
@@ -1033,10 +1051,31 @@ describe('ProjectStore ERD history', () => {
       expect(store.relationships().map((r) => [r.id, r.sourceColumnId, r.targetColumnId])).toEqual([
          ['r1', 'u.id', 'p.user'],
       ]);
-      expect(api.tables.create).toHaveBeenCalledWith('p1', expect.objectContaining({ id: 'posts' }));
+      // One request for the table, its columns, index and relationship (perf round 2, RP2.2).
+      expect(api.projects.insertContent).toHaveBeenCalledTimes(1);
+      const sent = (api.projects.insertContent.mock.calls[0] as unknown as [string, { file: ProjectExportFile }])[1].file.schema;
+      expect(sent.tables.map((t) => t.id)).toEqual(['posts']);
+      expect(sent.relationships.map((r) => r.id)).toEqual(['r1']);
+      expect(api.tables.create).not.toHaveBeenCalled();
 
       await step(() => store.redoElement());
       expect(store.tables().map((t) => t.id)).toEqual(['users']);
+   });
+
+   it('undoing a sequence diagram delete brings it back in one request, under its ids', async () => {
+      const { store, api } = createStore({
+         sequenceDiagrams: [diagram('d1')],
+         lifelines: [lifeline('l1', 'd1'), lifeline('l2', 'd1', { x: 300, order: 1 })],
+         sequenceMessages: [message('m1', 'd1', 'l1', 'l2', 80)],
+      });
+      await store.deleteSequence('d1');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(store.sequenceDiagrams()).toEqual([]);
+      await step(() => store.undoElement());
+      expect(api.projects.insertContent).toHaveBeenCalledTimes(1);
+      expect(store.sequenceDiagrams().map((d) => d.id)).toEqual(['d1']);
+      expect(store.lifelines().map((l) => l.id).sort()).toEqual(['l1', 'l2']);
+      expect(store.sequenceMessages().map((m) => [m.id, m.fromLifelineId, m.toLifelineId])).toEqual([['m1', 'l1', 'l2']]);
    });
 
    it('undoes adding a table, and redo brings it back', async () => {

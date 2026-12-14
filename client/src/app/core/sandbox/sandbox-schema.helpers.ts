@@ -110,6 +110,66 @@ export function applyClone(s: SchemaModel, b: Dict): void {
    s.elements.push(...added.elements);
 }
 
+/** POST /insert-content: create rows under their own ids, place and stacking (like the server). */
+export function applyInsertContent(p: SandboxProject, b: Dict): SchemaMutation[] {
+   let parsed: ParsedProjectImport;
+   try {
+      parsed = parseProjectExport(b['file']);
+   } catch (e) {
+      if (e instanceof ProjectFileError) throw new SandboxError(400, e.message);
+      throw e;
+   }
+   const s = p.schema;
+   const taken = new Set([
+      ...s.tables.flatMap((t) => [t.id, ...t.columns.map((c) => c.id), ...(t.indexes ?? []).map((i) => i.id)]),
+      ...s.relationships.map((r) => r.id),
+      ...s.elements.map((e) => e.id),
+      ...s.sequenceDiagrams.map((d) => d.id),
+      ...s.lifelines.map((l) => l.id),
+      ...s.sequenceMessages.map((m) => m.id),
+   ]);
+   const f = parsed.schema;
+   const ids = [
+      ...f.tables.flatMap((t) => [t.id, ...t.columns.map((c) => c.id), ...(t.indexes ?? []).map((i) => i.id)]),
+      ...f.relationships.map((r) => r.id),
+      ...f.elements.map((e) => e.id),
+      ...f.sequenceDiagrams.map((d) => d.id),
+      ...f.lifelines.map((l) => l.id),
+      ...f.sequenceMessages.map((m) => m.id),
+   ];
+   if (ids.some((id) => taken.has(id))) {
+      throw new SandboxError(409, 'Some of these items already exist, so they cannot be restored.');
+   }
+   const linkExisting = {
+      elementIds: new Set(s.elements.map((e) => e.id)),
+      tableIds: new Set(s.tables.map((t) => t.id)),
+      columnIds: new Set(s.tables.flatMap((t) => t.columns.map((c) => c.id))),
+   };
+   const { content, images } = remapFile(parsed, { keepIds: true, linkExisting });
+   return pushContent(p, content, images);
+}
+
+/** Add remapped content to the sandbox and return it as the server's creation mutations. */
+function pushContent(p: SandboxProject, content: ProjectContent, images: SandboxProject['images']): SchemaMutation[] {
+   const s = p.schema;
+   Object.assign(p.images, images);
+   s.tables.push(...content.tables);
+   s.relationships.push(...content.relationships);
+   s.elements.push(...content.elements);
+   s.sequenceDiagrams.push(...content.sequenceDiagrams);
+   s.lifelines.push(...content.lifelines);
+   s.sequenceMessages.push(...content.sequenceMessages);
+   // Parents before children, in the server's order.
+   return [
+      ...content.tables.map((table): SchemaMutation => ({ kind: 'table.created', table })),
+      ...content.relationships.map((relationship): SchemaMutation => ({ kind: 'relationship.created', relationship })),
+      ...content.elements.map((element): SchemaMutation => ({ kind: 'element.created', element })),
+      ...content.sequenceDiagrams.map((diagram): SchemaMutation => ({ kind: 'sequenceDiagram.created', diagram })),
+      ...content.lifelines.map((lifeline): SchemaMutation => ({ kind: 'lifeline.created', lifeline })),
+      ...content.sequenceMessages.map((message): SchemaMutation => ({ kind: 'message.created', message })),
+   ];
+}
+
 /** POST /import-content: merge a file at `anchor`, returning the created items as mutations (like the server). */
 export function applyImportContent(p: SandboxProject, b: Dict): SchemaMutation[] {
    let parsed: ParsedProjectImport;
@@ -140,20 +200,5 @@ export function applyImportContent(p: SandboxProject, b: Dict): SchemaMutation[]
          ? { elementIds: new Set(s.elements.map((e) => e.id)), tableIds: new Set(s.tables.map((t) => t.id)) }
          : undefined;
    const { content, images } = remapFile(parsed, { dx, dy, ...stacking, linkExisting });
-   Object.assign(p.images, images);
-   s.tables.push(...content.tables);
-   s.relationships.push(...content.relationships);
-   s.elements.push(...content.elements);
-   s.sequenceDiagrams.push(...content.sequenceDiagrams);
-   s.lifelines.push(...content.lifelines);
-   s.sequenceMessages.push(...content.sequenceMessages);
-   // Parents before children, in the server's order.
-   return [
-      ...content.tables.map((table): SchemaMutation => ({ kind: 'table.created', table })),
-      ...content.relationships.map((relationship): SchemaMutation => ({ kind: 'relationship.created', relationship })),
-      ...content.elements.map((element): SchemaMutation => ({ kind: 'element.created', element })),
-      ...content.sequenceDiagrams.map((diagram): SchemaMutation => ({ kind: 'sequenceDiagram.created', diagram })),
-      ...content.lifelines.map((lifeline): SchemaMutation => ({ kind: 'lifeline.created', lifeline })),
-      ...content.sequenceMessages.map((message): SchemaMutation => ({ kind: 'message.created', message })),
-   ];
+   return pushContent(p, content, images);
 }

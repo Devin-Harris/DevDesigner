@@ -2,6 +2,8 @@ import { patchState } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
 import { type LifelineModel, type SequenceDiagramModel, type SequenceMessageModel } from '@devdesigner/shared';
 import type { ProjectInternalsStore } from './project-internals';
+import { restoreFile } from '../helpers/restore-file.helper';
+import { applySchemaMutation } from '../helpers/schema-mutation.helper';
 
 export type SeqKind = 'message' | 'lifeline' | 'diagram';
 
@@ -11,7 +13,7 @@ export type SeqKind = 'message' | 'lifeline' | 'diagram';
  */
 export function createSequenceOps(store: ProjectInternalsStore) {
    const { setSchema } = store._schema;
-   const { flushTimers, runSave, optimistic, deleteVia } = store._queue;
+   const { flushTimers, runSave, enqueue, optimistic, deleteVia } = store._queue;
    const { push: pushHistory, rid, aliasTo } = store._history;
    const { sequenceApi } = store._api;
 
@@ -108,6 +110,29 @@ export function createSequenceOps(store: ProjectInternalsStore) {
    async function restoreSeq(snap: SeqSnapshot): Promise<void> {
       const projectId = store.projectId();
       if (!projectId) return;
+      const d0 = snap.diagram;
+      if (d0 && !store.sequenceDiagrams().some((x) => x.id === rid(d0.id))) {
+         // A whole diagram comes back under its own ids in one POST /insert-content (perf round 2,
+         // RP2.2); it used to be one request per participant and message.
+         const diagramId = rid(d0.id);
+         const file = restoreFile({
+            sequenceDiagrams: [{ ...d0, id: diagramId, slideId: d0.slideId ? rid(d0.slideId) : undefined }],
+            lifelines: snap.lifelines.map((l) => ({ ...l, id: rid(l.id), diagramId })),
+            sequenceMessages: snap.messages.map((m) => ({
+               ...m,
+               id: rid(m.id),
+               diagramId,
+               fromLifelineId: rid(m.fromLifelineId),
+               toLifelineId: rid(m.toLifelineId),
+            })),
+         });
+         // On the write queue: it runs after the delete it undoes has reached the server.
+         const { mutations } = await enqueue(`diagram:${diagramId}`, () =>
+            runSave(() => firstValueFrom(store._api.projectsApi.insertContent(projectId, { file })))
+         );
+         setSchema((s) => mutations.reduce(applySchemaMutation, s));
+         return;
+      }
       if (snap.diagram) {
          const d = snap.diagram;
          const copy = await runSave(() =>

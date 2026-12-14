@@ -47,7 +47,7 @@ export class TableToolbarComponent {
    }
 
    protected duplicate(): void {
-      void this.edits.duplicateTable(this.table$().id);
+      this.edits.duplicateTable(this.table$().id);
    }
 
    protected remove(): void {

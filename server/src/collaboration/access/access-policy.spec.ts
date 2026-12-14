@@ -84,6 +84,7 @@ const EXPECTED: Record<string, string> = {
   'POST /projects/adopt-guest': 'caller',
   'POST /projects/import': 'caller',
   'POST /projects/:projectId/import-content': 'write:project(projectId)',
+  'POST /projects/:projectId/insert-content': 'write:project(projectId)',
   'POST /projects/:projectId/mirror-content': 'owner:project(projectId)',
   'GET /projects/:projectId/export-file': 'read:project(projectId)',
   'GET /projects/:projectId': 'read:project(projectId)',

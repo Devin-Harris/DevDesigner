@@ -53,7 +53,12 @@ export interface RemapOptions {
    * Ids already in the target project that unresolved references may keep pointing at
    * (slide ownership, arrow bindings), instead of being dropped.
    */
-  linkExisting?: { elementIds: ReadonlySet<string>; tableIds: ReadonlySet<string> };
+  linkExisting?: {
+    elementIds: ReadonlySet<string>;
+    tableIds: ReadonlySet<string>;
+    /** Columns relationships may keep pointing at (a restore re-links a table's foreign keys). */
+    columnIds?: ReadonlySet<string>;
+  };
 }
 
 /** Old id -> freshly minted id. Lookups of unknown ids return undefined. */
@@ -137,8 +142,10 @@ export function remapProjectIds(schema: ProjectContent, opts: RemapOptions = {})
 
   const relationships: RelationshipModel[] = [];
   for (const r of schema.relationships) {
-    const sourceColumnId = columnIds.get(r.sourceColumnId);
-    const targetColumnId = columnIds.get(r.targetColumnId);
+    const column = (old: string): string | undefined =>
+      columnIds.get(old) ?? (opts.linkExisting?.columnIds?.has(old) ? old : undefined);
+    const sourceColumnId = column(r.sourceColumnId);
+    const targetColumnId = column(r.targetColumnId);
     if (!sourceColumnId || !targetColumnId) continue;
     const waypoints = r.waypoints?.map((p) => ({ x: p.x + dx, y: p.y + dy }));
     relationships.push({ ...r, id: newId(r.id), sourceColumnId, targetColumnId, waypoints });

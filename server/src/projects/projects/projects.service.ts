@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Repository, type EntityManager } from 'typeorm';
 import {
   MAX_PROJECT_THEMES,
   PROJECT_EXPORT_FORMAT,
@@ -19,6 +19,7 @@ import {
   type ProjectExportImage,
   type ProjectGraphResponse,
   type ProjectSummary,
+  type SchemaModel,
   type SchemaMutation,
 } from '@devdesigner/shared';
 import { GraphLoaderService } from '../common/graph-loader.service';
@@ -302,7 +303,11 @@ export class ProjectsService {
    * above existing shapes. The additions are broadcast to collaborators and also
    * returned so the importing tab can apply them without a reload.
    */
-  async importIntoProject(projectId: string, body: unknown): Promise<ImportIntoProjectResponse> {
+  async importIntoProject(
+    projectId: string,
+    body: unknown,
+    { restore = false }: { restore?: boolean } = {},
+  ): Promise<ImportIntoProjectResponse> {
     const { file, anchor, linkExisting, joinPresentations } = (body ?? {}) as {
       file?: unknown;
       joinPresentations?: unknown;
@@ -310,8 +315,11 @@ export class ProjectsService {
       linkExisting?: unknown;
     };
     const parsed = parseProjectExport(file);
+    // POST /insert-content (undo of a delete, batch creates) keeps ids, place and stacking (perf
+    // round 2, RP2.2). Client ids are what single creates accept too: UUIDs, refused when taken.
+    if (restore) assertRestorableIds(parsed.schema);
     const { dx, dy } =
-      anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)
+      !restore && anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)
         ? offsetToAnchor(parsed.schema, { x: anchor.x as number, y: anchor.y as number })
         : { dx: 0, dy: 0 };
     const decoded = this.decodeImages(parsed.images);
@@ -323,7 +331,7 @@ export class ProjectsService {
     const added = await this.dataSource.transaction(async (manager) => {
       // Optionally let slide ownership / arrow bindings point at content already here.
       const linked =
-        linkExisting === true
+        linkExisting === true || restore
           ? {
               elementIds: new Set(
                 (
@@ -335,17 +343,29 @@ export class ProjectsService {
                   await manager.find(TableEntity, { where: { projectId }, select: { id: true } })
                 ).map((t) => t.id),
               ),
+              // A restored table's foreign keys to the project's other tables come back too.
+              ...(restore
+                ? { columnIds: await projectColumnIds(manager, projectId) }
+                : {}),
             }
           : undefined;
       return writeSchemaInto(manager, projectId, parsed.schema, {
         dx,
         dy,
-        stackAboveExisting: true,
+        stackAboveExisting: !restore,
         images,
         linkExisting: linked,
         joinPresentations: joinPresentations === true,
+        keepIds: restore,
       });
-    }).catch(this.releaseOnFailure(images));
+    })
+      .catch((err: unknown) => {
+        if (restore && /UNIQUE constraint failed|PRIMARY/i.test(String((err as Error)?.message))) {
+          throw new ConflictException('Some of these items already exist, so they cannot be restored.');
+        }
+        throw err;
+      })
+      .catch(this.releaseOnFailure(images));
     // Parents before children so peers never see a dangling reference.
     const mutations: SchemaMutation[] = [
       ...added.tables.map((table): SchemaMutation => ({ kind: 'table.created', table })),
@@ -540,4 +560,30 @@ function importCounts(
     sequenceDiagrams: schema.sequenceDiagrams?.length ?? 0,
     images,
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Every row id a keep-ids import would write must be a UUID, as single creates require. */
+export function assertRestorableIds(schema: SchemaModel): void {
+  const ids = [
+    ...schema.tables.flatMap((t) => [t.id, ...t.columns.map((c) => c.id), ...(t.indexes ?? []).map((i) => i.id)]),
+    ...schema.relationships.map((r) => r.id),
+    ...schema.elements.map((e) => e.id),
+    ...schema.sequenceDiagrams.map((d) => d.id),
+    ...schema.lifelines.map((l) => l.id),
+    ...schema.sequenceMessages.map((m) => m.id),
+  ];
+  const bad = ids.find((id) => typeof id !== 'string' || !UUID.test(id));
+  if (bad !== undefined) throw new BadRequestException(`keepIds: "${String(bad)}" is not a UUID.`);
+  if (new Set(ids).size !== ids.length) throw new BadRequestException('keepIds: an id appears twice.');
+}
+
+/** Ids of every column of the project's tables. */
+export async function projectColumnIds(manager: EntityManager, projectId: string): Promise<Set<string>> {
+  const rows = (await manager.query(
+    'SELECT c.id AS id FROM columns c JOIN tables t ON t.id = c."tableId" WHERE t."projectId" = ?',
+    [projectId],
+  )) as Array<{ id: string }>;
+  return new Set(rows.map((r) => r.id));
 }

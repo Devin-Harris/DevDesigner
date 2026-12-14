@@ -241,6 +241,15 @@ export interface ImportIntoProjectDto {
   linkExisting?: boolean;
 }
 /**
+ * POST /projects/:id/insert-content: create the rows in `file` under the ids they
+ * carry, at their own position and stacking, in one transaction (undo of a delete,
+ * batch creates). References to items already in the project are kept. Every id must
+ * be a UUID not in use; otherwise nothing is written (409).
+ */
+export interface InsertContentDto {
+  file: ProjectExportFile;
+}
+/**
  * What the merge added, as the same mutations broadcast to collaborators. The
  * caller applies them locally (its own echo is filtered out of the broadcast).
  */

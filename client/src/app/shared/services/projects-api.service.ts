@@ -8,6 +8,7 @@ import {
    type CreateProjectDto,
    type ImportIntoProjectDto,
    type ImportIntoProjectResponse,
+   type InsertContentDto,
    type PatchThemesDto,
    type ProjectExportFile,
    type ProjectGraphResponse,
@@ -100,6 +101,11 @@ export class ProjectsApiService {
    /** POST /projects/:id/import-content : merge an export file into an existing project. */
    importInto(id: string, dto: ImportIntoProjectDto): Observable<ImportIntoProjectResponse> {
       return this.api.post<ImportIntoProjectResponse>(`/projects/${id}/import-content`, dto);
+   }
+
+   /** POST /projects/:id/insert-content : create rows under the ids they carry, in one transaction. */
+   insertContent(id: string, dto: InsertContentDto): Observable<ImportIntoProjectResponse> {
+      return this.api.post<ImportIntoProjectResponse>(`/projects/${id}/insert-content`, dto);
    }
 
    /** DELETE /projects/:id */

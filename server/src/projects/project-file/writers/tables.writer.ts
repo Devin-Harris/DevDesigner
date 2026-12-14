@@ -24,7 +24,8 @@ export async function writeTables(ctx: WriteContext, tables: readonly TableModel
       scale: t.scale && t.scale > 0 && t.scale !== 1 ? Math.min(8, t.scale) : null,
       groupId: t.groupId ?? null,
       slideId: t.slideId ?? null,
-      morphId: t.morphId?.startsWith('tag:') ? t.morphId : null,
+      // A restore keeps the table's own morph id; an import keeps only named tags.
+      morphId: ctx.options.keepIds ? (t.morphId ?? null) : t.morphId?.startsWith('tag:') ? t.morphId : null,
     });
     t.columns.forEach((c, orderIndex) => {
       columnRows.push({
