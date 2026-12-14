@@ -80,6 +80,7 @@ const EXPECTED: Record<string, string> = {
   'GET /projects': 'caller',
   'POST /projects': 'caller',
   'GET /projects/guest-count': 'caller',
+  'GET /projects/revisions': 'caller',
   'POST /projects/claim-guest': 'caller',
   'POST /projects/adopt-guest': 'caller',
   'POST /projects/import': 'caller',

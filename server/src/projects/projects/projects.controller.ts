@@ -18,6 +18,7 @@ import { ExportLimiter } from './export-limiter';
 import type {
   ImportIntoProjectResponse,
   ProjectExportFile,
+  ProjectRevisionsResponse,
   ProjectSummary,
 } from '@devdesigner/shared';
 import type { Request, Response } from 'express';
@@ -47,6 +48,19 @@ import { PatchThemesDto, UpdateThemesDto } from './dto/update-themes.dto';
  * `:projectId` route declares the access it needs and ProjectAccessGuard has
  * resolved it before the handler runs. List/create/import act for the caller.
  */
+/** At most this many hashes in `?omit=` (the URL stays well under 8 KB). */
+const MAX_OMIT = 100;
+
+/** The sha256 hashes listed in an export's `?omit=` (anything else ignored). */
+export function omitHashes(raw: string | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const h of (raw ?? '').split(',')) {
+    if (out.size >= MAX_OMIT) break;
+    if (/^[0-9a-f]{64}$/.test(h)) out.add(h);
+  }
+  return out;
+}
+
 @Controller('projects')
 export class ProjectsController {
   /** One export per project and level at a time, two in all (security round 2, DS-5). */
@@ -65,6 +79,20 @@ export class ProjectsController {
     const all = await this.projects.list(caller.ownerId, archived === 'true');
     // A project-scoped API token lists only its project.
     return caller.tokenProjectId ? all.filter((p) => p.id === caller.tokenProjectId) : all;
+  }
+
+  /**
+   * The revision of each project the caller owns, for a cheap "did anything change"
+   * poll (desktop sync, perf round 2 RP5.2): it used to read both full project lists.
+   */
+  @Get('revisions')
+  @CallerScoped()
+  @ProjectTokenOk()
+  async revisions(@Caller() caller: Caller): Promise<ProjectRevisionsResponse> {
+    const all = await this.projects.revisions(caller.ownerId);
+    if (!caller.tokenProjectId) return { revisions: all };
+    const own = all[caller.tokenProjectId];
+    return { revisions: own === undefined ? {} : { [caller.tokenProjectId]: own } };
   }
 
   @Post()
@@ -179,8 +207,12 @@ export class ProjectsController {
   @RateLimit('exportFile')
   export(
     @ProjectAccess() { projectId, accessLevel }: ResolvedProjectAccess,
+    @Query('omit') omit?: string,
   ): Promise<ProjectExportFile> {
-    return this.exports.run(`${projectId}:${accessLevel}`, () => this.projects.exportProject(projectId, accessLevel));
+    // Files the caller already has come without their bytes (desktop sync, RP5.2).
+    const skip = omitHashes(omit);
+    const key = `${projectId}:${accessLevel}${skip.size ? `:${[...skip].sort().join(',')}` : ''}`;
+    return this.exports.run(key, () => this.projects.exportProject(projectId, accessLevel, skip));
   }
 
   @Get(':projectId')

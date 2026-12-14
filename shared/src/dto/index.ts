@@ -212,8 +212,21 @@ export interface ProjectExportFile {
 export interface ProjectExportImage {
   id: string;
   mimeType: string;
-  /** Base64-encoded file contents. */
+  /** Base64-encoded file contents (empty when `omitted`). */
   data: string;
+  /**
+   * Only in an export that asked to leave out files it already has
+   * (`GET /projects/:id/export-file?omit=<sha256,...>`, desktop sync, perf round 2 RP5.2):
+   * the file's hash, with no data. Such a file is not importable as is: the caller fills
+   * the data in from its own copy first.
+   */
+  sha256?: string;
+  omitted?: true;
+}
+
+/** GET /projects/revisions: the revision of every project the caller owns. */
+export interface ProjectRevisionsResponse {
+  revisions: Record<string, number>;
 }
 
 /** Body of POST /projects/:projectId/images. */

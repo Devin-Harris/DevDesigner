@@ -1,4 +1,9 @@
-import type { CurrentUserResponse, ProjectExportFile, ProjectSummary } from '@devdesigner/shared';
+import type {
+  CurrentUserResponse,
+  ProjectExportFile,
+  ProjectRevisionsResponse,
+  ProjectSummary,
+} from '@devdesigner/shared';
 
 /** The remote could not be reached at all (offline, DNS, refused): not an error state. */
 export class RemoteUnreachableError extends Error {}
@@ -71,6 +76,9 @@ const PASS_HEADERS = [
   'retry-after',
 ];
 
+/** Servers seen without GET /projects/revisions (older versions): they get the project lists. */
+const withoutRevisionsRoute = new Set<string>();
+
 /** Minimal client for a remote DevDesigner API, authenticated with an API token. */
 export class RemoteClient {
   constructor(
@@ -92,8 +100,32 @@ export class RemoteClient {
     return [...active, ...archived];
   }
 
-  exportProject(projectId: string): Promise<ProjectExportFile> {
-    return this.request('GET', `/projects/${encodeURIComponent(projectId)}/export-file`);
+  /**
+   * The revision of every project the token's account owns: one small GET (perf round 2,
+   * RP5.2). A server without the route answers from the two project lists, as before.
+   */
+  async revisions(): Promise<Map<string, number>> {
+    if (!withoutRevisionsRoute.has(this.baseUrl)) {
+      try {
+        const res = await this.request<ProjectRevisionsResponse>('GET', '/projects/revisions');
+        if (res && typeof res.revisions === 'object') return new Map(Object.entries(res.revisions));
+      } catch (err) {
+        // An older server reads "revisions" as a project id: 400/403/404.
+        if (!(err instanceof RemoteHttpError) || ![400, 403, 404].includes(err.status)) throw err;
+      }
+      withoutRevisionsRoute.add(this.baseUrl);
+    }
+    return new Map((await this.listProjects()).map((p) => [p.id, p.revision ?? 0]));
+  }
+
+  /**
+   * The project as an export file. Images whose sha256 is in `omit` (this computer has
+   * them) come without their bytes where the server supports it (RP5.2); an older server
+   * ignores the list and sends everything.
+   */
+  exportProject(projectId: string, omit: readonly string[] = []): Promise<ProjectExportFile> {
+    const query = omit.length ? `?omit=${omit.slice(0, 100).join(',')}` : '';
+    return this.request('GET', `/projects/${encodeURIComponent(projectId)}/export-file${query}`);
   }
 
   importProject(file: ProjectExportFile): Promise<ProjectSummary> {

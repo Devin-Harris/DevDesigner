@@ -184,6 +184,23 @@ describe('ImagesService with the filesystem media store', () => {
     );
   });
 
+  it('leaves out the files a caller already has, and reads bytes only from the same project (RP5.2)', async () => {
+    const { id } = await service.upload(projectId, 'image/png', PNG_1x1);
+    await ds.getRepository(ElementEntity).save({
+      projectId, type: 'image', fileId: id, x: 0, y: 0, width: 1, height: 1, angle: 0, strokeColor: '#000000',
+      fillStyle: 'none', strokeWidth: 1, strokeStyle: 'solid', opacity: 100, zIndex: 0,
+    } as Partial<ElementEntity>);
+    const hash = imageHash(PNG);
+    expect(await service.exportForProject(projectId, new Set([hash]))).toEqual([
+      { id, mimeType: 'image/png', data: '', sha256: hash, omitted: true },
+    ]);
+    expect(await service.hashesOf(projectId)).toEqual([hash]);
+    expect(await service.bytesInProject(projectId, hash)).toEqual(PNG);
+    // Another project with no image of that file gets nothing, even though the file is stored.
+    const other = (await ds.getRepository(Project).save({ name: 'q', ownerId: 'o2', type: 'ERD' } as Partial<Project>)).id;
+    expect(await service.bytesInProject(other, hash)).toBeNull();
+  });
+
   it('enforces the media quota before writing the file', async () => {
     service = new ImagesService(
       ds.getRepository(ProjectImageEntity),

@@ -105,8 +105,8 @@ describe('SyncService poll', () => {
     );
     (service as unknown as { cipher: TokenCipher }).cipher = new TokenCipher('');
     const list = jest
-      .spyOn(RemoteClient.prototype, 'listProjects')
-      .mockResolvedValue([{ id: 'p-poll', revision: remoteRevision }] as never);
+      .spyOn(RemoteClient.prototype, 'revisions')
+      .mockResolvedValue(new Map([['p-poll', remoteRevision]]));
     return { service, links, relay, list };
   }
 
@@ -129,5 +129,69 @@ describe('SyncService poll', () => {
     );
     await service.checkAll();
     expect(links.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'live', lastError: null }));
+  });
+});
+
+/** Perf round 2, RP5.2 / PS-1: a cheap revisions poll, and pulls without media already here. */
+describe('desktop sync pulls (RP5.2)', () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  it('polls GET /projects/revisions, and the project lists on a server without it', async () => {
+    const calls: string[] = [];
+    const modern = new RemoteClient('https://new.example/api', 't', (async (url: string) => {
+      calls.push(url);
+      return json(200, { revisions: { p1: 7 } });
+    }) as unknown as typeof fetch);
+    expect(await modern.revisions()).toEqual(new Map([['p1', 7]]));
+    expect(calls).toEqual(['https://new.example/api/projects/revisions']);
+
+    calls.length = 0;
+    const older = new RemoteClient('https://old.example/api', 't', (async (url: string) => {
+      calls.push(url);
+      if (url.endsWith('/projects/revisions')) return json(404, { message: 'Project revisions not found.' });
+      return json(200, url.includes('archived=true') ? [] : [{ id: 'p1', revision: 3 }]);
+    }) as unknown as typeof fetch);
+    expect(await older.revisions()).toEqual(new Map([['p1', 3]]));
+    // Remembered: the next poll goes straight to the lists.
+    await older.revisions();
+    expect(calls.filter((u) => u.endsWith('/projects/revisions'))).toHaveLength(1);
+  });
+
+  it('asks the server to leave out media this computer has, and fills them in here', async () => {
+    const urls: string[] = [];
+    const client = new RemoteClient('https://new.example/api', 't', (async (url: string) => {
+      urls.push(url);
+      return json(200, {
+        images: url.includes('omit=')
+          ? [{ id: 'i1', mimeType: 'image/png', data: '', sha256: 'h1', omitted: true }]
+          : [{ id: 'i1', mimeType: 'image/png', data: 'AAAA' }],
+      });
+    }) as unknown as typeof fetch);
+    const projects = {
+      localImageHashes: jest.fn().mockResolvedValue(['h1']),
+      fillOmittedImages: jest.fn().mockResolvedValue(true),
+    };
+    const service = new SyncService(
+      {} as Repository<SyncRemoteEntity>,
+      {} as Repository<SyncLinkEntity>,
+      {} as Repository<Project>,
+      projects as unknown as ProjectsService,
+      {} as SyncRelay,
+      new ConfigService({}),
+    );
+    const pull = (service as unknown as { pull: (c: RemoteClient, id: string) => Promise<unknown> }).pull.bind(service);
+    await pull(client, 'p1');
+    expect(urls).toEqual(['https://new.example/api/projects/p1/export-file?omit=h1']);
+
+    // A file gone from here meanwhile: the full version is fetched.
+    urls.length = 0;
+    projects.fillOmittedImages.mockResolvedValueOnce(false);
+    const file = (await pull(client, 'p1')) as { images: Array<{ data: string }> };
+    expect(urls).toEqual([
+      'https://new.example/api/projects/p1/export-file?omit=h1',
+      'https://new.example/api/projects/p1/export-file',
+    ]);
+    expect(file.images[0].data).toBe('AAAA');
   });
 });

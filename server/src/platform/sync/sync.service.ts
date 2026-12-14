@@ -355,7 +355,7 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
         );
       } else if (keep === 'server') {
         const file = await this.call(
-          () => client.exportProject(projectId),
+          () => this.pull(client, projectId),
           'Could not load the server version',
         );
         await this.writeMirror(link, file, revision, { silent: false });
@@ -392,7 +392,7 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
       const client = this.client(remote);
       let revisions: Map<string, number>;
       try {
-        revisions = new Map((await client.listProjects()).map((p) => [p.id, p.revision ?? 0]));
+        revisions = await client.revisions();
       } catch (err) {
         for (const link of group) await this.fail(link, err);
         continue;
@@ -426,7 +426,7 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
     });
     if (step === 'wait') return; // conflict: the user decides
     if (step === 'pull') {
-      const file = await client.exportProject(link.projectId);
+      const file = await this.pull(client, link.projectId);
       // Coming back from offline the editor may be stale: let it swap in the server version.
       await this.writeMirror(link, file, remoteRevision, { silent: link.status === 'live' });
     } else if (step === 'push') {
@@ -537,7 +537,7 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       const revision = await this.remoteRevision(client, projectId);
       if (revision === link.mirroredRevision) return;
-      const file = await client.exportProject(projectId);
+      const file = await this.pull(client, projectId);
       await this.writeMirror(link, file, revision, { silent: true });
       await this.save(link);
     } catch (err) {
@@ -658,9 +658,21 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async remoteRevision(client: RemoteClient, projectId: string): Promise<number> {
-    const summary = (await client.listProjects()).find((p) => p.id === projectId);
-    if (!summary) throw new Error('The project is no longer on the server.');
-    return summary.revision ?? 0;
+    const revision = (await client.revisions()).get(projectId);
+    if (revision === undefined) throw new Error('The project is no longer on the server.');
+    return revision;
+  }
+
+  /**
+   * The server's version of a project this computer mirrors, without the media files the
+   * mirror already has (perf round 2, RP5.2 / PS-1): their bytes come from here. If one of
+   * them is gone meanwhile, the full file is fetched instead.
+   */
+  private async pull(client: RemoteClient, projectId: string): Promise<ProjectExportFile> {
+    const have = await this.projectsService.localImageHashes(projectId);
+    const file = await client.exportProject(projectId, have);
+    if (await this.projectsService.fillOmittedImages(projectId, file)) return file;
+    return client.exportProject(projectId);
   }
 
   private async save(link: SyncLinkEntity): Promise<void> {

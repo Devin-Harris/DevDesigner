@@ -234,7 +234,12 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Every image a project's elements reference, base64-encoded for an export file. */
-  async exportForProject(projectId: string): Promise<ProjectExportImage[]> {
+  /**
+   * The project's images with their bytes, base64. Files whose sha256 is in `omit` (the
+   * caller already has them: desktop sync, perf round 2 RP5.2) come with their hash and
+   * no data.
+   */
+  async exportForProject(projectId: string, omit: ReadonlySet<string> = new Set()): Promise<ProjectExportImage[]> {
     const ids = await this.referencedIds(projectId);
     if (!ids.length) {
       return [];
@@ -245,6 +250,10 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
     });
     const out: ProjectExportImage[] = [];
     for (const row of rows) {
+      if (row.sha256 && omit.has(row.sha256)) {
+        out.push({ id: row.id, mimeType: row.mimeType, data: '', sha256: row.sha256, omitted: true });
+        continue;
+      }
       let data: Buffer | null = null;
       if (row.location === 'media' && row.sha256) {
         data = await this.store.read(row.sha256).catch(() => null);
@@ -255,6 +264,24 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
       else this.logger.error(`Export skipped image ${row.id}: its bytes are missing.`);
     }
     return out;
+  }
+
+  /** Hashes of the files this project's images use (what an export may leave out). */
+  async hashesOf(projectId: string): Promise<string[]> {
+    const rows = await this.images.find({ where: { projectId }, select: { id: true, sha256: true } });
+    return [...new Set(rows.map((r) => r.sha256).filter((h): h is string => !!h))];
+  }
+
+  /** The bytes of a file one of this project's images uses, or null (never another project's). */
+  async bytesInProject(projectId: string, sha256: string): Promise<Buffer | null> {
+    const row = await this.images.findOne({
+      where: { projectId, sha256 },
+      select: { id: true, location: true, sha256: true },
+    });
+    if (!row) return null;
+    if (row.location === 'media') return this.store.read(sha256).catch(() => null);
+    const legacy = await this.images.findOne({ where: { id: row.id }, select: { id: true, data: true } });
+    return legacy?.data ?? null;
   }
 
   /** Decode + validate an embedded/uploaded image; throws 400 on anything unacceptable. */

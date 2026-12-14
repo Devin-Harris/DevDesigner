@@ -108,6 +108,34 @@ export class ProjectsService {
     return rows.map((row) => toProjectSummary(row));
   }
 
+  /** The revision of every project `ownerId` owns, archived ones too (desktop sync polls it). */
+  async revisions(ownerId: string | null): Promise<Record<string, number>> {
+    if (!ownerId) return {};
+    const rows = await this.projects.find({ where: { ownerId }, select: { id: true, revision: true } });
+    return Object.fromEntries(rows.map((r) => [r.id, r.revision ?? 0]));
+  }
+
+  /** Hashes of the media this project's images use: what a pull from a server may skip. */
+  localImageHashes(projectId: string): Promise<string[]> {
+    return this.images.hashesOf(projectId);
+  }
+
+  /**
+   * Fill in the images an export left out (`omitted`) from this project's own files.
+   * Returns false when one is not here any more: the caller fetches the full file.
+   */
+  async fillOmittedImages(projectId: string, file: ProjectExportFile): Promise<boolean> {
+    for (const image of file.images ?? []) {
+      if (!image.omitted) continue;
+      const bytes = image.sha256 ? await this.images.bytesInProject(projectId, image.sha256) : null;
+      if (!bytes) return false;
+      image.data = bytes.toString('base64');
+      delete image.omitted;
+      delete image.sha256;
+    }
+    return true;
+  }
+
   /** Number of projects (archived or not) owned by `ownerId`. */
   countOwnedBy(ownerId: string): Promise<number> {
     return this.projects.count({ where: { ownerId } });
@@ -246,9 +274,13 @@ export class ProjectsService {
    * Portable snapshot of a project for download. Anyone who can read the project
    * can export it (a view-only share link included, since they already see all of it).
    */
-  async exportProject(id: string, accessLevel: AccessLevel): Promise<ProjectExportFile> {
+  async exportProject(
+    id: string,
+    accessLevel: AccessLevel,
+    omitImages: ReadonlySet<string> = new Set(),
+  ): Promise<ProjectExportFile> {
     const { project, schema } = await this.graphs.graph(id, accessLevel);
-    const images = await this.images.exportForProject(id);
+    const images = await this.images.exportForProject(id, omitImages);
     track(this.events, 'project.exported', { images: images.length }, { projectId: id });
     return {
       format: PROJECT_EXPORT_FORMAT,
