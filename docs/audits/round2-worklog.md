@@ -395,3 +395,49 @@ Commits on `audit/perf-r2`:
   - If your server restarts on this branch, the move runs again. That is harmless on this branch, but other branches would show no custom themes until you copy them back with the SQL in the CHANGELOG (Wave 5, behavior changes).
   - Your server is running this branch's code right now. I didn't stop it.
 
+
+## Wave 6: follow-ups (your order: 5, 7, 6, 4, 3, 8)
+
+### Commits
+- `168a9a8` RP6.4, MCP tool consolidation;
+- `d812f5c` RP2.6 + RP2.2 rest, `insert-content` and one-request restores and duplicates;
+- `50dd6e0` RP4.2, the IndexedDB graph cache;
+- `e4c8e13` RP6.3, layout frames in one request;
+- `8df755d` RP5.2, the desktop sync revisions poll and media-skipping pulls;
+- `04815b8` RP5.3 rest, `slidePatch`.
+
+### Choices made along the way
+- **RP6.4:**
+  - Retired tools are hidden from `tools/list` but stay callable, so nothing that calls them breaks. The SDK has no hook for this, so the `tools/list` handler is wrapped.
+  - Repeated sub-schemas (slide items, transitions) get a zod `id`, so each tool's JSON schema carries them once.
+  - I didn't merge the design tools (`create_theme` / `create_design_from_spec`, rename/delete): little to gain for a confusing surface.
+- **RP2.6, a new route instead of a `creates` batch section:**
+  - `insert-content` reuses the import parser, quotas and reference checks, so there is no new write logic to secure.
+  - Client-chosen ids were already accepted by single creates.
+  - It has its own route because `import-content`'s 20/min limit would throttle undo.
+  - Restores wait on the same write-queue key as the delete they undo, so they can't overtake it and hit a 409.
+- **RP4.2:**
+  - The cache is a paint hint only. While it's on screen, `canEdit` is off and `runSave` refuses, so nothing is ever written from it.
+  - Keys are a hash of the user id; the owner check wipes everything when a different user shows up; sign-out deletes the database before the reload.
+  - The build stamp is the main bundle's file name, so every deploy starts clean.
+- **RP6.3:** with `insert-content` keeping ids, positions, stacking and slide order as sent, the "order shift" worry from Wave 4 went away. Each element gets the zIndex its POST would have had.
+- **RP5.2:**
+  - I kept the export format and taught it to leave out media the caller lists, rather than building mirrors from the graph.
+  - The desktop fills the left-out images only from its own copy of the same project, never from another project's files with the same hash.
+  - An older server ignores `omit` and has no revisions route; both are detected.
+- **RP5.3:** the client diffs where every element update is staged, so none of the ~15 call sites that pass a full `slide` changed. The server merges, then checks the whole result like a full slide.
+
+### Tested
+- Specs:
+  - MCP 101 (tool consolidation, layout parity for all 8 built-in layout sets);
+  - server: insert-content, insert parity (POST vs insert store identical rows), revisions fallback, omitted export, same-project bytes, `slidePatch` merge and checks;
+  - client: restores and duplicates, the cache (owner wipe, build drop, LRU, caps, never throws), the load flow (stale paint, late cache, offline, refused), the untracked-load regression, `slidePatch` diff and merge.
+- Browser, guide sandbox (my client on :4300): undo of a table delete brought back the same table, columns and both relationships; redo and undo again; duplicate plus undo; diagram delete plus undo (1 diagram, 4 participants, 6 messages, same ids); the stored copy matched after reload.
+- Browser, your :4242 client and :3000 API (signed in):
+  - **cache:** the copy was written (99 KB); with the graph request held back 2.5 s, the project painted from the cache in 61 ms, read-only, and became editable when the server answered.
+  - **RP5.2:** `GET /projects/revisions` returned your 8 projects; a 10-image project's export went from 2.74 MB to 203 KB with `omit`, every image marked correctly.
+  - **`slidePatch`:** I edited one slide's notes in "Presentation 1" and undid it; then sent a raw `slidePatch`, a bad one (400 with a clear message) and a restore. The slide ended exactly as it started.
+
+### Please read
+- **A request loop ran briefly against your local server.** My first cache build made the editor reload on every change. My tab sent a few thousand `GET /projects/:id` (your local rate limiter answered 429) before I closed it and fixed the cause. If you had :4242 open in your own browser during that window it looped too; Vite has since shipped the fix. Nothing was written.
+- **Your dev database:** my server edits restarted your watcher again, and the RP5.1 boot step moved the 7 theme libraries again. I copied them back into `projects.themesJson` with the CHANGELOG SQL; all 7 match `project_themes` byte for byte.

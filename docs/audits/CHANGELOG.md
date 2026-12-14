@@ -662,3 +662,52 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
   ```
 - `PATCH /projects/:projectId/themes` is a new write route (same `write` access as `PUT`).
 
+
+## Wave 6: follow-ups (perf, in the order 5, 7, 6, 4, 3, 8)
+
+### Performance (`audit/perf-r2`)
+- **RP6.4 / PM-4, PM-11: MCP tool list trimmed.** 92 tools (165.5k characters of schema) become 79 (122.3k).
+  - 14 tools fold into others: `set_sequence_diagram_title`, `update_message`, `move_element`, `delete_element`, `delete_table`, `delete_relationship`, `add_arrow`, `add_shape`, `add_text`, `create_presentation`, `list_changes`, `get_grid_table`, `scale_tables`, `isolate_morphs`.
+  - Their replacements: `update_sequence_diagram`, `update_messages`, `move_items`, `delete_items`, `connect_items`, the new `add_elements`, `add_slides`, `undo_last_change { dryRun }`, `get_items_detail`, `scale_items`, `set_morph_tag { isolateUntagged }`.
+  - The old names are hidden from `tools/list` but still answer, so existing prompts and scripts keep working.
+- **RP2.6, RP2.2 rest / PN-8, PM-6, PM-11: batch creates.** New `POST /projects/:id/insert-content`: creates the rows of a file under the ids they carry, at their own place and stacking, in one transaction, through the hardened import path.
+  - Undoing a table or sequence-diagram delete is one request (it was one per table, column, index, relationship, participant and message).
+  - `duplicateTable` is one `POST /clone` and one undo step.
+  - MCP `add_elements` and `connect_items` send one request; `auto_layout` sends one batch.
+- **RP4.2 / PN-14: the editor paints a project from this browser's cached copy while it loads.** The copy is read-only until the server's copy replaces it, about one round trip later.
+  - The copies live in IndexedDB (`dd-cache`) and follow the RS3.5 privacy contract: hashed user keys, a full wipe on sign-out, sign-out-everywhere and account delete, and when a different user uses the browser.
+  - A new build drops them. They are capped at 10 MB per graph and 50 MB in all.
+  - They are never used for share links, guide sandboxes or desktop.
+- **RP6.3 / PM-1: design switches send layout frames in one request.** Layout frames, their items, placeholder copies and master items go out in one `insert-content` per step, where each used to be its own POST.
+  - Parity specs cover every built-in layout set (parser) and identical stored rows (server).
+- **RP5.2 / PS-1: desktop sync.**
+  - New `GET /projects/revisions` (one small answer); the 10 s poll uses it instead of both full project lists.
+  - `GET /projects/:id/export-file?omit=<sha256,...>` leaves out media the desktop already has; the desktop fills those images from its own copy of the same project.
+  - Older servers fall back: the lists for revisions, and the full file for an export.
+  - Measured on a local project with 10 images: 2.74 MB down to 203 KB per pull.
+- **RP5.3 rest / PN-9: `slidePatch`.** Slide frame updates send only the keys they change; null removes a key, and the server checks the merged config like a full one.
+  - A slide reorder sends `{ order }` per moved slide.
+  - Two editors changing different keys of one slide no longer undo each other.
+
+### Bug fixed while testing
+- The editor ran `store.load()` inside its route effect, so any signal a load reads synchronously became a dependency. The new cache code read the schema there, and the editor then reloaded on every change: a request loop.
+  - Caught in the browser before commit. The editor now loads untracked, and a spec fails if a load makes its caller depend on what it reads.
+
+### Behavior changes to know
+- **New routes:**
+  - `POST /projects/:projectId/insert-content` (`write`, ordinary rate limit; UUID ids only, a taken id is a 409 and nothing is written);
+  - `GET /projects/revisions` (`caller`; a project-scoped token sees its own project).
+- **Export:** `GET /projects/:id/export-file` accepts `?omit=` (at most 100 sha256 hashes). Images it lists come with `sha256` and `omitted: true` and no data; such a file isn't importable until the data is filled in.
+- **Deploy the API before (or with) the client:** an older API refuses `slidePatch`, and the client then rolls the slide change back.
+- Undo of a table or diagram delete restores the same ids (it already did); it now waits on the write queue behind the delete it undoes.
+- The editor may briefly show the cached copy read-only, then switch to editable. If the server can't be reached, the cached copy stays on screen, read-only, with a Retry.
+
+### Not done (performance)
+- RP3.x rendering structure: waits for the RP0.1 baseline, so it can be measured.
+- RP4.5 media streaming and signed URLs: needs the RS3.5 signed-media design.
+- RP5.2 rest:
+  - incremental mirroring from relayed mutations;
+  - the ETag'd graph for mirrors (the omitted-media export covers most of the bytes).
+- RP5.3 rest: sparse slide order. With `slidePatch` a reorder already sends only `{ order }` per moved slide; the rows are still rewritten.
+- RP6.5 local MCP graph model (optional).
+- Security RS4.4: code signing waits for certificates (D3).
