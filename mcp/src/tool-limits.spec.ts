@@ -1,6 +1,6 @@
 import { tokenize } from './sql-import';
 import { MAX_PREVIEW_PIXELS, previewWidth } from './render';
-import { findOverlaps, forEachOverlappingPair, intersection, type LayoutItem } from './layout';
+import { MAX_PAIR_CHECKS, findOverlaps, forEachOverlappingPair, intersection, type LayoutItem } from './layout';
 
 /** The regex tokenizer this replaced (kept here as the reference). */
 function regexTokenize(sql: string): Array<{ t: string; v: string }> {
@@ -98,10 +98,11 @@ describe('overlap pass cap', () => {
   it('stops on a pile of identical items instead of comparing every pair', () => {
     const rects = Array.from({ length: 5000 }, () => ({ x: 0, y: 0, w: 10, h: 10 }));
     let pairs = 0;
-    const start = performance.now();
     const complete = forEachOverlappingPair(rects, () => pairs++);
     expect(complete).toBe(false);
-    expect(pairs).toBeLessThan(5000 * 5000);
-    expect(performance.now() - start).toBeLessThan(3000);
+    // Every pair here overlaps, so each check is one visit: the pass stops at the cap
+    // (counted, not timed: a wall-clock limit failed on slower CI runners).
+    expect(pairs).toBe(MAX_PAIR_CHECKS);
+    expect(MAX_PAIR_CHECKS).toBeLessThan((5000 * 4999) / 2);
   });
 });
