@@ -43,6 +43,7 @@ import {
 } from '@devdesigner/shared';
 import type { DevDesignerApi } from './api';
 import { Batch } from './batch';
+import { insertContent } from './insert';
 import { UserError } from './model';
 import { resolvePresentation, resolveSlide, slideFrames, type Frame, type ToolFn } from './presentation-tools';
 
@@ -69,6 +70,108 @@ type Lib = { project: SlideTheme[]; mine: UserThemeResponse[] };
 export interface DesignHelpers {
   /** Give a presentation a design (name or id; default: the Default design): its theme on every slide and its layouts. */
   applyDesign(projectId: string, presentation: string, design?: string): Promise<{ design: string; theme: string }>;
+}
+
+/** A layout (or Blank / Master) frame over `anchor`, as a create body. */
+export const frameDto = (anchor: Frame, slide: Record<string, unknown>, fill: boolean) => ({
+  type: 'frame',
+  x: anchor.x,
+  y: anchor.y,
+  width: anchor.width,
+  height: anchor.height,
+  angle: 0,
+  strokeColor: anchor.strokeColor,
+  ...(fill ? { backgroundColor: themeToken('background'), fillStyle: 'solid' } : { fillStyle: 'none' }),
+  strokeWidth: 1.5,
+  strokeStyle: 'solid',
+  opacity: 100,
+  cornerRadius: 0,
+  slide: { ...(anchor.slide.presentation ? { presentation: anchor.slide.presentation } : {}), layout: true, ...slide },
+});
+
+/** A layout item as an element on a frame at (x, y), fw wide, k = frame height / 720. */
+export const itemDto = (item: LayoutSpecItem, frameId: string, x: number, y: number, fw: number, k: number): Record<string, unknown> => {
+  const fh = 720 * k;
+  const base = {
+    x: Math.round(x + item.x * fw),
+    y: Math.round(y + item.y * fh),
+    width: Math.round(item.w * fw),
+    angle: 0,
+    opacity: 100,
+    cornerRadius: 0,
+    strokeStyle: 'solid',
+    slideId: frameId,
+  };
+  if (item.kind === 'element') {
+    const el = item.el;
+    return {
+      // The element keeps its own opacity and corner radius; only its place is the default.
+      ...base,
+      ...el,
+      x: base.x,
+      y: base.y,
+      width: base.width,
+      slideId: frameId,
+      height: Math.max(1, Math.round(item.h * fh)),
+      ...(el.fontSize ? { fontSize: Math.round(el.fontSize * k) } : {}),
+      ...(el.points ? { points: el.points.map((pt) => ({ x: pt.x * k, y: pt.y * k })) } : {}),
+    };
+  }
+  if (item.kind === 'bar') {
+    return {
+      ...base,
+      type: 'rectangle',
+      height: Math.max(2, Math.round(item.h * k)),
+      strokeColor: item.color,
+      backgroundColor: item.color,
+      fillStyle: 'solid',
+      strokeWidth: 1,
+    };
+  }
+  const fontSize = Math.round(item.size * k);
+  return {
+    ...base,
+    type: 'text',
+    height: estimateTextSize(item.prompt, fontSize).height,
+    text: item.prompt,
+    fontSize,
+    fontFamily: themeToken(item.font),
+    strokeColor: item.color,
+    fillStyle: 'none',
+    strokeWidth: 1,
+    bold: item.bold,
+    italic: item.italic,
+    textAlign: item.align ?? 'left',
+    wrap: true,
+    placeholder: { role: item.role, prompt: item.prompt },
+  };
+};
+
+/**
+ * New elements collected for one insert-content request (perf round 2, RP6.3). Each gets an
+ * id and the next zIndex above the project's elements, as a POST without a zIndex would.
+ */
+export class PendingElements {
+  private items: CanvasElementModel[] = [];
+  private z: number;
+
+  constructor(schema: Pick<SchemaModel, 'elements'>) {
+    this.z = schema.elements.reduce((top, e) => Math.max(top, e.zIndex ?? 0), -1);
+  }
+
+  add(dto: Record<string, unknown>): CanvasElementModel {
+    const el = { ...dto, id: randomUUID(), zIndex: ++this.z } as unknown as CanvasElementModel;
+    this.items.push(el);
+    return el;
+  }
+
+  /** Create what was added, in one request (none when empty); returns those elements. */
+  async send(api: DevDesignerApi, projectId: string): Promise<CanvasElementModel[]> {
+    const sent = this.items;
+    this.items = [];
+    if (sent.length) await insertContent(api, projectId, { elements: sent });
+    return sent;
+  }
 }
 
 export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHelpers {
@@ -151,87 +254,12 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
 
   // ---- Layout frames ----------------------------------------------------------------
 
-  const frameDto = (anchor: Frame, slide: Record<string, unknown>, fill: boolean) => ({
-    type: 'frame',
-    x: anchor.x,
-    y: anchor.y,
-    width: anchor.width,
-    height: anchor.height,
-    angle: 0,
-    strokeColor: anchor.strokeColor,
-    ...(fill ? { backgroundColor: themeToken('background'), fillStyle: 'solid' } : { fillStyle: 'none' }),
-    strokeWidth: 1.5,
-    strokeStyle: 'solid',
-    opacity: 100,
-    cornerRadius: 0,
-    slide: { ...(anchor.slide.presentation ? { presentation: anchor.slide.presentation } : {}), layout: true, ...slide },
-  });
-
-  /** A layout item as an element on a frame at (x, y), fw wide, k = frame height / 720. */
-  const itemDto = (item: LayoutSpecItem, frameId: string, x: number, y: number, fw: number, k: number): Record<string, unknown> => {
-    const fh = 720 * k;
-    const base = {
-      x: Math.round(x + item.x * fw),
-      y: Math.round(y + item.y * fh),
-      width: Math.round(item.w * fw),
-      angle: 0,
-      opacity: 100,
-      cornerRadius: 0,
-      strokeStyle: 'solid',
-      slideId: frameId,
-    };
-    if (item.kind === 'element') {
-      const el = item.el;
-      return {
-        // The element keeps its own opacity and corner radius; only its place is the default.
-        ...base,
-        ...el,
-        x: base.x,
-        y: base.y,
-        width: base.width,
-        slideId: frameId,
-        height: Math.max(1, Math.round(item.h * fh)),
-        ...(el.fontSize ? { fontSize: Math.round(el.fontSize * k) } : {}),
-        ...(el.points ? { points: el.points.map((pt) => ({ x: pt.x * k, y: pt.y * k })) } : {}),
-      };
-    }
-    if (item.kind === 'bar') {
-      return {
-        ...base,
-        type: 'rectangle',
-        height: Math.max(2, Math.round(item.h * k)),
-        strokeColor: item.color,
-        backgroundColor: item.color,
-        fillStyle: 'solid',
-        strokeWidth: 1,
-      };
-    }
-    const fontSize = Math.round(item.size * k);
-    return {
-      ...base,
-      type: 'text',
-      height: estimateTextSize(item.prompt, fontSize).height,
-      text: item.prompt,
-      fontSize,
-      fontFamily: themeToken(item.font),
-      strokeColor: item.color,
-      fillStyle: 'none',
-      strokeWidth: 1,
-      bold: item.bold,
-      italic: item.italic,
-      textAlign: item.align ?? 'left',
-      wrap: true,
-      placeholder: { role: item.role, prompt: item.prompt },
-    };
-  };
-
-  const addLayoutFrame = async (
-    pid: string,
+  const addLayoutFrame = (
+    pending: PendingElements,
     anchor: Frame,
     spec: { order: number; name: string; kind?: LayoutKind; items: readonly LayoutSpecItem[]; layoutSetId: string; theme: SlideTheme },
-  ): Promise<string> => {
-    const frame = await api.post<CanvasElementModel>(
-      `/projects/${pid}/elements`,
+  ): string => {
+    const frame = pending.add(
       frameDto(anchor, {
         order: spec.order,
         layoutName: spec.name,
@@ -241,7 +269,7 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
       }, true),
     );
     const k = anchor.height / 720;
-    for (const item of spec.items) await api.post(`/projects/${pid}/elements`, itemDto(item, frame.id, anchor.x, anchor.y, anchor.width, k));
+    for (const item of spec.items) pending.add(itemDto(item, frame.id, anchor.x, anchor.y, anchor.width, k));
     return frame.id;
   };
 
@@ -284,21 +312,23 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
 
   /** Give a deck that was never opened in the editor its Blank layout and Master (as the editor does on open). */
   const ensureDeckFrames = async (pid: string, name: string, theme: SlideTheme): Promise<void> => {
-    const deck = deckOf((await graph(pid)).schema, name);
+    const schemaNow = (await graph(pid)).schema;
+    const deck = deckOf(schemaNow, name);
     const slides = deck.filter((f) => !f.slide.layout);
     if (!slides.length) return;
     const layouts = deck.filter((f) => f.slide.layout);
     const low = layouts.reduce((m, l) => Math.min(m, l.slide.order ?? 0), 0);
+    const pending = new PendingElements(schemaNow);
     let blank = layouts.find((l) => l.slide.defaultLayout);
     if (!blank) {
-      blank = await api.post<Frame>(
-        `/projects/${pid}/elements`,
+      blank = pending.add(
         frameDto(slides[0], { order: low - 1, layoutName: 'Blank', defaultLayout: true, layoutKind: 'blank', theme }, true),
-      );
+      ) as Frame;
     }
     if (!deck.some((f) => f.slide.master)) {
-      await api.post(`/projects/${pid}/elements`, frameDto(slides[0], { order: low - 2, layoutName: 'Master', master: true, theme }, false));
+      pending.add(frameDto(slides[0], { order: low - 2, layoutName: 'Master', master: true, theme }, false));
     }
+    await pending.send(api, pid);
     const batch = new Batch();
     const ids = new Set([...layouts.map((l) => l.id), blank.id]);
     for (const f of slides) if (!f.slide.layoutId || !ids.has(f.slide.layoutId)) batch.set('elements', f.id, { slide: { ...f.slide, layoutId: blank.id } });
@@ -306,7 +336,7 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
   };
 
   /** Move a slide to `layout`, re-pairing its placeholder copies by role (text kept). */
-  const switchSlideLayout = async (pid: string, schema: SchemaModel, slide: Frame, layout: Frame | null, batch: Batch): Promise<void> => {
+  const switchSlideLayout = (schema: SchemaModel, slide: Frame, layout: Frame | null, batch: Batch, pending: PendingElements): void => {
     const { layoutId: _old, ...rest } = slide.slide;
     batch.set('elements', slide.id, { slide: layout ? { ...rest, layoutId: layout.id } : rest });
     const copies = schema.elements.filter((e) => e.slideId === slide.id && !!e.placeholder?.of);
@@ -331,7 +361,7 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
     for (const slot of slots.filter((s) => !filled.has(s.id))) {
       const { id: _i, zIndex: _z, groupId: _g, morphId: _m, step: _s, runs: _r, slideId: _sl, slide: _sc, ...look } =
         slot as CanvasElementModel & { groupId?: string };
-      await api.post(`/projects/${pid}/elements`, { ...look, ...at(slot), text: '', slideId: slide.id, placeholder: { ...slot.placeholder, of: slot.id } });
+      pending.add({ ...look, ...at(slot), text: '', slideId: slide.id, placeholder: { ...slot.placeholder, of: slot.id } });
     }
   };
 
@@ -353,6 +383,10 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
     const anchor = presentationLayouts(frames, name)[0] ?? deckOf(schema, name)[0];
     const blank = presentationLayouts(frames, name).find((l) => l.slide.defaultLayout);
     let order = blank?.slide.order ?? Math.min(0, ...layoutsNow(schema).map((l) => l.slide.order ?? 0)) - 1;
+    // New layout frames and their items go out in one request, then the slides' new
+    // placeholder copies and the master's items in another (perf round 2, RP6.3 / PM-1);
+    // they used to be one POST each. Each stacks above the last, as those POSTs did.
+    const pending = new PendingElements(schema);
     const orders = new Map<string, number>();
     const byKind = new Map<LayoutKind, string>();
     const byName = new Map<string, string>();
@@ -367,7 +401,7 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
         }
         const items = themeLayoutItems(set, kind);
         if (!items) continue;
-        byKind.set(kind, await addLayoutFrame(pid, anchor, { order: ++order, name: LAYOUT_KIND_LABELS[kind], kind, items, layoutSetId: toId, theme: frameTheme }));
+        byKind.set(kind, addLayoutFrame(pending, anchor, { order: ++order, name: LAYOUT_KIND_LABELS[kind], kind, items, layoutSetId: toId, theme: frameTheme }));
       }
       for (const extra of set.extraLayouts ?? []) {
         const have = mine.find((l) => !l.slide.layoutKind && l.slide.layoutName === extra.name);
@@ -376,10 +410,10 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
           orders.set(have.id, ++order);
           continue;
         }
-        byName.set(extra.name, await addLayoutFrame(pid, anchor, { order: ++order, name: extra.name, items: extra.items, layoutSetId: toId, theme: frameTheme }));
+        byName.set(extra.name, addLayoutFrame(pending, anchor, { order: ++order, name: extra.name, items: extra.items, layoutSetId: toId, theme: frameTheme }));
       }
     }
-    schema = (await graph(pid)).schema;
+    schema = { ...schema, elements: [...schema.elements, ...(await pending.send(api, pid))] };
     const now = () => slideFrames(schema);
     const batch = new Batch();
     let kept = 0;
@@ -388,7 +422,7 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
       const targetId = kind ? byKind.get(kind) : byName.get(layout.slide.layoutName ?? '');
       const target = targetId ? now().find((f) => f.id === targetId) ?? null : null;
       const users = presentationSlides(now(), name).filter((s) => s.slide.layoutId === layout.id);
-      if (target) for (const s of users) await switchSlideLayout(pid, schema, s, target, batch);
+      if (target) for (const s of users) switchSlideLayout(schema, s, target, batch, pending);
       if (users.length && !target) {
         kept++;
         continue;
@@ -410,8 +444,9 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
     await batch.send(api, pid);
     if (master) {
       const k = master.height / 720;
-      for (const item of set.master ?? []) await api.post(`/projects/${pid}/elements`, itemDto(item, master.id, master.x, master.y, master.width, k));
+      for (const item of set.master ?? []) pending.add(itemDto(item, master.id, master.x, master.y, master.width, k));
     }
+    await pending.send(api, pid);
     return kept;
   };
 
@@ -852,8 +887,10 @@ export function registerDesignTools(tool: ToolFn, api: DevDesignerApi): DesignHe
       if (!target) throw new UserError(`No layout "${layout}" in "${name}". Layouts: ${all.map((l) => layoutNameOf(l, frames)).join(', ') || 'none'}.`);
       if (target.slide.master) throw new UserError('The master is drawn under every slide; it is not a layout to put a slide on.');
       const batch = new Batch();
-      await switchSlideLayout(pid, schema, frame, target, batch);
+      const pending = new PendingElements(schema);
+      switchSlideLayout(schema, frame, target, batch, pending);
       await batch.send(api, pid);
+      await pending.send(api, pid);
       return { slide: frame.id, layout: layoutNameOf(target, frames) };
     },
   );
