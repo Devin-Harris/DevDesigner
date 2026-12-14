@@ -271,7 +271,7 @@ export class UpdateElementDto implements IUpdateElementDto {
    */
   @IsOptional()
   @IsObject()
-  slidePatch?: Record<string, unknown> | null;
+  slidePatch?: IUpdateElementDto['slidePatch'];
 
   @IsOptional()
   @ValidateNested()
