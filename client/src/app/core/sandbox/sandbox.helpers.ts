@@ -94,6 +94,18 @@ export function patch<T extends object>(target: T, dto: Dict, skip: string[] = [
    const out = { ...target } as Dict;
    for (const [k, v] of Object.entries(dto)) {
       if (skip.includes(k) || v === undefined) continue;
+      if (k === 'slidePatch') {
+         // Some keys of a slide frame's config, as the server merges them (RP5.3).
+         if (v && out['type'] === 'frame' && dto['slide'] === undefined) {
+            const slide = { ...((out['slide'] as Dict | undefined) ?? {}) };
+            for (const [sk, sv] of Object.entries(v as Dict)) {
+               if (sv === null) delete slide[sk];
+               else slide[sk] = sv;
+            }
+            out['slide'] = slide;
+         }
+         continue;
+      }
       if (v === null || (k === 'morphId' && typeof v === 'string' && !v.trim())) delete out[k];
       else out[k] = v;
    }

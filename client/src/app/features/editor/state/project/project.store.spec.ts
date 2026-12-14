@@ -1468,6 +1468,23 @@ describe('ProjectStore cached graph (perf round 2, RP4.2)', () => {
    });
 });
 
+describe('ProjectStore slide frame saves (perf round 2, RP5.3)', () => {
+   it('sends only the slide keys an update changes, merged across a pause', async () => {
+      jest.useFakeTimers();
+      try {
+         const frame = { ...element('f1'), type: 'frame', slide: { order: 0, presentation: 'Deck', notes: 'a' } } as CanvasElementModel;
+         const { store, api } = createStore({ elements: [frame] });
+         await store.updateElement('f1', { slide: { order: 3, presentation: 'Deck', notes: 'a' } });
+         await store.updateElement('f1', { slide: { order: 3, presentation: 'Deck' } });
+         expect(store.schema()!.elements[0].slide).toEqual({ order: 3, presentation: 'Deck' });
+         await jest.advanceTimersByTimeAsync(500);
+         expect(api.projects.batch).toHaveBeenCalledWith('p1', { elements: [{ id: 'f1', slidePatch: { order: 3, notes: null } }] });
+      } finally {
+         jest.useRealTimers();
+      }
+   });
+});
+
 describe('ProjectStore.moveItemsLocal', () => {
    beforeEach(() => jest.useFakeTimers());
    afterEach(() => jest.useRealTimers());

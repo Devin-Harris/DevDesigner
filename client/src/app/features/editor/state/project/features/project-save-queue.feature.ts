@@ -13,6 +13,7 @@ import type { ProjectState } from '../models/project-state.model';
 import type { ProjectApis, SchemaWriter } from './project-props.feature';
 import { runtimeConfig } from '../../../../../core/config/runtime-config';
 import { isSandboxId } from '../../../../../core/sandbox/sandbox.helpers';
+import { mergeElementPatches } from '../helpers/slide-patch.helper';
 
 /** Row kinds `PATCH /batch` can delete. */
 type DeleteSection = keyof NonNullable<BatchUpdateDto['deletes']>;
@@ -375,7 +376,11 @@ function createSaveQueue(store: QueueHost) {
          stagedCheckpoints.set(ck, checkpoint(ownerId));
       }
       const rows = staged.get(section)!;
-      rows.set(id, { ...(rows.get(id) ?? {}), ...patch });
+      const prev = rows.get(id) ?? {};
+      rows.set(
+         id,
+         section === 'elements' ? mergeElementPatches(prev, patch as Record<string, unknown>) : { ...prev, ...patch }
+      );
       stagedProjectId ??= store.projectId();
       debounce('batch', flushBatch, ms);
    }

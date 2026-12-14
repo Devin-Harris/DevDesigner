@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsObject,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -262,6 +263,15 @@ export class UpdateElementDto implements IUpdateElementDto {
   @ValidateNested()
   @Type(() => SlideDto)
   slide?: SlideConfig | null;
+
+  /**
+   * Change some keys of a slide frame's config (perf round 2, RP5.3 / PN-9): merged into
+   * the stored config; a null value removes the key. The merged config is checked like
+   * `slide`. Ignored when `slide` is also given.
+   */
+  @IsOptional()
+  @IsObject()
+  slidePatch?: Record<string, unknown> | null;
 
   @IsOptional()
   @ValidateNested()

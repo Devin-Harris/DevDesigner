@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import type { CanvasElementModel, MorphBy } from '@devdesigner/shared';
+import type { CanvasElementModel, MorphBy, SlideConfig } from '@devdesigner/shared';
 import { MORPH_BY_OPTIONS, gridTextError, isEmbedUrl, isOwnOriginEmbed } from '@devdesigner/shared';
 import { Project } from '../../projects/project.entity';
 import { AccessService, bindingRefs, mergeRefs, type ProjectRefs } from '../../../collaboration/access/access.service';
@@ -18,6 +18,9 @@ import { ElementEntity } from './element.entity';
 import { focusColumn, toElementModel } from './element.mapper';
 import { CreateElementDto } from './dto/create-element.dto';
 import { UpdateElementDto } from './dto/update-element.dto';
+import { SlideDto } from './dto/slide.dto';
+import { validated } from '../../common/validators';
+import { instanceToPlain } from 'class-transformer';
 import { UpdateElementPositionDto } from './dto/update-element-position.dto';
 import { ReorderElementsDto } from './dto/reorder-elements.dto';
 
@@ -362,6 +365,8 @@ export function applyElementPatch(element: ElementEntity, dto: UpdateElementDto)
   }
   if (dto.slide !== undefined && element.type === 'frame') {
     element.slideJson = dto.slide ? JSON.stringify(cleanSlide(dto.slide)) : null;
+  } else if (dto.slidePatch && element.type === 'frame') {
+    element.slideJson = JSON.stringify(cleanSlide(mergeSlidePatch(element.slideJson, dto.slidePatch)));
   }
   if (dto.media !== undefined && element.type === 'image') {
     element.mediaJson = dto.media ? JSON.stringify(dto.media) : null;
@@ -382,6 +387,25 @@ export function applyElementPatch(element: ElementEntity, dto: UpdateElementDto)
 }
 
 /** Drop malformed per-object "animate by" entries (the DTO only checks it is an object). */
+/**
+ * A slide config with some keys changed (null removes one), checked as a whole like a
+ * full `slide` update: a patch can only produce a config `slide` could have set.
+ */
+export function mergeSlidePatch(stored: string | null, patch: Record<string, unknown>): SlideConfig {
+  let merged: Record<string, unknown> = {};
+  try {
+    const current = stored ? (JSON.parse(stored) as unknown) : null;
+    if (current && typeof current === 'object' && !Array.isArray(current)) merged = { ...(current as object) };
+  } catch {
+    // A broken stored config: the patch has to make a whole one.
+  }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete merged[key];
+    else merged[key] = value;
+  }
+  return instanceToPlain(validated(SlideDto, 'slidePatch', merged)) as SlideConfig;
+}
+
 function cleanSlide<T extends { transition?: { morphByItems?: Record<string, unknown> } }>(slide: T): T {
   const items = slide.transition?.morphByItems;
   if (!items) return slide;

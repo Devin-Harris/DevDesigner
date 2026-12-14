@@ -18,6 +18,7 @@ import type { SlidePlacement } from './project-slides-methods.feature';
 import { bindingBoxResolver, freezeLinePatch, linesBoundTo } from '../../../helpers/bound-lines.helper';
 export { linesBoundTo };
 import type { ProjectInternalsStore, ProjectInternalsWith } from './project-internals';
+import { withSlidePatch } from '../helpers/slide-patch.helper';
 
 type ElementOpsHost = ProjectInternalsStore<{ _placement: SlidePlacement }>;
 
@@ -80,7 +81,11 @@ function createElementOps(store: ElementOpsHost) {
 
    /** Local-first element patch; the save is merged and debounced per element. */
    async function updateElementRaw(elementId: string, patch: UpdateElementDto): Promise<void> {
-      stage('elements', elementId, patch);
+      // A slide frame's config goes out as the keys that changed (RP5.3); locally the
+      // whole new config applies as before.
+      const before = patch.slide ? store.schema()?.elements.find((e) => e.id === elementId)?.slide : undefined;
+      const sent = withSlidePatch(patch, before);
+      if (Object.keys(sent).length) stage('elements', elementId, sent);
       mapElement(elementId, (e) => {
          const { startBinding, endBinding, ...rest } = patch;
          const next = { ...e, ...(rest as Partial<CanvasElementModel>) };

@@ -505,6 +505,11 @@ export interface UpdateElementDto {
   groupId?: string | null;
   /** Frame only: slide config; null removes the frame from the sequence. */
   slide?: SlideConfig | null;
+  /**
+   * Frame only: change some keys of the slide config (perf round 2, RP5.3): merged into
+   * the stored one, null removes a key. Ignored when `slide` is also given.
+   */
+  slidePatch?: { [K in keyof SlideConfig]?: SlideConfig[K] | null };
   placeholder?: PlaceholderConfig | null;
   /** Image only: crop/clip/playback; null clears it. */
   media?: MediaConfig | null;
