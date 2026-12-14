@@ -48,6 +48,11 @@ export interface ProjectCoreState {
    /** True when the project was opened via a /shared/:token link (anonymous mode). */
    shared: boolean;
    loading: boolean;
+   /**
+    * The schema on screen is this browser's cached copy (perf round 2, RP4.2), shown while
+    * the server's copy loads: nothing can be edited or saved until it arrives.
+    */
+   stale: boolean;
    error: string | null;
    saveStatus: SaveStatus;
    /** Depth of the element undo/redo stacks, for toolbar button enablement. */

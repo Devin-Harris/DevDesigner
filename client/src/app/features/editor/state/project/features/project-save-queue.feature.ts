@@ -20,6 +20,7 @@ type DeleteSection = keyof NonNullable<BatchUpdateDto['deletes']>;
 type QueueHost = WritableStateSource<ProjectState> & {
    projectId: Signal<string | null>;
    schema: Signal<SchemaModel | null>;
+   stale: Signal<boolean>;
    _api: ProjectApis;
    _schema: SchemaWriter;
 };
@@ -59,6 +60,8 @@ function createSaveQueue(store: QueueHost) {
    let saveFailed = false;
 
    async function runSave<T>(action: () => Promise<T>): Promise<T> {
+      // A cached copy on screen is a paint hint only (RP4.2): never write from it.
+      if (store.stale()) throw new Error('The project is still loading.');
       savesInFlight++;
       patchState(store, { saveStatus: 'saving' });
       try {

@@ -4,6 +4,7 @@ import type { SlideTheme } from '@devdesigner/shared';
  * behavior so the store split (pass 3.3) and the perf work can be checked against it. Only the
  * HTTP-boundary services and MatSnackBar are mocked.
  */
+import { effect } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { patchState, watchState } from '@ngrx/signals';
@@ -32,6 +33,7 @@ import { ShareLinksApiService } from '../../services/share-links-api.service';
 import { ShareSessionService } from '../../../../core/auth/share-session.service';
 import { TablesApiService } from '../../../../shared/services/tables-api.service';
 import { ProjectStore } from './project.store';
+import { GraphCacheService } from '../../../../core/cache/graph-cache.service';
 import { MAX_UNDO_STEPS } from './features/project-history.feature';
 
 // ---- factories ---------------------------------------------------------------------------------
@@ -178,7 +180,12 @@ function createStore(start: Partial<SchemaModel> = {}) {
          deleteLifeline: jest.fn((): Observable<unknown> => of(undefined)),
          deleteMessage: jest.fn((): Observable<unknown> => of(undefined)),
       },
-      snackBar: { open: jest.fn() },
+      snackBar: { open: jest.fn(() => ({ onAction: () => new Subject<void>() })) },
+      graphCache: {
+         read: jest.fn(async (): Promise<unknown> => null),
+         write: jest.fn(async () => undefined),
+         remove: jest.fn(async () => undefined),
+      },
    };
    TestBed.configureTestingModule({
       providers: [
@@ -192,6 +199,7 @@ function createStore(start: Partial<SchemaModel> = {}) {
          { provide: ShareLinksApiService, useValue: {} },
          { provide: ShareSessionService, useValue: { setToken: jest.fn() } },
          { provide: MatSnackBar, useValue: api.snackBar },
+         { provide: GraphCacheService, useValue: api.graphCache },
       ],
    });
    const store = TestBed.inject(ProjectStore);
@@ -1346,6 +1354,119 @@ describe('ProjectStore view state', () => {
 });
 
 // ---- bulk local moves (perf P2.1) ---------------------------------------------------------------
+
+describe('ProjectStore cached graph (perf round 2, RP4.2)', () => {
+   const cachedGraph = {
+      project: { id: 'p9' },
+      accessLevel: 'OWNER',
+      schema: schema({ tables: [table('cached')], viewport: { x: 1, y: 2, zoom: 1 } }),
+   };
+   const serverGraph = {
+      project: { id: 'p9' },
+      accessLevel: 'OWNER',
+      schema: schema({ tables: [table('server')], viewport: { x: 1, y: 2, zoom: 1 } }),
+   };
+
+   it("paints this browser's copy read-only, then the server's copy replaces it", async () => {
+      const { store, api } = createStore();
+      const reply = new Subject<unknown>();
+      api.projects.getGraph.mockReturnValue(reply);
+      api.graphCache.read.mockResolvedValue(cachedGraph);
+
+      const loading = store.load('p9');
+      await settle();
+      expect(store.tables().map((t) => t.id)).toEqual(['cached']);
+      expect(store.loading()).toBe(false);
+      expect(store.stale()).toBe(true);
+      expect(store.canEdit()).toBe(false);
+      // Nothing is written from the cached copy: a save is refused and rolled back.
+      await store.deleteTable('cached');
+      await settle();
+      expect(api.tables.remove).not.toHaveBeenCalled();
+      expect(store.tables().map((t) => t.id)).toEqual(['cached']);
+
+      store.setViewport(40, 50, 2);
+      reply.next(serverGraph);
+      reply.complete();
+      await loading;
+      expect(store.tables().map((t) => t.id)).toEqual(['server']);
+      expect(store.stale()).toBe(false);
+      expect(store.canEdit()).toBe(true);
+      // The view the user moved to while it loaded stays.
+      expect(store.viewport()).toEqual({ x: 40, y: 50, zoom: 2 });
+   });
+
+   it('never lets a late cache read replace the server copy', async () => {
+      const { store, api } = createStore();
+      api.projects.getGraph.mockReturnValue(of(serverGraph));
+      let answer: (g: unknown) => void = () => undefined;
+      api.graphCache.read.mockReturnValue(new Promise((r) => (answer = r)));
+
+      await store.load('p9');
+      answer(cachedGraph);
+      await settle();
+      expect(store.tables().map((t) => t.id)).toEqual(['server']);
+      expect(store.stale()).toBe(false);
+   });
+
+   it("keeps the cached copy, read-only, when the server can't be reached", async () => {
+      const { store, api } = createStore();
+      const reply = new Subject<unknown>();
+      api.projects.getGraph.mockReturnValue(reply);
+      api.graphCache.read.mockResolvedValue(cachedGraph);
+      const loading = store.load('p9');
+      await settle();
+      reply.error({ status: 0, message: 'offline' });
+      await loading;
+      expect(store.tables().map((t) => t.id)).toEqual(['cached']);
+      expect(store.error()).toBeNull();
+      expect(store.canEdit()).toBe(false);
+      expect(api.snackBar.open).toHaveBeenCalled();
+      expect(api.graphCache.remove).not.toHaveBeenCalled();
+   });
+
+   it('forgets the cached copy when the server refuses the project', async () => {
+      const { store, api } = createStore();
+      const reply = new Subject<unknown>();
+      api.projects.getGraph.mockReturnValue(reply);
+      api.graphCache.read.mockResolvedValue(cachedGraph);
+      const loading = store.load('p9');
+      await settle();
+      reply.error({ status: 403, message: 'Forbidden' });
+      await loading;
+      expect(api.graphCache.remove).toHaveBeenCalledWith('p9');
+      expect(store.schema()).toBeNull();
+      expect(store.stale()).toBe(false);
+      expect(store.error()).toBe('Forbidden');
+   });
+
+   it('does not make an effect that calls load depend on what the load reads', async () => {
+      const { store, api } = createStore();
+      api.projects.getGraph.mockReturnValue(of(serverGraph));
+      TestBed.runInInjectionContext(() => effect(() => void store.load('p9')));
+      TestBed.tick();
+      await settle();
+      expect(api.projects.getGraph).toHaveBeenCalledTimes(1);
+      // The schema, view and themes change: the effect must not run again.
+      patchState(unprotected(store), { schema: schema({ tables: [table('other')] }), customThemes: [] });
+      TestBed.tick();
+      await settle();
+      expect(api.projects.getGraph).toHaveBeenCalledTimes(1);
+   });
+
+   it("keeps the server's copy for next time", async () => {
+      jest.useFakeTimers();
+      try {
+         const { store, api } = createStore();
+         api.projects.getGraph.mockReturnValue(of(serverGraph));
+         await store.load('p9');
+         jest.advanceTimersByTime(300);
+         expect(api.graphCache.write).toHaveBeenCalledWith('p9', serverGraph);
+      } finally {
+         jest.useRealTimers();
+      }
+   });
+});
 
 describe('ProjectStore.moveItemsLocal', () => {
    beforeEach(() => jest.useFakeTimers());

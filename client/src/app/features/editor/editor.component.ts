@@ -324,11 +324,14 @@ export class EditorComponent {
       effect(() => {
          const token = this.shareToken();
          const id = this.projectId();
-         if (token) {
-            void this.store.loadShared(token);
-         } else if (id) {
-            void this.store.load(id);
-         }
+         // Untracked: only the route inputs may re-run this, never a signal a load reads.
+         untracked(() => {
+            if (token) {
+               void this.store.loadShared(token);
+            } else if (id) {
+               void this.store.load(id);
+            }
+         });
       });
       // Embedded editors: frame everything once per loaded project, clear of the tool dock.
       effect(() => {

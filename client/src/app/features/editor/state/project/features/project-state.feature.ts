@@ -13,6 +13,7 @@ const initialCoreState: ProjectCoreState = {
    accessMode: 'VIEW',
    shared: false,
    loading: false,
+   stale: false,
    error: null,
    saveStatus: 'idle',
    undoDepth: 0,

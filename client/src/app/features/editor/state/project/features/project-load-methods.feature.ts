@@ -1,15 +1,18 @@
-import { DestroyRef, inject } from '@angular/core';
+import { DestroyRef, effect, inject, untracked } from '@angular/core';
 import { patchState, signalStoreFeature, type, withMethods } from '@ngrx/signals';
 import { firstValueFrom } from 'rxjs';
-import { type SchemaModel, type ViewportModel, type SlideTheme } from '@devdesigner/shared';
+import { type ProjectGraphResponse, type SchemaModel, type ViewportModel, type SlideTheme } from '@devdesigner/shared';
 import type { ProjectState } from '../models/project-state.model';
 import { isSandboxId } from '../../../../../core/sandbox/sandbox-backend.service';
+import { GraphCacheService } from '../../../../../core/cache/graph-cache.service';
 import { readSavedViewport, saveViewport } from '../viewport-storage';
 import { DEFAULT_VIEWPORT } from './project-state.feature';
 import type { ProjectInternals } from './project-internals';
 
 /** How long pan/zoom must settle before it is written to this browser's storage. */
 const VIEWPORT_SAVE_MS = 1000;
+/** Edits reach this browser's cached copy of the graph at most this often (and on pagehide). */
+const GRAPH_CACHE_WRITE_MS = 30_000;
 
 /** The view slots for a freshly loaded project: this browser's last view of it, else the server's. */
 function viewSlotsOf(projectId: string, schema: SchemaModel): Pick<ProjectState, 'viewport' | 'home' | 'customThemes'> {
@@ -21,6 +24,20 @@ function viewSlotsOf(projectId: string, schema: SchemaModel): Pick<ProjectState,
 }
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The HTTP status of a failed request, or 0 (network down, or not an HTTP error). */
+function statusOf(err: unknown): number {
+   const status = err && typeof err === 'object' && 'status' in err ? (err as { status: unknown }).status : 0;
+   return typeof status === 'number' ? status : 0;
+}
+
+/** Run when the browser is idle (or soon, where it can't tell). */
+function whenIdle(fn: () => void): void {
+   const ric = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+      .requestIdleCallback;
+   if (ric) ric(fn, { timeout: 5000 });
+   else setTimeout(fn, 200);
+}
 
 function messageOf(err: unknown): string {
    if (err && typeof err === 'object' && 'message' in err) {
@@ -35,7 +52,50 @@ export function withProjectLoadMethods() {
       type<ProjectInternals>(),
       withMethods((store) => {
          const { debounce, runSave, enqueue, notifyFailure } = store._queue;
-         const { projectsApi, shareLinksApi, shareSession } = store._api;
+         const { projectsApi, shareLinksApi, shareSession, snackBar } = store._api;
+         const graphCache = inject(GraphCacheService);
+
+         /**
+          * This browser's copy of the open project (perf round 2, RP4.2): the graph as loaded,
+          * then the edits made since, written on idle at most every 30 s and on pagehide. The
+          * summary and access come from the last server answer; nothing shared or stale is kept.
+          */
+         let loadedGraph: ProjectGraphResponse | null = null;
+         let cacheTimer: ReturnType<typeof setTimeout> | null = null;
+         function graphToCache(): ProjectGraphResponse | null {
+            const id = store.projectId();
+            const schema = store.schema();
+            if (!id || !schema || !loadedGraph || loadedGraph.project.id !== id) return null;
+            if (store.shared() || store.stale() || store.loading()) return null;
+            return {
+               project: loadedGraph.project,
+               accessLevel: store.accessMode(),
+               schema: { ...schema, home: store.home(), themes: store.customThemes() },
+            };
+         }
+         function flushGraphCache(): void {
+            if (cacheTimer) clearTimeout(cacheTimer);
+            cacheTimer = null;
+            // Untracked: load() runs inside the editor's effect, which must not come to
+            // depend on the schema (it would reload on every change).
+            const graph = untracked(graphToCache);
+            if (graph) void graphCache.write(graph.project.id, graph);
+         }
+         effect(() => {
+            store.schema();
+            store.home();
+            store.customThemes();
+            if (cacheTimer || !untracked(graphToCache)) return;
+            cacheTimer = setTimeout(() => {
+               cacheTimer = null;
+               whenIdle(flushGraphCache);
+            }, GRAPH_CACHE_WRITE_MS);
+         });
+         globalThis.addEventListener?.('pagehide', flushGraphCache);
+         inject(DestroyRef).onDestroy(() => {
+            globalThis.removeEventListener?.('pagehide', flushGraphCache);
+            if (cacheTimer) clearTimeout(cacheTimer);
+         });
 
          /** The last pan/zoom not yet written to this browser's storage. */
          let pendingViewport: { projectId: string; viewport: ViewportModel } | null = null;
@@ -48,32 +108,86 @@ export function withProjectLoadMethods() {
          globalThis.addEventListener?.('pagehide', flushViewport);
          inject(DestroyRef).onDestroy(() => globalThis.removeEventListener?.('pagehide', flushViewport));
 
-         return {
+         const methods = {
             async load(projectId: string): Promise<void> {
                // Pending saves go out for the project they were made in, and its
                // undo steps don't follow us into this one (PN-4, PR-5).
                store._queue.flushAll();
                store._history.reset();
+               flushGraphCache();
+               loadedGraph = null;
                // Owner/anonymous-open load: never carry a share token from a prior visit.
                shareSession.setToken(null);
                patchState(store, {
                   loading: true,
+                  stale: false,
                   error: null,
                   projectId,
                   shared: false,
                   selectedTableIds: [],
                   selectedRelationshipIds: [],
                });
-               try {
-                  const graph = await firstValueFrom(projectsApi.getGraph(projectId));
+               const network = firstValueFrom(projectsApi.getGraph(projectId));
+               // This browser's last copy paints at once, read-only, until the server's
+               // copy replaces it (perf round 2, RP4.2). It never wins over a later answer.
+               void graphCache.read(projectId).then((cached) => {
+                  if (!cached || !store.loading() || store.projectId() !== projectId || store.shared()) return;
                   patchState(store, {
-                     schema: graph.schema,
-                     ...viewSlotsOf(projectId, graph.schema),
-                     accessMode: graph.accessLevel,
+                     schema: cached.schema,
+                     ...viewSlotsOf(projectId, cached.schema),
+                     accessMode: cached.accessLevel,
                      loading: false,
+                     stale: true,
+                  });
+               });
+               try {
+                  const graph = await network;
+                  if (store.projectId() !== projectId || store.shared()) return; // another load took over
+                  if (store.stale()) {
+                     // The cached copy is on screen: keep the view the user may have moved
+                     // to; an unchanged home view or theme library keeps its objects.
+                     const home = graph.schema.home ?? null;
+                     const themes = graph.schema.themes ?? [];
+                     patchState(store, {
+                        schema: graph.schema,
+                        ...(sameJson(home, store.home()) ? {} : { home }),
+                        ...(sameJson(themes, store.customThemes()) ? {} : { customThemes: themes }),
+                        accessMode: graph.accessLevel,
+                        loading: false,
+                        stale: false,
+                     });
+                  } else {
+                     patchState(store, {
+                        schema: graph.schema,
+                        ...viewSlotsOf(projectId, graph.schema),
+                        accessMode: graph.accessLevel,
+                        loading: false,
+                     });
+                  }
+                  loadedGraph = graph;
+                  whenIdle(() => {
+                     if (loadedGraph === graph) void graphCache.write(projectId, graph);
                   });
                } catch (err) {
-                  patchState(store, { loading: false, error: messageOf(err), schema: null });
+                  if (store.projectId() !== projectId || store.shared()) return;
+                  const status = statusOf(err);
+                  // Gone, or no longer this user's to open: forget this browser's copy too.
+                  const refused = status === 401 || status === 403 || status === 404;
+                  if (refused) void graphCache.remove(projectId);
+                  if (store.stale() && !refused) {
+                     // Server unreachable: keep showing the cached copy, read-only.
+                     patchState(store, { loading: false });
+                     snackBar
+                        .open("Can't reach the server: showing this browser's last copy, read-only.", 'Retry', {
+                           duration: 10_000,
+                        })
+                        .onAction()
+                        .subscribe(() => {
+                           if (store.projectId() === projectId && store.stale()) void methods.load(projectId);
+                        });
+                     return;
+                  }
+                  patchState(store, { loading: false, stale: false, error: messageOf(err), schema: null });
                }
             },
 
@@ -81,9 +195,12 @@ export function withProjectLoadMethods() {
             async loadShared(token: string): Promise<void> {
                store._queue.flushAll();
                store._history.reset();
+               flushGraphCache();
+               loadedGraph = null;
                shareSession.setToken(token);
                patchState(store, {
                   loading: true,
+                  stale: false,
                   error: null,
                   shared: true,
                   projectId: null,
@@ -133,7 +250,9 @@ export function withProjectLoadMethods() {
                      ...(sameJson(home, store.home()) ? {} : { home }),
                      ...(sameJson(themes, store.customThemes()) ? {} : { customThemes: themes }),
                      ...(graph.accessLevel === store.accessMode() ? {} : { accessMode: graph.accessLevel }),
+                     ...(store.stale() ? { stale: false } : {}),
                   });
+                  if (!store.shared()) loadedGraph = graph;
                } catch {
                   // Offline again or refused: the next reconnect tries again.
                }
@@ -222,6 +341,7 @@ export function withProjectLoadMethods() {
                debounce('viewport', flushViewport, VIEWPORT_SAVE_MS);
             },
          };
+         return methods;
       })
    );
 }

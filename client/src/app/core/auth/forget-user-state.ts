@@ -1,3 +1,5 @@
+import { deleteGraphCache } from '../cache/idb-graph-cache.backend';
+
 /** localStorage keys that describe what the signed-in person did (not device settings). */
 const USER_KEYS = ['dd.lastProjectId', 'devdesigner.liveFrames.off'];
 const USER_KEY_PREFIXES = ['dd.viewport.'];
@@ -8,8 +10,9 @@ const USER_SESSION_KEYS = ['dd.oauthNonce'];
  * Security round 2, CL-9: after signing out (or deleting the account) nothing the
  * person saw may stay in this tab for whoever uses the browser next. Their traces in
  * browser storage are removed (the last project, per-project views, live-frame
- * choices; device settings such as the theme stay), and the page is loaded fresh, which
- * drops every in-memory cache (project lists, thumbnails, images, themes).
+ * choices, the IndexedDB copies of project graphs; device settings such as the theme
+ * stay), and the page is loaded fresh, which drops every in-memory cache (project lists,
+ * thumbnails, images, themes). The reload waits for the database delete, at most a second.
  */
 export function forgetUserState(reload: () => void = () => globalThis.location?.assign('/')): void {
    try {
@@ -25,5 +28,5 @@ export function forgetUserState(reload: () => void = () => globalThis.location?.
    } catch {
       // Storage unavailable: the reload still clears memory.
    }
-   reload();
+   void deleteGraphCache().then(reload);
 }

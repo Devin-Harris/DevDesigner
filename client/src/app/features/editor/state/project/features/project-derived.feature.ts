@@ -42,6 +42,7 @@ export function withProjectDerived() {
             selectedMessageIds,
             selectedDiagramIds,
             accessMode,
+            stale,
             undoDepth,
             redoDepth,
          }) => {
@@ -122,7 +123,8 @@ export function withProjectDerived() {
                groups: computed(() => groupIndex().groups),
                /** Item id (table / element / diagram) -> the live group it belongs to. */
                groupByItem: computed(() => groupIndex().byItem),
-               canEdit: computed(() => accessMode() !== 'VIEW'),
+               /** Off while a cached copy is on screen: it is never the base for a write (RP4.2). */
+               canEdit: computed(() => accessMode() !== 'VIEW' && !stale()),
                canUndo: computed(() => undoDepth() > 0),
                canRedo: computed(() => redoDepth() > 0),
             };

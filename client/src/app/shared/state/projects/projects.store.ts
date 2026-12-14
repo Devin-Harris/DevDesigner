@@ -4,6 +4,7 @@ import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { catchError, firstValueFrom, of, pipe, switchMap, tap } from 'rxjs';
 import type { CreateProjectDto, ProjectSummary, UpdateProjectDto } from '@devdesigner/shared';
 import { ProjectsApiService } from '../../services/projects-api.service';
+import { GraphCacheService } from '../../../core/cache/graph-cache.service';
 
 /** `description` the guide's sandbox projects carry (see features/guide). */
 export const GUIDE_SANDBOX_MARK = 'dd-guide-sandbox';
@@ -92,7 +93,7 @@ export const ProjectsStore = signalStore(
          )
       ),
    })),
-   withMethods((store, service = inject(ProjectsApiService)) => ({
+   withMethods((store, service = inject(ProjectsApiService), graphCache = inject(GraphCacheService)) => ({
       setSearch(search: string): void {
          patchState(store, { search });
       },
@@ -153,6 +154,7 @@ export const ProjectsStore = signalStore(
 
       async remove(id: string): Promise<void> {
          await firstValueFrom(service.remove(id));
+         void graphCache.remove(id);
          patchState(store, {
             projects: store.projects().filter((p) => p.id !== id),
             selectedId: store.selectedId() === id ? null : store.selectedId(),
