@@ -722,4 +722,6 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - **Everything stays usable zoomed out.** Hover, click, drag, double-click and the context menu all reach the real DOM element. The selection, edits, drafts, live frames, videos and anything recently changed stay DOM until they settle.
 - **Tiles look like the DOM.** They use the export renderers, so rich text, code, grids, tables, pictures and sequence diagrams match.
 - **One setting moves the line:** `OVERVIEW_ENTER_ZOOM` in `features/overview/overview.constants.ts`. `localStorage['dd-overview'] = 'off'` turns the overview off.
+- **Zoom goes down to 2%** (it stopped at 20%). The background grid now covers only the view and coarsens 5× at a time as you zoom out, instead of ending at ±10,000.
+- **Pictures in tiles:** a tile that was drawing when a picture's thumbnail arrived stayed blank there; it now draws again.
 - **The render bench and the profile** (`tools/render-bench/`, audit 08) are committed with it.
