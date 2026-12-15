@@ -711,3 +711,15 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - RP5.3 rest: sparse slide order. With `slidePatch` a reorder already sends only `{ order }` per moved slide; the rows are still rewritten.
 - RP6.5 local MCP graph model (optional).
 - Security RS4.4: code signing waits for certificates (D3).
+
+---
+
+## Canvas overview layer (after round 2)
+
+**Branch:** `perf/canvas-overview`. Design and numbers: [08-canvas-rendering-profile.md](08-canvas-rendering-profile.md), "Built: the canvas overview layer".
+
+- **Zoomed out over many items, the editor draws from cached canvas tiles instead of the DOM.** Below 35% zoom with 150+ items near the view, the world's DOM drops from tens of thousands of nodes to a few dozen. Panning with a whole 1,000-item scene in view went from 5.3 to 35 fps, and at 3,000 items from 2.6 to 34 fps (the browser pane's cap at the time).
+- **Everything stays usable zoomed out.** Hover, click, drag, double-click and the context menu all reach the real DOM element. The selection, edits, drafts, live frames, videos and anything recently changed stay DOM until they settle.
+- **Tiles look like the DOM.** They use the export renderers, so rich text, code, grids, tables, pictures and sequence diagrams match.
+- **One setting moves the line:** `OVERVIEW_ENTER_ZOOM` in `features/overview/overview.constants.ts`. `localStorage['dd-overview'] = 'off'` turns the overview off.
+- **The render bench and the profile** (`tools/render-bench/`, audit 08) are committed with it.

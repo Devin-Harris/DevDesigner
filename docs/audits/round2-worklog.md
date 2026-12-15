@@ -441,3 +441,30 @@ Commits on `audit/perf-r2`:
 ### Please read
 - **A request loop ran briefly against your local server.** My first cache build made the editor reload on every change. My tab sent a few thousand `GET /projects/:id` (your local rate limiter answered 429) before I closed it and fixed the cause. If you had :4242 open in your own browser during that window it looped too; Vite has since shipped the fix. Nothing was written.
 - **Your dev database:** my server edits restarted your watcher again, and the RP5.1 boot step moved the 7 theme libraries again. I copied them back into `projects.themesJson` with the CHANGELOG SQL; all 7 match `project_themes` byte for byte.
+
+## Canvas overview layer (2026-12-14)
+
+### Decided without asking
+- **Interaction stays on the DOM.** The sketch in audit 08 hit-tested store geometry at overview zoom. Instead, the overview only decides which items to put back in the DOM (under the pointer, selected, changed), and the real components handle every press. Nothing about selecting, dragging or editing changed.
+- **Tiles come from the export renderers,** not new per-type canvas drawers, so text, code and grids need no second renderer. The cost is main-thread SVG rasterizing (15–40 ms a tile). It is throttled while the view moves.
+- **Stacking without double drawing:**
+  - DOM items pull in only what sits above them and touches them; lines and relationship lines are measured by their course.
+  - Their old spots are patched from the settled scene.
+  - My first version used box-overlap islands in both directions. It exploded on long relationship lines (one hover took in the whole scene), so I replaced it.
+- **Relationship lines are keyed by path and markers.** The canvas view rebuilds every connector object on each selection change, which made every select look like a 126-item bulk change and turned the overview off.
+- **Fallbacks go back to today's behaviour:** past 500 DOM items (select-all), or a bulk change of more than 60 unselected items (theme switch, project reload), the DOM draws everything until the tiles catch up.
+
+### Tested
+- Specs: tile levels and coverage, the spatial index (huge items, huge queries), stacking order, line footprints, the pointer hit list, the tile SVG.
+- Guide sandbox, dev build on your :4242 (it was running when I came to test; my own server on :4242 failed to bind and I stopped it):
+  - the tiles match the DOM side by side;
+  - hover promotes one item;
+  - click selects through the DOM;
+  - dragging an unselected shape works in one motion and settles with no ghost;
+  - select and deselect no longer flip the overview off.
+- Production build (my :4311, stopped), numbers in audit 08.
+
+### Please read
+- **Your :4242 dev server missed one edit.** Its build kept an old `provideEditor` (`No provider for OverviewService`) until I touched `editor.providers.ts`. If you see that error, save that file again.
+- **Not tested on your 1,353-item deck.** This browser session is signed out, and I can't sign in for you.
+- **Temporary hooks:** I added the store and overview hooks for the two production bench builds (`RENDER-BENCH TEMP`) and removed them both times. Your :4242 watcher compiled them briefly in between.

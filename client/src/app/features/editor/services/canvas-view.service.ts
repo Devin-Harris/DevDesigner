@@ -38,8 +38,9 @@ import { elbowPath } from '../helpers/svg-path.helper';
 import type { Box, Rect } from '../models/geometry.model';
 import { DEFAULT_ELEMENT_STROKE } from '../shared/constants/canvas.constants';
 import type { SequenceStart } from '../models/sequence-start.model';
-import { CULL_MARGIN, CULL_THRESHOLD, type CanvasViewHost, boxesOverlap } from './canvas-view.helpers';
+import { CULL_MARGIN, CULL_THRESHOLD, type CanvasViewHost, boxesOverlap, routeBox } from './canvas-view.helpers';
 import { CanvasViewShapes } from './canvas-view-shapes';
+import { OverviewStateService } from './overview-state.service';
 
 /**
  * What the canvas draws, derived from the store and the viewport: the items shown (focus mode,
@@ -53,6 +54,8 @@ export class CanvasViewService {
 
    readonly store = inject(ProjectStore);
    private readonly viewport = inject(EditorViewportService);
+   /** The canvas overview draws everything but `domIds` from tiles while it is on. */
+   private readonly overview = inject(OverviewStateService, { optional: true });
    readonly tools = inject(EditorToolService);
    readonly theme = inject(ThemeService);
    readonly fontMetrics = inject(FontMetricsService);
@@ -256,7 +259,7 @@ export class CanvasViewService {
    });
 
    /** Items always drawn, wherever they are: the selection, the inline edit and the draft. */
-   private readonly neverCulled = computed(
+   readonly neverCulled = computed(
       () =>
          new Set<string>([
             ...this.store.selectedElementIds(),
@@ -269,11 +272,40 @@ export class CanvasViewService {
 
    private readonly elementById = computed(() => new Map(this.store.elements().map((e) => [e.id, e])));
 
-   /** Tables drawn on the canvas itself (not inside a zoomed slide), near the view when culling. */
-   readonly outerTables$ = computed(() => {
+   /** Tables on the canvas itself (not inside a zoomed slide). */
+   readonly outerTablesAll = computed(() => {
       const z = this.zoomedItems().tables;
       const all = this.visibleTables();
-      const outer = z.size ? all.filter((t) => !z.has(t.id)) : all;
+      return z.size ? all.filter((t) => !z.has(t.id)) : all;
+   });
+
+   /** Elements on the canvas itself (not inside a zoomed slide). */
+   readonly outerViewsAll = computed(() => {
+      const z = this.zoomedItems().elements;
+      const all = this.shapeViews();
+      return z.size ? all.filter((v) => !z.has(v.id)) : all;
+   });
+
+   /** Relationship lines on the canvas itself (not inside a zoomed slide). */
+   readonly outerConnectorsAll = computed(() => {
+      const z = this.zoomedConnectorIds();
+      const all = this.displayConnectors();
+      return z.size ? all.filter((c) => !z.has(c.id)) : all;
+   });
+
+   /** Sequence diagrams on the canvas itself (not inside a zoomed slide, not hidden by focus). */
+   readonly outerDiagramsAll = computed(() => {
+      const z = this.zoomedItems().diagrams;
+      const hidden = this.hiddenDiagramIds();
+      const all = this.store.sequenceDiagrams();
+      return z.size || hidden?.size ? all.filter((d) => !z.has(d.id) && !hidden?.has(d.id)) : all;
+   });
+
+   /** Tables drawn on the canvas itself (not inside a zoomed slide), near the view when culling. */
+   readonly outerTables$ = computed(() => {
+      const outer = this.outerTablesAll();
+      const dom = this.overview?.domIds();
+      if (dom) return outer.filter((t) => dom.has(t.id));
       const rect = this.cullRect();
       if (!rect) return outer;
       const keep = this.neverCulled();
@@ -281,9 +313,10 @@ export class CanvasViewService {
    });
 
    readonly outerShapeViews$ = computed(() => {
-      const z = this.zoomedItems().elements;
-      const all = this.shapeViews();
-      const outer = z.size ? all.filter((v) => !z.has(v.id)) : all;
+      const outer = this.outerViewsAll();
+      const dom = this.overview?.domIds();
+      // The in-progress draft has no id the overview knows: always drawn.
+      if (dom) return outer.filter((v) => dom.has(v.id) || v.id === this.tools.draft()?.id);
       const rect = this.cullRect();
       if (!rect) return outer;
       const keep = this.neverCulled();
@@ -310,32 +343,22 @@ export class CanvasViewService {
    });
 
    readonly outerConnectors$ = computed(() => {
-      const z = this.zoomedConnectorIds();
-      const all = this.displayConnectors();
-      const outer = z.size ? all.filter((c) => !z.has(c.id)) : all;
+      const outer = this.outerConnectorsAll();
+      const dom = this.overview?.domIds();
+      if (dom) return outer.filter((c) => dom.has(c.id));
       const rect = this.cullRect();
       if (!rect) return outer;
       const keep = this.neverCulled();
-      return outer.filter((c) => {
-         if (keep.has(c.id)) return true;
-         const pts = c.routePoints.length
-            ? c.routePoints
-            : [
-                 { x: c.ax, y: c.ay },
-                 { x: c.bx, y: c.by },
-              ];
-         const xs = pts.map((p) => p.x);
-         const ys = pts.map((p) => p.y);
-         return boxesOverlap(
-            { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
-            rect
-         );
-      });
+      return outer.filter((c) => keep.has(c.id) || boxesOverlap(routeBox(c), rect));
    });
 
    readonly outerHiddenDiagramIds$ = computed<ReadonlySet<string> | null>(() => {
       const z = this.zoomedItems().diagrams;
       const hidden = this.hiddenDiagramIds();
+      // With the overview on, its tiles draw every diagram the DOM doesn't.
+      const dom = this.overview?.domIds();
+      const off = dom ? this.store.sequenceDiagrams().filter((d) => !dom.has(d.id)).map((d) => d.id) : [];
+      if (off.length) return new Set([...(hidden ?? []), ...z.keys(), ...off]);
       return z.size ? new Set([...(hidden ?? []), ...z.keys()]) : hidden;
    });
 

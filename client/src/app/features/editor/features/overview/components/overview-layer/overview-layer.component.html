@@ -1,0 +1,10 @@
+<canvas
+   #canvas
+   class="overview-canvas"
+   aria-hidden="true"
+   [hidden]="!active$()"
+   [style.left.px]="box$().x"
+   [style.top.px]="box$().y"
+   [style.width.px]="box$().width"
+   [style.height.px]="box$().height"
+></canvas>

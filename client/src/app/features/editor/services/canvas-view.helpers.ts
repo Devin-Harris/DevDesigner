@@ -1,6 +1,7 @@
 import type { Signal } from '@angular/core';
 import type { ShapeView } from '../models/shape-view.model';
 import type { Box, Point } from '../models/geometry.model';
+import type { Connector } from '../models/connector.model';
 
 /** Module-level pieces of canvas-view.service. */
 
@@ -25,6 +26,19 @@ export const CULL_THRESHOLD = 300;
 export const CULL_MARGIN = 0.75;
 
 export const boxesOverlap = (a: Box, b: Box): boolean => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+
+/** The box a relationship line's route spans (its two anchors when it has no route yet). */
+export function routeBox(c: Pick<Connector, 'routePoints' | 'ax' | 'ay' | 'bx' | 'by'>): Box {
+   const pts = c.routePoints.length
+      ? c.routePoints
+      : [
+           { x: c.ax, y: c.ay },
+           { x: c.bx, y: c.by },
+        ];
+   const xs = pts.map((p) => p.x);
+   const ys = pts.map((p) => p.y);
+   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
 
 /** A relationship end being re-pointed, drawn to the cursor before it is released. */
 export interface RelinkPreview {

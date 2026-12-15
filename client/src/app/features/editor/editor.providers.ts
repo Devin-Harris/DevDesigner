@@ -30,6 +30,8 @@ import { AlignService } from './services/align.service';
 import { FloatingToolbarsService } from './features/elements/services/floating-toolbars.service';
 import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
 import { EditorBridgeService } from './editor-bridge.service';
+import { OverviewService } from './features/overview/services/overview.service';
+import { OverviewStateService } from './services/overview-state.service';
 
 /**
  * Everything one mounted editor owns, provided on the editor's own injector so two editors (the
@@ -56,6 +58,8 @@ export function provideEditor(): Provider[] {
       RelationshipLinkService,
       EditorToolService,
       CanvasViewService,
+      OverviewStateService,
+      OverviewService,
       CanvasSnapService,
       LaserInputService,
       GroupTransformService,

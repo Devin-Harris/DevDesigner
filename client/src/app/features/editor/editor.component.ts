@@ -1,102 +1,115 @@
-import { LiveFramesNoticeComponent } from './shared/components/embed-frame/live-frames-notice.component';
-import { readSavedViewport } from './state/project/viewport-storage';
-import { isSandboxId } from '../../core/sandbox/sandbox-backend.service';
-import { CanvasContextMenuService } from './services/canvas-context-menu.service';
-import { CanvasContextMenuComponent } from './features/context-menu/canvas-context-menu.component';
-import { provideEditor } from './editor.providers';
-import { EditorBridgeService } from './editor-bridge.service';
-import { FloatingToolbarsService } from './features/elements/services/floating-toolbars.service';
-import { AlignService } from './services/align.service';
-import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
-import { EditorPointerService } from './editor-pointer.service';
-import { CanvasDblClickService } from './features/elements/services/canvas-dblclick.service';
-import { DeckPanelsService } from './features/slides/services/deck-panels.service';
-import { DrawToolService } from './features/elements/services/draw-tool.service';
-import { ElementGestureService } from './features/elements/services/element-gesture.service';
-import { LaserInputService } from './features/collaboration/services/laser-input.service';
-import { GroupTransformService } from './features/elements/services/group-transform.service';
-import { CanvasSnapService } from './services/canvas-snap.service';
-import type { SequenceDiagramModel } from '@devdesigner/shared';
-import { CanvasViewService } from './services/canvas-view.service';
-import { EditorToolService } from './services/editor-tool.service';
-import { TableDragService } from './features/erd/services/table-drag.service';
-import { RelationshipLinkService } from './features/erd/services/relationship-link.service';
-import { PointerGestureService } from './services/pointer-gesture.service';
-import { TextEditingService } from './features/elements/services/text-editing.service';
-import { CellEditorsService } from './features/elements/services/cell-editors.service';
-import { SlidePlacementService } from './features/slides/services/slide-placement.service';
-import { DeckFocusService } from './features/slides/services/deck-focus.service';
-import { SlideshowService } from './features/slides/services/slideshow.service';
-import { FollowService } from './features/collaboration/services/follow.service';
-import { EditorViewportService } from './services/editor-viewport.service';
-import { MediaDropService } from './features/elements/services/media-drop.service';
-import { ClipboardService } from './features/canvas/services/clipboard.service';
-import { EditorExportService } from './features/export/services/editor-export.service';
-import { EditorShortcutsService } from './services/editor-shortcuts.service';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
-import { isPlainView } from './helpers/slide-zoom.helper';
-import { ToolbarPrefsService } from './services/toolbar-prefs.service';
-import { PenOptionsBarComponent } from './features/toolbar/components/pen-options-bar/pen-options-bar.component';
-import { PenPrefsService } from './services/pen-prefs.service';
-import { InspectorPanelService } from './services/inspector-panel.service';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   DestroyRef,
+   ElementRef,
+   HostListener,
+   computed,
+   effect,
+   inject,
+   input,
+   signal,
+   untracked,
+   viewChild,
+} from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { IconComponent } from '../../shared/ui/components/icon/icon.component';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import type { CanvasElementModel } from '@devdesigner/shared';
+import type { CanvasElementModel, SequenceDiagramModel } from '@devdesigner/shared';
 import { presentationOf } from '@devdesigner/shared';
+import { UserPrefsService } from '../../core/auth/user-prefs.service';
+import { EditorActionsService } from '../../core/editor-bridge/editor-actions.service';
 import { LaserService } from '../../core/realtime/laser.service';
 import { RealtimeService } from '../../core/realtime/realtime.service';
-import { EditorActionsService } from '../../core/editor-bridge/editor-actions.service';
-import { FontMetricsService } from './services/font-metrics.service';
-import { ProjectFileService } from '../../shared/services/project-file.service';
-import { MediaActionsService } from './services/media-actions.service';
-import { ImageCropOverlayComponent } from './features/elements/components/image-crop-overlay/image-crop-overlay.component';
-import { ProjectsStore } from '../../shared/state/projects/projects.store';
+import { isSandboxId } from '../../core/sandbox/sandbox-backend.service';
 import { ThemeService } from '../../core/theme/theme.service';
-import { ProjectStore } from './state/project/project.store';
+import { ProjectFileService } from '../../shared/services/project-file.service';
+import { ProjectsStore } from '../../shared/state/projects/projects.store';
+import { IconComponent } from '../../shared/ui/components/icon/icon.component';
 import { AutofocusDirective } from '../../shared/ui/directives/autofocus.directive';
-import { CodeActionsService } from './services/code-actions.service';
-import { GridTableService } from './services/grid-table.service';
+import { PopoverTriggerDirective } from '../../shared/ui/directives/popover-trigger.directive';
+import { AtPipe, HasPipe } from '../../shared/ui/pipes/collection.pipes';
+import { EditorBridgeService } from './editor-bridge.service';
+import { EditorPointerService } from './editor-pointer.service';
+import { provideEditor } from './editor.providers';
 import { CanvasConnectorsComponent } from './features/canvas/components/canvas-connectors/canvas-connectors.component';
 import { CanvasShapesComponent } from './features/canvas/components/canvas-shapes/canvas-shapes.component';
-import { MinimapComponent } from './features/minimap/minimap.component';
-import { NODE_WIDTH, SVG_OFFSET, DEFAULT_ELEMENT_STROKE } from './shared/constants/canvas.constants';
-import { snapToGrid } from './helpers/node-metrics.helper';
-import type { Box, Rect } from './models/geometry.model';
+import { ClipboardService } from './features/canvas/services/clipboard.service';
+import { LaserLayerComponent } from './features/collaboration/components/laser-layer/laser-layer.component';
+import { FollowService } from './features/collaboration/services/follow.service';
+import { LaserInputService } from './features/collaboration/services/laser-input.service';
+import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
+import { CanvasContextMenuComponent } from './features/context-menu/canvas-context-menu.component';
 import { ElementFloatingToolbarComponent } from './features/elements/components/element-floating-toolbar/element-floating-toolbar.component';
+import { ElementInspectorComponent } from './features/elements/components/element-inspector/element-inspector.component';
+import { ImageCropOverlayComponent } from './features/elements/components/image-crop-overlay/image-crop-overlay.component';
+import { MultiSelectBarComponent } from './features/elements/components/multi-select-bar/multi-select-bar.component';
+import { CanvasDblClickService } from './features/elements/services/canvas-dblclick.service';
+import { CellEditorsService } from './features/elements/services/cell-editors.service';
+import { DrawToolService } from './features/elements/services/draw-tool.service';
+import { ElementGestureService } from './features/elements/services/element-gesture.service';
+import { FloatingToolbarsService } from './features/elements/services/floating-toolbars.service';
+import { GroupTransformService } from './features/elements/services/group-transform.service';
+import { MediaDropService } from './features/elements/services/media-drop.service';
+import { TextEditingService } from './features/elements/services/text-editing.service';
 import { InspectorComponent } from './features/erd/components/inspector/inspector.component';
 import { RelationshipInspectorComponent } from './features/erd/components/relationship-inspector/relationship-inspector.component';
-import { ElementInspectorComponent } from './features/elements/components/element-inspector/element-inspector.component';
+import { RelationshipToolbarComponent } from './features/erd/components/relationship-toolbar/relationship-toolbar.component';
+import { TableNodeComponent } from './features/erd/components/table-node/table-node.component';
+import { TableToolbarComponent } from './features/erd/components/table-toolbar/table-toolbar.component';
+import { RelationshipLinkService } from './features/erd/services/relationship-link.service';
+import { TableDragService } from './features/erd/services/table-drag.service';
+import { EditorExportService } from './features/export/services/editor-export.service';
+import { MinimapComponent } from './features/minimap/minimap.component';
+import { OverviewLayerComponent } from './features/overview/components/overview-layer/overview-layer.component';
+import { CanvasSequenceComponent } from './features/sequence-diagram/components/canvas-sequence/canvas-sequence.component';
+import { SequenceDiagramToolbarComponent } from './features/sequence-diagram/components/sequence-diagram-toolbar/sequence-diagram-toolbar.component';
 import { SequenceInspectorComponent } from './features/sequence-diagram/components/sequence-inspector/sequence-inspector.component';
 import { SequenceMessageToolbarComponent } from './features/sequence-diagram/components/sequence-message-toolbar/sequence-message-toolbar.component';
 import { SequenceParticipantToolbarComponent } from './features/sequence-diagram/components/sequence-participant-toolbar/sequence-participant-toolbar.component';
-import { SequenceDiagramToolbarComponent } from './features/sequence-diagram/components/sequence-diagram-toolbar/sequence-diagram-toolbar.component';
-import { CanvasSequenceComponent } from './features/sequence-diagram/components/canvas-sequence/canvas-sequence.component';
-import { TableToolbarComponent } from './features/erd/components/table-toolbar/table-toolbar.component';
-import { RelationshipToolbarComponent } from './features/erd/components/relationship-toolbar/relationship-toolbar.component';
-import { MultiSelectBarComponent } from './features/elements/components/multi-select-bar/multi-select-bar.component';
-import { LaserLayerComponent } from './features/collaboration/components/laser-layer/laser-layer.component';
-import { ShapeToolbarComponent } from './features/toolbar/shape-toolbar.component';
-import type { EditorTool } from './models/editor-tool.model';
-import { PresentModeComponent } from './features/slides/features/present/present-mode.component';
-import { SlideRenderService } from './features/slides/services/slide-render.service';
-import { ensureDeckDefaults } from './features/slides/helpers/deck-defaults';
-import { SlidesPanelComponent } from './features/slides/features/slides-panel/slides-panel.component';
-import type { SlidesCommand } from './features/slides/features/slides-panel/models/slides-command.model';
-import { FocusUiState } from './features/slides/features/slides-panel/services/focus-ui-state.service';
-import { PopoverTriggerDirective } from '../../shared/ui/directives/popover-trigger.directive';
 import { DeckCompareComponent } from './features/slides/features/deck-compare/deck-compare.component';
 import { CompareUiState } from './features/slides/features/deck-compare/services/compare-ui-state.service';
-import { UserPrefsService } from '../../core/auth/user-prefs.service';
-import type { EditorEmbedApi, EditorHostOptions } from './models/editor-embed.model';
+import { PresentModeComponent } from './features/slides/features/present/present-mode.component';
 import { AnimationPaneComponent } from './features/slides/features/slides-panel/features/animation-pane/animation-pane.component';
 import { AnimationPreviewComponent } from './features/slides/features/slides-panel/features/animation-preview/animation-preview.component';
-import { TableNodeComponent } from './features/erd/components/table-node/table-node.component';
-import type { RelinkPreview } from './services/canvas-view.service';
-import { AtPipe, HasPipe } from '../../shared/ui/pipes/collection.pipes';
+import type { SlidesCommand } from './features/slides/features/slides-panel/models/slides-command.model';
+import { FocusUiState } from './features/slides/features/slides-panel/services/focus-ui-state.service';
+import { SlidesPanelComponent } from './features/slides/features/slides-panel/slides-panel.component';
+import { ensureDeckDefaults } from './features/slides/helpers/deck-defaults';
+import { DeckFocusService } from './features/slides/services/deck-focus.service';
+import { DeckPanelsService } from './features/slides/services/deck-panels.service';
+import { SlidePlacementService } from './features/slides/services/slide-placement.service';
+import { SlideRenderService } from './features/slides/services/slide-render.service';
+import { SlideshowService } from './features/slides/services/slideshow.service';
+import { PenOptionsBarComponent } from './features/toolbar/components/pen-options-bar/pen-options-bar.component';
+import { ShapeToolbarComponent } from './features/toolbar/shape-toolbar.component';
+import { snapToGrid } from './helpers/node-metrics.helper';
+import { isPlainView } from './helpers/slide-zoom.helper';
 import { isTypingTarget } from './helpers/typing-target.helper';
+import type { EditorEmbedApi, EditorHostOptions } from './models/editor-embed.model';
+import type { EditorTool } from './models/editor-tool.model';
+import type { Box, Rect } from './models/geometry.model';
+import { AlignService } from './services/align.service';
+import { CanvasContextMenuService } from './services/canvas-context-menu.service';
+import { CanvasSnapService } from './services/canvas-snap.service';
+import type { RelinkPreview } from './services/canvas-view.service';
+import { CanvasViewService } from './services/canvas-view.service';
+import { CodeActionsService } from './services/code-actions.service';
+import { EditorShortcutsService } from './services/editor-shortcuts.service';
+import { EditorToolService } from './services/editor-tool.service';
+import { EditorViewportService } from './services/editor-viewport.service';
+import { FontMetricsService } from './services/font-metrics.service';
+import { GridTableService } from './services/grid-table.service';
+import { InspectorPanelService } from './services/inspector-panel.service';
+import { MediaActionsService } from './services/media-actions.service';
+import { PenPrefsService } from './services/pen-prefs.service';
+import { PointerGestureService } from './services/pointer-gesture.service';
+import { ToolbarPrefsService } from './services/toolbar-prefs.service';
+import { LiveFramesNoticeComponent } from './shared/components/embed-frame/live-frames-notice.component';
+import { DEFAULT_ELEMENT_STROKE, NODE_WIDTH, SVG_OFFSET } from './shared/constants/canvas.constants';
+import { ProjectStore } from './state/project/project.store';
+import { readSavedViewport } from './state/project/viewport-storage';
 /**
  * Canvas host and interaction orchestrator: pan/zoom, table dragging, multi
  * selection (modifier-click + marquee), relationship linking and endpoint
@@ -109,7 +122,43 @@ import { isTypingTarget } from './helpers/typing-target.helper';
 @Component({
    selector: 'dd-editor',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [AtPipe, CanvasContextMenuComponent, HasPipe, LiveFramesNoticeComponent, ImageCropOverlayComponent, MatProgressSpinnerModule, IconComponent, MatTooltipModule, CanvasConnectorsComponent, CanvasShapesComponent, LaserLayerComponent, ShapeToolbarComponent, InspectorComponent, SequenceInspectorComponent, SequenceMessageToolbarComponent, SequenceParticipantToolbarComponent, SequenceDiagramToolbarComponent, MinimapComponent, CanvasSequenceComponent, ElementFloatingToolbarComponent, RelationshipInspectorComponent, ElementInspectorComponent, RelationshipToolbarComponent, MultiSelectBarComponent, PenOptionsBarComponent, DeckCompareComponent, PopoverTriggerDirective, AnimationPaneComponent, AnimationPreviewComponent, TableToolbarComponent, TableNodeComponent, AutofocusDirective, SlidesPanelComponent, PresentModeComponent],
+   imports: [
+      AtPipe,
+      CanvasContextMenuComponent,
+      HasPipe,
+      LiveFramesNoticeComponent,
+      ImageCropOverlayComponent,
+      MatProgressSpinnerModule,
+      IconComponent,
+      MatTooltipModule,
+      CanvasConnectorsComponent,
+      CanvasShapesComponent,
+      LaserLayerComponent,
+      ShapeToolbarComponent,
+      InspectorComponent,
+      SequenceInspectorComponent,
+      SequenceMessageToolbarComponent,
+      SequenceParticipantToolbarComponent,
+      SequenceDiagramToolbarComponent,
+      MinimapComponent,
+      OverviewLayerComponent,
+      CanvasSequenceComponent,
+      ElementFloatingToolbarComponent,
+      RelationshipInspectorComponent,
+      ElementInspectorComponent,
+      RelationshipToolbarComponent,
+      MultiSelectBarComponent,
+      PenOptionsBarComponent,
+      DeckCompareComponent,
+      PopoverTriggerDirective,
+      AnimationPaneComponent,
+      AnimationPreviewComponent,
+      TableToolbarComponent,
+      TableNodeComponent,
+      AutofocusDirective,
+      SlidesPanelComponent,
+      PresentModeComponent,
+   ],
    providers: [provideEditor()],
    host: {
       '[class.chrome-picture]': "hostOptions$().chrome === 'picture'",
