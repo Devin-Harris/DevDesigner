@@ -27,4 +27,9 @@ export default tseslint.config(
     files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
     languageOptions: { globals: globals.node },
   },
+  {
+    // The render bench runs in the browser.
+    files: ['tools/render-bench/**/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
 );

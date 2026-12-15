@@ -73,6 +73,15 @@
       "env": {
         "CORS_ORIGIN": "http://localhost:4242,http://localhost:4300"
       }
+    },
+    {
+      "name": "render-bench",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "tools/render-bench/serve.py",
+        "4310"
+      ],
+      "port": 4310
     }
   ]
 }
