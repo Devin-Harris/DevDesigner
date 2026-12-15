@@ -19,8 +19,24 @@ export class OverviewRaster {
       private readonly onThumb: (fileId: string) => void
    ) {}
 
-   /** `items` (bottom first) drawn over the world rect `box` at `scale` device px per world unit. */
+   /**
+    * `items` (bottom first) drawn over the world rect `box` at `scale` device px per world unit.
+    * `missing` lists the pictures drawn without their thumbnail. One that arrives while this draw
+    * runs would never trigger `onThumb` for it (the caller hasn't stored the result yet), so the
+    * draw is repeated once with it.
+    */
    async draw(
+      items: readonly OverviewItem[],
+      box: Box,
+      scale: number,
+      ctx: TileContext
+   ): Promise<{ canvas: HTMLCanvasElement; missing: Set<string> } | null> {
+      const first = await this.drawOnce(items, box, scale, ctx);
+      if (!first || ![...first.missing].some((f) => this.thumbs.has(f))) return first;
+      return this.drawOnce(items, box, scale, ctx);
+   }
+
+   private async drawOnce(
       items: readonly OverviewItem[],
       box: Box,
       scale: number,
