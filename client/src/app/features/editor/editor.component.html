@@ -18,13 +18,25 @@
          @if (align.croppingElement$(); as ce) {
             <dd-image-crop-overlay [element]="ce"></dd-image-crop-overlay>
          }
+         @let grid = viewport.grid$();
          <svg class="grid" width="1" height="1">
             <defs>
-               <pattern id="dd-grid" width="24" height="24" patternUnits="userSpaceOnUse">
-                  <path class="grid-line" d="M 24 0 L 0 0 0 24" fill="none" stroke-width="1" />
+               <pattern
+                  id="dd-grid"
+                  patternUnits="userSpaceOnUse"
+                  [attr.width]="grid.step"
+                  [attr.height]="grid.step"
+               >
+                  <path class="grid-line" fill="none" [attr.d]="grid.path" [attr.stroke-width]="grid.stroke" />
                </pattern>
             </defs>
-            <rect x="-10000" y="-10000" width="20000" height="20000" fill="url(#dd-grid)" />
+            <rect
+               fill="url(#dd-grid)"
+               [attr.x]="grid.x"
+               [attr.y]="grid.y"
+               [attr.width]="grid.width"
+               [attr.height]="grid.height"
+            />
          </svg>
          <!-- Zoomed out over many items: the canvas overview draws what the DOM layers below leave out. -->
          <dd-overview-layer></dd-overview-layer>

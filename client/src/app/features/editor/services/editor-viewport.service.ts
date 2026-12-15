@@ -4,7 +4,7 @@ import { clampSlidePan, inBlock, slideZoomFloor, type SlideView, toInner } from 
 import { notifySignal } from '../../../shared/helpers/signals';
 import { ProjectStore } from '../state/project/project.store';
 import { FrameScrollService } from './frame-scroll.service';
-import { MAX_ZOOM, MIN_ZOOM } from '../shared/constants/canvas.constants';
+import { GRID_SIZE, MAX_ZOOM, MIN_ZOOM } from '../shared/constants/canvas.constants';
 import { elementBox, tableBox } from '../helpers/element-geometry.helper';
 import type { Box, Rect } from '../models/geometry.model';
 /** What the viewport reads from the rest of the editor; the editor entry wires it with `connect`. */
@@ -419,6 +419,29 @@ export class EditorViewportService {
          y0: -v.y / v.zoom,
          x1: (rect.width - v.x) / v.zoom,
          y1: (rect.height - v.y) / v.zoom,
+      };
+   });
+
+   /**
+    * The background grid: drawn over the view only, its spacing stepped up 5x (and its lines
+    * thickened with it) whenever it would be denser than 8 screen px, so zooming far out shows
+    * a coarser grid instead of a grey wash. Snapping still uses GRID_SIZE.
+    */
+   readonly grid$ = computed(() => {
+      const zoom = this.store.viewport().zoom;
+      const view = this.minimapView$();
+      let step = GRID_SIZE;
+      while (step * zoom < 8) step *= 5;
+      const x = Math.floor(view.x0 / step) * step - step;
+      const y = Math.floor(view.y0 / step) * step - step;
+      return {
+         step,
+         x,
+         y,
+         width: Math.ceil((view.x1 - x) / step) * step + step,
+         height: Math.ceil((view.y1 - y) / step) * step + step,
+         path: `M ${step} 0 L 0 0 0 ${step}`,
+         stroke: step / GRID_SIZE,
       };
    });
 }
