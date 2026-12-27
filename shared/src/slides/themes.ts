@@ -446,7 +446,18 @@ type Themable = Pick<CanvasElementModel, 'strokeColor' | 'backgroundColor' | 'fo
   fillStyle?: CanvasElementModel['fillStyle'];
   type?: string;
   text?: string;
+  /** See {@link hasThemeStroke}. */
+  themeStroke?: boolean;
 };
+
+/**
+ * Whether a resolved element's stroke color came from a theme token. Set by
+ * `resolveThemeElement` on the drawn copy only, never stored: once resolved, a color the
+ * deck's theme supplied looks like any other.
+ */
+export function hasThemeStroke(e: object): boolean {
+  return (e as Themable).themeStroke === true;
+}
 
 /** A grid's stored JSON with the theme tokens in its cell styles resolved. */
 function resolveGridText(text: string, theme: SlideTheme): string {
@@ -471,6 +482,7 @@ export function resolveThemeElement<E extends Themable>(e: E, theme: SlideTheme 
     ...e,
     ...(gridTokens ? { text: resolveGridText(e.text!, theme) } : {}),
     strokeColor: resolveThemeColor(e.strokeColor, theme),
+    ...(tokenOf(e.strokeColor) ? { themeStroke: true } : {}),
     backgroundColor: resolveThemeColor(e.backgroundColor, theme),
     fontFamily: resolveThemeFont(e.fontFamily, theme),
     runs: runTokens ? e.runs!.map((r) => (tokenOf(r.color) ? { ...r, color: resolveThemeColor(r.color, theme) } : r)) : e.runs,

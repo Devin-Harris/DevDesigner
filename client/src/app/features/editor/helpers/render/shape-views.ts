@@ -1,5 +1,5 @@
 import type { CanvasElementModel, ElementBinding, TableModel } from '@devdesigner/shared';
-import { embedLabel, isEmbedUrl } from '@devdesigner/shared';
+import { embedLabel, hasThemeStroke, isEmbedUrl } from '@devdesigner/shared';
 import type { Box, Point } from '../../models/geometry.model';
 import type { ShapeView } from '../../models/shape-view.model';
 import { usableRuns } from '../rich-text.helper';
@@ -16,7 +16,7 @@ import { curvedPath, freehandFillPath, polylinePath } from '../freedraw-path.hel
 import { textInkInsets } from '../text-metrics';
 import { elbowLineRoute } from '../route.helper';
 import { fontWeightFor } from './fonts';
-import { SURFACE_FILL, contrastSafe, type ThemeColors } from './theme-colors';
+import { SURFACE_FILL, contrastSafe, sentinelColor, type ThemeColors } from './theme-colors';
 import { DEFAULT_FONT_SIZE, LINE_HEIGHT, layoutTextBlock } from './text-layout';
 import { codeBlockView } from './code-block.render';
 import { gridTableView } from './grid-table.render';
@@ -177,7 +177,11 @@ export function buildShapeViews(
       const theme = guardFor(element);
       const box = elementBox(element);
       const center = elementCenter(element);
-      const stroke = contrastSafe(element.strokeColor, theme);
+      // Text in the stroke color always stays readable against the page. An outline may blend
+      // in, so a deck theme color is drawn as picked ("Surface" on a dark slide must not turn
+      // into the app's text color).
+      const textColor = contrastSafe(element.strokeColor, theme);
+      const stroke = hasThemeStroke(element) ? sentinelColor(element.strokeColor, theme) : textColor;
       const { fill, fillOpacity, hatch } = fillOf(element, theme);
       const base: ShapeView = {
          id: element.id,
@@ -234,7 +238,7 @@ export function buildShapeViews(
                   fontSize: Math.max(11, Math.min(16, Math.round(element.height / 22))),
                   fontFamilyKey: 'normal',
                   fontWeight: 500,
-                  color: stroke,
+                  color: textColor,
                   align: 'center',
                   vAlign: 'middle',
                   padding: 12,
@@ -268,7 +272,7 @@ export function buildShapeViews(
                      fontSize: 14,
                      fontFamilyKey: 'normal',
                      fontWeight: 600,
-                     color: stroke,
+                     color: textColor,
                      align: 'left',
                      vAlign: 'middle',
                      padding: 0,
@@ -404,7 +408,7 @@ export function buildShapeViews(
                fontFamilyKey: element.fontFamily,
                fontWeight: tWeight,
                italic: element.italic,
-               color: stroke,
+               color: textColor,
                align: element.textAlign ?? 'left',
                vAlign: element.verticalAlign ?? 'top',
                padding: 2,
