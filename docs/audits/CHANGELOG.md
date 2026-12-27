@@ -729,14 +729,17 @@ Numbers and checks are in [09-desktop-and-canvas-performance.md](09-desktop-and-
 - **RD4: smaller off-screen margin on crowded canvases** (`cullArea`), in place of the overview branch.
 - **RD5: Projects screen.** A preview is built when its card comes into view and kept in IndexedDB (`dd-previews`) by project revision and theme. It follows the graph cache's privacy rules, holds at most 60 MB, and is deleted on sign-out.
 - **RD6: smaller downloads.** The home page, the deck panels and the animation screens load when first shown.
+- **Smaller desktop app.** The installer leaves out Chromium's texts in languages other than English and SQLite's C source: 396 to 340 MB installed, 120 to 109 MB to download (Windows).
 
 ### Bugs fixed on the way
 - **Endless failed saves on older decks.** Slides saved with a setting that no longer exists (`stage`) had every slide update refused, and the editor retried at once, forever: 18 failed saves in 20 seconds, with "Couldn't save your changes" on screen. The server now drops unknown *stored* settings (unknown settings in a request are still refused), and the editor waits a minute before repeating a fill-in that did not stick.
 - **Exporting a stacked slide** could use the first slide's background.
+- **The desktop release failed** after RD2 was merged: the stage script only worked when started from the repo root, and the release starts it in `desktop/`.
 
 ### Behavior changes to know
 - `npm run dist:desktop` fails when a server dependency can't be bundled and isn't on the allow-list in `bundle.mjs`. Add it there on purpose.
 - A new entity or migration still needs only its file: the bundle finds them by name (`*.entity`, numbered files in `migrations/`), like the server does.
+- Electron takes its interface language from the shipped texts, so the desktop app now runs in English on every computer. The spell check dictionary still follows the computer's language (`desktop/src/spell-check.ts`), but the dates in the project list and the API tokens dialog are now in English, like all other dates.
 
 ### Not done
 - RD7: a new desktop release.

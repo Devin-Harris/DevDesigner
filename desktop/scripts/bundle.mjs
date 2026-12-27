@@ -59,8 +59,11 @@ const optionalPackages = {
   },
 };
 
-async function bundle(entry, outfile, plugins = []) {
+async function bundle(root, entry, outfile, plugins = []) {
   const result = await build({
+    // The reported inputs are relative to this. The default is the folder the script was started
+    // in, and npm starts it in desktop/.
+    absWorkingDir: root,
     entryPoints: [entry],
     outfile,
     bundle: true,
@@ -101,13 +104,11 @@ function licenses(inputs, root) {
 
 /** Writes the bundled server, MCP server and their licenses into `stage`. */
 export async function bundleServers(root, stage) {
-  // esbuild reports its inputs relative to the working directory.
-  process.chdir(root);
   const serverSrc = join(root, 'server', 'dist', 'src');
   const schema = schemaFiles(serverSrc);
   let replaced = false;
   const serverDir = join(stage, 'server', 'dist', 'src');
-  const serverInputs = await bundle(join(serverSrc, 'main.js'), join(serverDir, 'server.js'), [
+  const serverInputs = await bundle(root, join(serverSrc, 'main.js'), join(serverDir, 'server.js'), [
     {
       name: 'schema-files',
       setup(b) {
@@ -132,7 +133,7 @@ if (cache && mod.enableCompileCache) {
 require('./server.js');
 `,
   );
-  const mcpInputs = await bundle(join(root, 'mcp', 'dist', 'index.js'), join(stage, 'mcp', 'dist', 'index.js'));
+  const mcpInputs = await bundle(root, join(root, 'mcp', 'dist', 'index.js'), join(stage, 'mcp', 'dist', 'index.js'));
   mkdirSync(stage, { recursive: true });
   writeFileSync(join(stage, 'THIRD-PARTY-LICENSES.txt'), licenses([...serverInputs, ...mcpInputs], root));
   console.log(`Bundled the server (${serverInputs.length} files; ${schema.summary}) and the MCP server (${mcpInputs.length} files).`);

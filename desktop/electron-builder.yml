@@ -14,6 +14,9 @@ npmRebuild: false
 # users installing libfuse2. The legacy 0.0.0 toolset fails there with "libfuse.so.2" errors.
 toolsets:
   appimage: '1.0.3'
+# The app is in English, so ship only Chromium's English texts (saves about 47 MB on Windows).
+# "en" keeps en-US and en-GB; they are called en.lproj and en_GB.lproj on macOS.
+electronLanguages: [en]
 # One archive instead of ~11k loose files: much faster first launch (and antivirus scans)
 # and a faster installer. Native modules must stay real files on disk.
 asar: true
@@ -24,6 +27,8 @@ files:
   - '!**/*.map'
   - '!**/*.d.ts'
   - '!**/{test,tests,__tests__,docs,example,examples}/**'
+  # SQLite's C source (10 MB): only needed to compile the module, which ships prebuilt.
+  - '!**/node_modules/better-sqlite3/deps/**'
 # Double-clicking a .devdesigner file opens it; devdesigner://open?project=<id> links open a project.
 fileAssociations:
   - ext: devdesigner
