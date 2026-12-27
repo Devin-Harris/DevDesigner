@@ -25,9 +25,31 @@ export function variant(cache: WeakMap<ShapeView, ShapeView>, v: ShapeView, make
 export const CULL_THRESHOLD = 300;
 
 /** Extra drawn area around the view, as a share of its size, so a pan rarely changes the DOM. */
-export const CULL_MARGIN = 0.75;
+const CULL_MARGIN = 0.75;
+
+/** The margin once the wide one would hold more than `CROWDED` items (zoomed out, mostly). */
+const CROWDED_MARGIN = 0.25;
+const CROWDED = 200;
 
 export const boxesOverlap = (a: Box, b: Box): boolean => a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+
+/**
+ * The world area to draw around `view`. The wide margin is 6 times the view: with hundreds of
+ * items in it, every pan and zoom frame paid for items nobody sees, and moving the area put
+ * them all in the DOM in one frame. `count` tells how many items an area holds.
+ */
+export function cullArea(view: Box, count: (area: Box) => number): Box {
+   const w = view.x1 - view.x0;
+   const h = view.y1 - view.y0;
+   const grown = (m: number): Box => ({
+      x0: view.x0 - w * m,
+      y0: view.y0 - h * m,
+      x1: view.x1 + w * m,
+      y1: view.y1 + h * m,
+   });
+   const wide = grown(CULL_MARGIN);
+   return count(wide) > CROWDED ? grown(CROWDED_MARGIN) : wide;
+}
 
 /** A relationship end being re-pointed, drawn to the cursor before it is released. */
 export interface RelinkPreview {

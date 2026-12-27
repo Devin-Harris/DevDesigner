@@ -39,12 +39,12 @@ import type { Box, Rect } from '../models/geometry.model';
 import { DEFAULT_ELEMENT_STROKE } from '../shared/constants/canvas.constants';
 import type { SequenceStart } from '../models/sequence-start.model';
 import {
-   CULL_MARGIN,
    CULL_THRESHOLD,
    type CanvasViewHost,
    type SlideLayer,
    type SlideLayerParts,
    boxesOverlap,
+   cullArea,
    drawnDiagramBox,
 } from './canvas-view.helpers';
 import { CanvasViewMinimap } from './canvas-view-minimap';
@@ -274,14 +274,14 @@ export class CanvasViewService {
             const prevArea = (prev.x1 - prev.x0) * (prev.y1 - prev.y0);
             if (inside && w * h * 16 > prevArea) return prev;
          }
-         return {
-            x0: view.x0 - w * CULL_MARGIN,
-            y0: view.y0 - h * CULL_MARGIN,
-            x1: view.x1 + w * CULL_MARGIN,
-            y1: view.y1 + h * CULL_MARGIN,
-         };
+         return untracked(() => cullArea(view, (area) => this.itemsIn(area)));
       },
    });
+
+   private itemsIn(area: Box): number {
+      const els = this.store.elements().filter((e) => boxesOverlap(elementBox(e), area));
+      return els.length + this.store.tables().filter((t) => boxesOverlap(tableBox(t), area)).length;
+   }
 
    /** Items always drawn, wherever they are: the selection, the inline edit and the draft. */
    private readonly neverCulled = computed(
