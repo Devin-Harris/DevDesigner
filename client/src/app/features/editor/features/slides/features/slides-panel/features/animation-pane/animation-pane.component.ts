@@ -286,13 +286,16 @@ export class AnimationPaneComponent {
       }));
    });
 
+   /** The same as a set, to mark the cards that animate a selected object. */
+   protected readonly selectedSet$ = computed<ReadonlySet<string>>(() => new Set(this.selectedTargets$()));
+
    /**
     * Selected objects whose automatic animation is switched off (only the selected ones, so
     * it is clear which object Restore brings back).
     */
    protected readonly offTargets$ = computed(() => {
       const targets = this.targets();
-      const selected = new Set(this.selectedTargets$());
+      const selected = this.selectedSet$();
       return (this.slide().slide?.animationsOff ?? []).flatMap((id) => {
          const t = targets.get(id);
          return t && selected.has(id) && this.autoDefaults().has(id) ? [{ id, label: t.label }] : [];

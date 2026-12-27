@@ -51,7 +51,8 @@ function onlyTargets(markup: string, ids: ReadonlySet<string>): string {
 
 /**
  * Move a slide from build step `from` to `to` on `runner`'s overlay. One step forward plays
- * that group's animations (a code block's diff reveal morphs); one back undoes it quickly;
+ * that group's animations (a code block's diff reveal morphs); one back undoes it quickly
+ * (pen strokes undraw);
  * a longer jump cross-fades. `urlFor(step)` is the picture of the slide at a step and
  * `commit` applies the final step once the motion has ended. Shared by present mode and
  * the animation preview in the slide panel.
@@ -77,7 +78,15 @@ export async function playSlideStep(
       if (group?.entries.some((e) => isDiffAnimation(e.animation))) {
          // Other objects animating in the same step (with or after the diff) play their own
          // effects on a live layer over the morph, and are left out of the morph itself.
-         const others = forward && mix ? group.entries.filter((e) => !isDiffAnimation(e.animation)) : [];
+         // Backwards only drawn pen strokes need that (they undraw); the rest just morphs.
+         const drawn = new Set(
+            group.entries.filter((e) => e.animation.effect === 'draw').map((e) => e.animation.target)
+         );
+         const others = mix
+            ? group.entries.filter(
+                 (e) => !isDiffAnimation(e.animation) && (forward || drawn.has(e.animation.target))
+              )
+            : [];
          const ids = new Set(others.map((e) => e.animation.target));
          const diffEnd = Math.max(
             0,
@@ -103,7 +112,7 @@ export async function playSlideStep(
                     markup: onlyTargets(mix, ids),
                     width: slide.width,
                     height: slide.height,
-                    play: (svg, add) => playGroup(svg, slide, own, add).duration,
+                    play: (svg, add) => (forward ? playGroup : undoGroup)(svg, slide, own, add).duration,
                  }
                : undefined,
          });

@@ -271,7 +271,9 @@ export function playGroup(svg: SVGSVGElement, slide: RenderedSlide, group: Anima
 
 /**
  * Step back over a group: what it brought in fades out and what it took away fades back,
- * together and quickly (backing up should not replay the show in slow motion).
+ * together and quickly (backing up should not replay the show in slow motion). Pen strokes
+ * that drew themselves are the exception: they undraw along their path, last one first, at
+ * the pace they were drawn.
  */
 export function undoGroup(svg: SVGSVGElement, slide: RenderedSlide, group: AnimationGroup, add: Add): PlayedGroup {
    const fade = (el: Element, from: number, to: number): void => {
@@ -283,11 +285,34 @@ export function undoGroup(svg: SVGSVGElement, slide: RenderedSlide, group: Anima
          })
       );
    };
+   const draws = group.entries.filter((p) => p.animation.effect === 'draw' && p.animation.kind !== 'emphasis');
+   const drawsEnd = Math.max(0, ...draws.map((p) => p.end));
+   let duration = UNDO_MS;
+   /** Run a stroke's own drawing backwards; false when `el` holds no pen stroke. */
+   const undraw = (el: SVGGraphicsElement, p: PlannedAnimation): boolean => {
+      const lines = p.animation.effect === 'draw' ? drawMasks(svg, el) : [];
+      const enter = p.animation.kind === 'enter';
+      const length = Math.max(1, p.animation.duration);
+      const delay = drawsEnd - p.end;
+      for (const line of lines) {
+         add(
+            line.animate([{ strokeDashoffset: enter ? 0 : 1 }, { strokeDashoffset: enter ? 1 : 0 }], {
+               duration: length,
+               delay,
+               easing: enter ? 'ease-in-out' : 'ease-out',
+               fill: 'both',
+            })
+         );
+      }
+      if (lines.length) duration = Math.max(duration, delay + length);
+      return lines.length > 0;
+   };
    const entered = new Set<string>();
    const left = new Set<string>();
    const lifted = new Map<string, SVGGraphicsElement | null>();
    const seen = new Set<string>();
-   for (const { animation: a } of group.entries) {
+   for (const p of group.entries) {
+      const a = p.animation;
       if (a.kind === 'emphasis') {
          continue;
       }
@@ -301,7 +326,7 @@ export function undoGroup(svg: SVGSVGElement, slide: RenderedSlide, group: Anima
       }
       seen.add(key);
       const el = animationNode(svg, a, lifted);
-      if (el) {
+      if (el && !undraw(el, p)) {
          if (a.kind === 'enter') {
             fade(el, 1, 0);
          } else {
@@ -320,5 +345,5 @@ export function undoGroup(svg: SVGSVGElement, slide: RenderedSlide, group: Anima
          fade(path, 0, 1);
       }
    }
-   return { duration: UNDO_MS };
+   return { duration };
 }

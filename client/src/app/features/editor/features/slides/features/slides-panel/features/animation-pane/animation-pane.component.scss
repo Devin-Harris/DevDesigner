@@ -94,6 +94,11 @@
    background: var(--dd-surface);
    box-shadow: 0 0 0 1px color-mix(in srgb, var(--dd-primary) 45%, transparent);
 }
+/* Animates an object that is selected on the canvas. */
+.card.picked {
+   background: var(--dd-primary-weak);
+   box-shadow: 0 0 0 1px var(--dd-primary);
+}
 .card.now {
    background: var(--dd-primary-weak);
 }
@@ -163,6 +168,7 @@
 }
 .card:hover .icon,
 .card.open .icon,
+.card.picked .icon,
 .icon:focus-visible {
    opacity: 1;
 }

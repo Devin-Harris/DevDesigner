@@ -41,6 +41,7 @@
                   class="card"
                   [attr.data-card]="r.index"
                   [class.open]="a.id === selectedId$()"
+                  [class.picked]="selectedSet$() | has: a.target"
                   [class.now]="highlight$() | has: a.id"
                   [class.gone]="!r.target"
                   [class.lifted]="dragCard$() === a.id"
