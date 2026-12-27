@@ -15,6 +15,7 @@ import { AutofocusDirective } from '../../ui/directives/autofocus.directive';
 import { IconComponent } from '../../ui/components/icon/icon.component';
 import { InputComponent } from '../../ui/components/input/input.component';
 import { PopoverTriggerDirective } from '../../ui/directives/popover-trigger.directive';
+import { SeenDirective } from '../../ui/directives/seen.directive';
 import { ToggleComponent } from '../../ui/components/toggle/toggle.component';
 import { ProjectsStore } from '../../state/projects/projects.store';
 import {
@@ -38,7 +39,7 @@ type OverlayView = 'projects' | 'sync';
 @Component({
    selector: 'dd-projects-overlay',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [MatTooltipModule, EditedAgoPipe, ThumbStatePipe, CallPipe, AtPipe, HasPipe, ReactiveFormsModule, AutofocusDirective, IconComponent, InputComponent, ToggleComponent, PopoverTriggerDirective, SyncPanelComponent],
+   imports: [MatTooltipModule, EditedAgoPipe, ThumbStatePipe, CallPipe, AtPipe, HasPipe, ReactiveFormsModule, AutofocusDirective, IconComponent, InputComponent, ToggleComponent, PopoverTriggerDirective, SeenDirective, SyncPanelComponent],
    templateUrl: './projects-overlay.component.html',
    styleUrl: './projects-overlay.component.scss',
 })

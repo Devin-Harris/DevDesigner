@@ -244,6 +244,12 @@ export interface TextInk {
 
 const NO_INK: TextInk = { top: 0, right: 0, bottom: 0, left: 0 };
 const inkCache = new Map<string, TextInk>();
+let generation = 0;
+
+/** Changes whenever text has to be measured again (a web font arrived). */
+export function textMetricsGeneration(): number {
+   return generation;
+}
 let inkCtx: CanvasRenderingContext2D | null | undefined;
 
 /**
@@ -251,6 +257,7 @@ let inkCtx: CanvasRenderingContext2D | null | undefined;
  * `FontMetricsService` calls this on `document.fonts` `loadingdone`.
  */
 export function clearTextMetricsCaches(): void {
+   generation += 1;
    inkCache.clear();
    clearShapeRenderCaches();
 }

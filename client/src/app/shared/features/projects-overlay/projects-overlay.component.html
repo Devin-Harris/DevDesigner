@@ -72,14 +72,16 @@
                @for (project of visibleProjects$(); track project.id) {
                   <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -- the arrow keys move a cursor through the cards and Enter opens one (onKey) -->
                   <div
+                     #card="ddSeen"
                      class="card"
+                     ddSeen
                      [attr.data-id]="project.id"
                      [class.sel]="project.id === selectedId$()"
                      [class.checked]="(checked$() | has: project.id)"
                      [class.cursor]="project.id === cursorId$()"
                      (click)="onCardClick(project, $event)"
                   >
-                     @let thumbState = project | thumbState;
+                     @let thumbState = project | thumbState: card.seen$();
                      <div class="thumb project-thumb" [style.--a]="(accent | call: project.id)">
                         @switch (thumbState.status) {
                            @case ('ready') {

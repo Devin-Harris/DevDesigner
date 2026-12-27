@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
   app,
@@ -25,6 +25,7 @@ import {
   serverEnv,
   type LaunchRequest,
 } from './config';
+import { EarlyClient } from './early-client';
 import { ServerHost } from './server-host';
 import { Updater } from './updater';
 import { loadSettings, saveSettings } from './settings';
@@ -320,14 +321,20 @@ async function start(): Promise<void> {
     if (!existsSync(file))
       throw new Error(`The ${label} build is missing (${file}). Run "npm run build:desktop".`);
   }
-  // The window appears at once with a startup screen; the app loads into it once the
-  // local server answers (a first launch can take several seconds while files are scanned).
   Menu.setApplicationMenu(buildMenu([]));
-  createWindow();
+  origin = `http://127.0.0.1:${await pickPort()}`;
 
-  // A new app version may migrate the database: copy it first, while nothing has it open.
+  // The window appears at once. Normally the app loads right away, while the local server is
+  // still starting. A first launch or an upgrade can take several seconds (files are scanned,
+  // the database is created or migrated) and may fail: that waits on a startup screen.
   const version = app.getVersion();
   const previous = previousVersionIfChanged(paths.dataDir, version);
+  const early =
+    previous || !existsSync(paths.databasePath) ? null : new EarlyClient(origin, paths.clientDir);
+  early?.start();
+  createWindow(early ? `${origin}/` : SPLASH_URL);
+
+  // A new app version may migrate the database: copy it first, while nothing has it open.
   const upgradeBackup = previous
     ? backupClosedDatabase(
         paths.databasePath,
@@ -351,10 +358,31 @@ async function start(): Promise<void> {
   recordVersion(paths.dataDir, version);
   ready = true;
   await signInPage();
-  void mainWindow?.loadURL(`${origin}/`);
+  if (early) early.handOver();
+  else void mainWindow?.loadURL(`${origin}/`);
   for (const arg of process.argv.slice(1)) handleLaunch(parseLaunchArg(arg));
-  void refreshMenu();
-  updater.checkQuietly();
+  // The page is about to ask for its project: leave this process free to pass that on.
+  setTimeout(() => {
+    void refreshMenu();
+    updater.checkQuietly();
+    dropOldCompileCaches();
+  }, HOUSEKEEPING_DELAY_MS);
+}
+
+/** How long after launch the menu's recent projects, updates and old caches are seen to. */
+const HOUSEKEEPING_DELAY_MS = 4000;
+
+/** The server's compiled code, kept between launches: one folder per app version. */
+const COMPILE_CACHES = join(app.getPath('userData'), 'server-cache');
+
+function dropOldCompileCaches(): void {
+  try {
+    for (const entry of readdirSync(COMPILE_CACHES)) {
+      if (entry !== app.getVersion()) rmSync(join(COMPILE_CACHES, entry), { recursive: true, force: true });
+    }
+  } catch {
+    // None yet (or still in use): nothing to tidy up.
+  }
 }
 
 /** The built-in sync remote (empty unless the build or the environment sets one). */
@@ -384,14 +412,13 @@ function warnIfNoKeyring(): void {
 
 async function startServer(): Promise<void> {
   warnIfNoKeyring();
-  const port = await pickPort();
-  origin = `http://127.0.0.1:${port}`;
   server = new ServerHost(
     paths.serverEntry,
     {
-      ...serverEnv(paths, port, loadOrCreateSecret(paths.dataDir), hostedUrl()),
+      ...serverEnv(paths, Number(new URL(origin).port), loadOrCreateSecret(paths.dataDir), hostedUrl()),
       DESKTOP_CONTROL_TOKEN: controlToken,
       SYNC_TOKEN_KEY: loadOrCreateTokenKey(paths.dataDir, safeStorage),
+      DEVDESIGNER_COMPILE_CACHE: join(COMPILE_CACHES, app.getVersion()),
     },
     paths.logDir,
     app.isPackaged,
@@ -541,7 +568,7 @@ const LOGO_DATA_URL = (() => {
   }
 })();
 
-/** Shown until the local server is ready (inline: nothing to load from the network). */
+/** Shown on a first launch or upgrade until the local server is ready (inline: nothing to load). */
 const SPLASH_URL =
   'data:text/html;charset=utf-8,' +
   encodeURIComponent(`<!doctype html><html><head><meta charset="utf-8"><title>DevDesigner</title>
@@ -561,7 +588,7 @@ const SPLASH_URL =
 /** Height of the app's own title bar (client: core/desktop/title-bar); the OS buttons match it. */
 const TITLE_BAR_HEIGHT = 36;
 
-function createWindow(): void {
+function createWindow(url: string): void {
   const state = readWindowState();
   const isMac = process.platform === 'darwin';
   const win = new BrowserWindow({
@@ -622,7 +649,7 @@ function createWindow(): void {
     callback(permission === 'clipboard-sanitized-write' || permission === 'fullscreen'),
   );
 
-  void win.loadURL(SPLASH_URL);
+  void win.loadURL(url);
   mainWindow = win;
 }
 

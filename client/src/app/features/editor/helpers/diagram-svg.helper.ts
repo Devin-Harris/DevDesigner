@@ -1,6 +1,8 @@
 import type { CanvasElementModel, RelationshipModel, TableModel } from '@devdesigner/shared';
+import type { Box, Point } from '../models/geometry.model';
 import { tableBox } from './node-metrics.helper';
 import { computeConnectors } from './connectors.helper';
+import type { Connector } from '../models/connector.model';
 import { messageLabelBoxes } from './message-box.helper';
 import { buildShapeViews, frameScrollExtents } from './render';
 import { elementBox } from './element-geometry.helper';
@@ -41,7 +43,16 @@ export function buildDiagramSvg(
    relationships: readonly RelationshipModel[],
    elements: readonly CanvasElementModel[] = [],
    sequences: SequenceExportData = { diagrams: [], lifelines: [], messages: [] },
-   crop?: { x: number; y: number; width: number; height: number; frameId?: string; pageColor?: string },
+   crop?: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      frameId?: string;
+      pageColor?: string;
+      /** Leave out tables on no slide and relationship lines that lie wholly outside the crop. */
+      trim?: boolean;
+   },
    /** fileId -> `data:` URI for each image element (see ElementImagesService.dataUrl). */
    imageData: ReadonlyMap<string, string> = new Map(),
    /** No canvas background or grid (a layer laid over another picture). */
@@ -82,7 +93,9 @@ export function buildDiagramSvg(
       // sit on: the page's fill, not the app's canvas (dark text must not flip on a white
       // slide in dark mode).
       const pageColor = crop?.pageColor ?? (pageView?.rect && pageView.fill !== 'none' ? pageView.fill : undefined);
-      const connectors = computeConnectors(tables, relationships, new Set<string>(), frameBoxes);
+      const connectors = crop?.trim
+         ? sharedConnectors(tables, relationships, frameBoxes)
+         : computeConnectors(tables, relationships, new Set<string>(), frameBoxes);
       const shapeViews = buildShapeViews(
          elements,
          tables,
@@ -148,7 +161,10 @@ export function buildDiagramSvg(
       const shiftX = pad - originX;
       const shiftY = pad - originY;
 
-      const edges = connectors
+      const area = crop?.trim
+         ? { x0: crop.x, y0: crop.y, x1: crop.x + crop.width, y1: crop.y + crop.height }
+         : null;
+      const edges = (area ? connectors.filter((c) => routeTouches(c.routePoints, area)) : connectors)
          .map(
             (c) =>
                `<path data-rid="${esc(c.id)}" d="${attr(c.d)}" fill="none" stroke="${attr(theme.connector)}" stroke-width="1.75" ` +
@@ -158,7 +174,8 @@ export function buildDiagramSvg(
 
       // Each table / element sits in a tagged group so presentation mode can pick
       // items out of a slide's SVG and animate them (the morph transition).
-      const nodes = tables.map((t) => `<g data-tid="${esc(t.id)}">${renderTable(t, theme)}</g>`).join('\n');
+      const nodes = (area ? tables.filter((t) => !!t.slideId || touches(tableBox(t), area)) : tables)
+         .map((t) => `<g data-tid="${esc(t.id)}">${renderTable(t, theme)}</g>`).join('\n');
       // Stacking mirrors the canvas: connectors, frames, then drawing elements with
       // sequence diagrams interleaved by zIndex, table nodes, any diagram above
       // every element, and finally lines/arrows.
@@ -243,4 +260,55 @@ ${stack}
       dispose();
    }
 }
+
+interface SharedRoutes {
+   relationships: readonly RelationshipModel[];
+   frames: readonly Box[];
+   connectors: Connector[];
+}
+
+/**
+ * The routes last worked out for a list of tables. The slides of one deck are cropped from
+ * the same tables, so their lines are routed once rather than once per slide and step.
+ */
+const sharedRoutes = new WeakMap<readonly TableModel[], SharedRoutes>();
+
+function sharedConnectors(
+   tables: readonly TableModel[],
+   relationships: readonly RelationshipModel[],
+   frames: readonly Box[]
+): readonly Connector[] {
+   if (!tables.length || !relationships.length) return [];
+   const last = sharedRoutes.get(tables);
+   const same =
+      last?.relationships === relationships &&
+      last.frames.length === frames.length &&
+      last.frames.every((f, i) => {
+         const g = frames[i];
+         return f.x0 === g.x0 && f.y0 === g.y0 && f.x1 === g.x1 && f.y1 === g.y1;
+      });
+   if (same) return last.connectors;
+   const connectors = computeConnectors(tables, relationships, new Set<string>(), frames);
+   sharedRoutes.set(tables, { relationships, frames, connectors });
+   return connectors;
+}
+
+/** Room for borders, crow's feet and the chips on a table's edges. */
+const EDGE_ROOM = 40;
+
+function touches(b: Box, area: Box): boolean {
+   return (
+      b.x1 + EDGE_ROOM > area.x0 &&
+      b.x0 - EDGE_ROOM < area.x1 &&
+      b.y1 + EDGE_ROOM > area.y0 &&
+      b.y0 - EDGE_ROOM < area.y1
+   );
+}
+
+function routeTouches(route: readonly Point[], area: Box): boolean {
+   const xs = route.map((p) => p.x);
+   const ys = route.map((p) => p.y);
+   return touches({ x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, area);
+}
+
 export { sequenceBounds, type SequenceBox, type SequenceExportData } from './diagram-svg/diagram-svg-sequence.helper';

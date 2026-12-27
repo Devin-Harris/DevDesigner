@@ -3,9 +3,10 @@
 //   stage/
 //     package.json          name/version (root version), main, runtime deps
 //     desktop/dist/          Electron main + preload
-//     server/dist/           NestJS server (incl. compiled migrations)
+//     server/dist/src/       NestJS server, bundled into one file (see bundle.mjs)
+//     mcp/dist/              MCP server, bundled the same way
 //     client/dist/client/browser/   Angular build
-//     node_modules/          server + updater production deps (installed here, so
+//     node_modules/          native modules + updater (installed here, so
 //                            electron-builder can rebuild native modules for Electron
 //                            without touching the workspace's Node-built copies)
 //
@@ -24,6 +25,7 @@ import {
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NATIVE, bundleServers, installedVersion } from './bundle.mjs';
 
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(desktopDir, '..');
@@ -55,28 +57,20 @@ for (const entry of readdirSync(stage)) {
 
 const copy = (from, to = from) => cpSync(join(root, from), join(stage, to), { recursive: true });
 copy('desktop/dist');
-copy('server/dist');
 copy('client/dist/client/browser');
-// Bundled MCP server (tests left out).
-cpSync(join(root, 'mcp', 'dist'), join(stage, 'mcp', 'dist'), {
-  recursive: true,
-  filter: (src) => !/\.spec\.js(\.map)?$/.test(src),
-});
-// The shared workspace package, as a local file dependency.
-copy('shared/dist', 'packages/shared/dist');
-copy('shared/package.json', 'packages/shared/package.json');
+await bundleServers(root, stage);
 
 const rootPkg = readJson(join(root, 'package.json'));
 const desktopPkg = readJson(join(desktopDir, 'package.json'));
-const serverPkg = readJson(join(root, 'server', 'package.json'));
-const mcpPkg = readJson(join(root, 'mcp', 'package.json'));
 
+// Everything else is inside the bundles. Native modules at the versions the workspace tests with.
+const usedFrom = { 'better-sqlite3': 'server', '@resvg/resvg-js': 'mcp' };
 const dependencies = {
-  ...serverPkg.dependencies,
-  ...mcpPkg.dependencies,
   ...desktopPkg.dependencies,
+  ...Object.fromEntries(
+    NATIVE.map((name) => [name, installedVersion(name, join(root, usedFrom[name], 'package.json'))]),
+  ),
 };
-dependencies['@devdesigner/shared'] = 'file:./packages/shared';
 
 writeFileSync(
   join(stage, 'package.json'),
@@ -112,7 +106,6 @@ const stamp = createHash('sha256')
   .update(JSON.stringify(dependencies))
   .update(electronVersion)
   .update(readFileSync(join(root, 'package-lock.json')))
-  .update(readFileSync(join(root, 'shared', 'package.json')))
   .digest('hex');
 const stampFile = join(stage, DEPS_STAMP);
 const cached =
@@ -122,16 +115,12 @@ const cached =
   readFileSync(stampFile, 'utf8') === stamp;
 
 if (cached) {
-  // Same dependencies: only the workspace's own shared package needs refreshing.
-  const shared = join(stage, 'node_modules', '@devdesigner', 'shared');
-  rmSync(join(shared, 'dist'), { recursive: true, force: true });
-  cpSync(join(root, 'shared', 'dist'), join(shared, 'dist'), { recursive: true });
   console.log('Dependencies unchanged: reusing stage/node_modules (pass --clean to reinstall).');
 } else {
   rmSync(join(stage, 'node_modules'), { recursive: true, force: true });
   rmSync(stampFile, { force: true });
   console.log(`Installing production dependencies into stage/ for Electron ${electronVersion} ...`);
-  execSync('npm install --omit=dev --no-audit --no-fund --install-links --workspaces=false', {
+  execSync('npm install --omit=dev --no-audit --no-fund --workspaces=false', {
     cwd: stage,
     stdio: 'inherit',
     env: {

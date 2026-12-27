@@ -18,6 +18,14 @@ describe('slidePatch (RP5.3)', () => {
     expect(() => mergeSlidePatch(stored, { order: null })).toThrow(BadRequestException);
   });
 
+  it('drops keys an older version stored, so the slide can still be changed', () => {
+    const fade = { type: 'fade', duration: 300, easing: 'ease' };
+    const old = JSON.stringify({ order: 3, stage: { left: 0 }, transition: { ...fade, gone: 1 } });
+    expect(mergeSlidePatch(old, { notes: 'x' })).toEqual({ order: 3, notes: 'x', transition: fade });
+    // A new key is still refused.
+    expect(() => mergeSlidePatch(old, { stage: { left: 0 } })).toThrow(BadRequestException);
+  });
+
   it('applies to slide frames only, and a full slide wins over a patch', () => {
     const frame = { type: 'frame', slideJson: stored } as ElementEntity;
     applyElementPatch(frame, { slidePatch: { notes: 'new' } } as UpdateElementDto);

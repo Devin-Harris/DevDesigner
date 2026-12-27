@@ -16,12 +16,13 @@ export const GRAPH_CACHE_MAX_BYTES = 50 * 1024 * 1024;
 /** A single graph larger than this is not cached. */
 export const GRAPH_CACHE_MAX_ENTRY_BYTES = 10 * 1024 * 1024;
 
-export interface CachedGraph {
+export interface CachedEntry<T> {
    key: string;
    /** The build that wrote it: another build drops it (its shapes may differ). */
    build: string;
-   graph: ProjectGraphResponse;
+   graph: T;
 }
+export type CachedGraph = CachedEntry<ProjectGraphResponse>;
 
 export interface CacheIndexEntry {
    key: string;
@@ -29,10 +30,10 @@ export interface CacheIndexEntry {
    bytes: number;
 }
 
-/** Storage under the cache: IndexedDB in the app, a Map in specs. */
-export interface GraphCacheBackend {
-   get(key: string): Promise<CachedGraph | undefined>;
-   put(entry: CachedGraph, index: CacheIndexEntry): Promise<void>;
+/** Storage under a cache: IndexedDB in the app, a Map in specs. */
+export interface CacheBackend<T> {
+   get(key: string): Promise<CachedEntry<T> | undefined>;
+   put(entry: CachedEntry<T>, index: CacheIndexEntry): Promise<void>;
    touch(index: CacheIndexEntry): Promise<void>;
    delete(keys: string[]): Promise<void>;
    index(): Promise<CacheIndexEntry[]>;
@@ -41,24 +42,35 @@ export interface GraphCacheBackend {
    reset(owner: string): Promise<void>;
 }
 
-export class GraphCache {
+export type GraphCacheBackend = CacheBackend<ProjectGraphResponse>;
+
+export interface CacheLimits<T> {
+   maxBytes: number;
+   maxEntryBytes: number;
+   /** Whether a stored value really is this project's (else it is dropped). */
+   belongs(value: T, projectId: string): boolean;
+}
+
+/** One value per project for one user, with the privacy rules above. */
+export class ProjectCache<T> {
    private ownerChecked: string | null = null;
 
    constructor(
-      private readonly backend: () => Promise<GraphCacheBackend | null>,
+      private readonly backend: () => Promise<CacheBackend<T> | null>,
       private readonly build: string,
+      private readonly limits: CacheLimits<T>,
       private readonly now: () => number = Date.now
    ) {}
 
-   /** The cached graph of a project for this user, or null (never throws). */
-   async read(userKey: string, projectId: string): Promise<ProjectGraphResponse | null> {
+   /** What is cached of a project for this user, or null (never throws). */
+   async read(userKey: string, projectId: string): Promise<T | null> {
       try {
          const db = await this.owned(userKey);
          if (!db) return null;
          const key = keyOf(userKey, projectId);
          const entry = await db.get(key);
          if (!entry) return null;
-         if (entry.build !== this.build || entry.graph?.project?.id !== projectId) {
+         if (entry.build !== this.build || !this.limits.belongs(entry.graph, projectId)) {
             await db.delete([key]);
             return null;
          }
@@ -70,14 +82,14 @@ export class GraphCache {
       }
    }
 
-   /** Keep a graph for next time, then evict the least recently used past the cap. */
-   async write(userKey: string, projectId: string, graph: ProjectGraphResponse): Promise<void> {
+   /** Keep a value for next time, then evict the least recently used past the cap. */
+   async write(userKey: string, projectId: string, graph: T): Promise<void> {
       try {
          const db = await this.owned(userKey);
          if (!db) return;
          const key = keyOf(userKey, projectId);
          const bytes = sizeOf(graph);
-         if (bytes > GRAPH_CACHE_MAX_ENTRY_BYTES) {
+         if (bytes > this.limits.maxEntryBytes) {
             await db.delete([key]);
             return;
          }
@@ -87,7 +99,7 @@ export class GraphCache {
          const drop: string[] = [];
          for (const e of index) {
             total += e.bytes;
-            if (total > GRAPH_CACHE_MAX_BYTES && e.key !== key) drop.push(e.key);
+            if (total > this.limits.maxBytes && e.key !== key) drop.push(e.key);
          }
          if (drop.length) await db.delete(drop);
       } catch {
@@ -106,7 +118,7 @@ export class GraphCache {
    }
 
    /** The backend, after dropping everything another user left in it. */
-   private async owned(userKey: string): Promise<GraphCacheBackend | null> {
+   private async owned(userKey: string): Promise<CacheBackend<T> | null> {
       const db = await this.backend();
       if (!db) return null;
       if (this.ownerChecked !== userKey) {
@@ -117,10 +129,25 @@ export class GraphCache {
    }
 }
 
+export class GraphCache extends ProjectCache<ProjectGraphResponse> {
+   constructor(backend: () => Promise<GraphCacheBackend | null>, build: string, now?: () => number) {
+      super(
+         backend,
+         build,
+         {
+            maxBytes: GRAPH_CACHE_MAX_BYTES,
+            maxEntryBytes: GRAPH_CACHE_MAX_ENTRY_BYTES,
+            belongs: (graph, projectId) => graph?.project?.id === projectId,
+         },
+         now
+      );
+   }
+}
+
 const keyOf = (userKey: string, projectId: string): string => `${userKey}:${projectId}`;
 
 /** UTF-16 length of the JSON: close enough to what IndexedDB stores, for the caps. */
-function sizeOf(graph: ProjectGraphResponse): number {
+function sizeOf(graph: unknown): number {
    return JSON.stringify(graph).length * 2;
 }
 

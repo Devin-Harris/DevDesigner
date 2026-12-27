@@ -1,4 +1,5 @@
 import { DataSource, DataSourceOptions } from 'typeorm';
+import { ENTITIES, MIGRATIONS } from './schema-files';
 import { TypeOrmLogger } from './typeorm-logger';
 
 /** How often `PRAGMA optimize` runs on the open connection. */
@@ -18,11 +19,11 @@ export function buildDataSourceOptions(env: NodeJS.ProcessEnv = process.env): Da
     type: 'better-sqlite3',
     database: env.DATABASE_PATH ?? 'devdesigner.sqlite',
     // Entities are added per feature module; glob keeps registration automatic.
-    entities: [__dirname + '/../../**/*.entity{.ts,.js}'],
+    entities: ENTITIES,
     // DATABASE_MIGRATIONS_RUN (desktop): schema comes only from the compiled baseline +
     // follow-up migrations next to this file. Otherwise the legacy root patches (CLI only).
     migrations: migrationsRun
-      ? [__dirname + '/migrations/*{.ts,.js}']
+      ? MIGRATIONS
       : [__dirname + '/../../../migrations/*{.ts,.js}'],
     migrationsRun,
     synchronize: !migrationsRun && env.DATABASE_SYNCHRONIZE === 'true',

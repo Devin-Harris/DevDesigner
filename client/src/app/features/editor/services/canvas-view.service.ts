@@ -16,29 +16,38 @@ import {
    type SlideView,
    boxToOuter,
    isPlainView,
+   sameSlideView,
    slideView,
    slideViewTransform,
    slideZoomFloor,
    toInner,
-   toOuter,
 } from '../helpers/slide-zoom.helper';
 import { FontMetricsService } from './font-metrics.service';
 import type { ShapeView } from '../models/shape-view.model';
 import { ThemeService } from '../../../core/theme/theme.service';
 import { perfCount } from '../../../core/telemetry/perf-counters';
+import { sameItems, sameMap } from '../../../shared/helpers/equality';
 import { ProjectStore, type SequenceLayoutSnapshot } from '../state/project/project.store';
 import { slotFollower, slotStyle } from '../helpers/layout-placeholders';
-import type { MinimapItem } from '../models/minimap-item.model';
 import { ConnectorRouteCache, computeConnectors } from '../helpers/connectors.helper';
-import { absolutePoints, elementBox, sameBoxes, tableBox } from '../helpers/element-geometry.helper';
-import { buildColumnLocations, tableHeight, tableWidth } from '../helpers/node-metrics.helper';
+import { elementBox, sameBoxes, tableBox } from '../helpers/element-geometry.helper';
+import { buildColumnLocations } from '../helpers/node-metrics.helper';
 import { messageLabelBoxes } from '../helpers/message-box.helper';
 import { ShapeViewCache } from '../helpers/render';
 import { elbowPath } from '../helpers/svg-path.helper';
 import type { Box, Rect } from '../models/geometry.model';
 import { DEFAULT_ELEMENT_STROKE } from '../shared/constants/canvas.constants';
 import type { SequenceStart } from '../models/sequence-start.model';
-import { CULL_MARGIN, CULL_THRESHOLD, type CanvasViewHost, boxesOverlap } from './canvas-view.helpers';
+import {
+   CULL_THRESHOLD,
+   type CanvasViewHost,
+   type SlideLayer,
+   type SlideLayerParts,
+   boxesOverlap,
+   cullArea,
+   drawnDiagramBox,
+} from './canvas-view.helpers';
+import { CanvasViewMinimap } from './canvas-view-minimap';
 import { CanvasViewShapes } from './canvas-view-shapes';
 
 /**
@@ -50,6 +59,8 @@ import { CanvasViewShapes } from './canvas-view-shapes';
 export class CanvasViewService {
    /** Methods moved to canvas-view-shapes.ts. */
    private readonly canvasViewShapes = new CanvasViewShapes(this);
+   /** Methods moved to canvas-view-minimap.ts. */
+   private readonly canvasViewMinimap = new CanvasViewMinimap(this);
 
    readonly store = inject(ProjectStore);
    private readonly viewport = inject(EditorViewportService);
@@ -97,35 +108,52 @@ export class CanvasViewService {
     * and items are drawn in a layer of their own, scaled about the frame's centre and
     * clipped to the block, so the staging room around the frame shows.
     */
-   readonly slideViews = computed<SlideView[]>(() => {
-      // Every shown slide is drawn through its block, also at scale 1: the block is a
-      // window onto the slide, so items staged outside the frame only show zoomed out.
-      const zoom = this.store.slideZoom();
-      const pan = this.store.slidePan();
-      const frames = this.store.slideFrames();
-      return [...this.store.shownByPresentation()].flatMap(([name, id]) => {
-         const frame = frames.find((f) => f.id === id);
-         return frame ? [slideView(frame, name, zoom[name] ?? 1, pan[name], this.slideFloor(frame))] : [];
-      });
+   readonly slideViews = computed<SlideView[]>(
+      () => {
+         // Every shown slide is drawn through its block, also at scale 1: the block is a
+         // window onto the slide, so items staged outside the frame only show zoomed out.
+         const zoom = this.store.slideZoom();
+         const pan = this.store.slidePan();
+         const frames = this.store.slideFrames();
+         return [...this.store.shownByPresentation()].flatMap(([name, id]) => {
+            const frame = frames.find((f) => f.id === id);
+            return frame ? [slideView(frame, name, zoom[name] ?? 1, pan[name], this.slideFloor(frame))] : [];
+         });
+      },
+      // Editing what is on a slide rarely changes how the slide itself is drawn; without this
+      // every keystroke and drag frame would redo each list derived from the views.
+      { equal: (a, b) => a.length === b.length && a.every((v, i) => sameSlideView(v, b[i])) }
+   );
+
+   /** The boxes of what each slide owns, by slide. */
+   private readonly ownedBoxes = computed(() => {
+      const out = new Map<string, Readonly<Box>[]>();
+      const add = (slideId: string, box: Readonly<Box>): void => {
+         const list = out.get(slideId);
+         if (list) list.push(box);
+         else out.set(slideId, [box]);
+      };
+      for (const e of this.store.elements()) if (e.slideId && e.type !== 'frame') add(e.slideId, elementBox(e));
+      for (const t of this.store.tables()) if (t.slideId) add(t.slideId, tableBox(t));
+      return out;
    });
 
    /** How far a slide may zoom out: further when its own content reaches past the usual limit. */
    slideFloor(frame: CanvasElementModel): number {
-      const boxes = [
-         ...this.store
-            .elements()
-            .filter((e) => e.slideId === frame.id && e.type !== 'frame')
-            .map(elementBox),
-         ...this.store
-            .tables()
-            .filter((t) => t.slideId === frame.id)
-            .map(tableBox),
-      ];
-      return slideZoomFloor(frame, boxes);
+      return slideZoomFloor(frame, this.ownedBoxes().get(frame.id) ?? []);
    }
 
    /** Which zoomed slide view draws each item (frame + what the slide owns), by kind. */
-   readonly zoomedItems = computed(() => {
+   readonly zoomedItems = computed(() => this.findZoomedItems(), {
+      equal: (a, b) =>
+         sameMap(a.elements, b.elements) && sameMap(a.tables, b.tables) && sameMap(a.diagrams, b.diagrams),
+   });
+
+   private findZoomedItems(): {
+      elements: Map<string, SlideView>;
+      tables: Map<string, SlideView>;
+      diagrams: Map<string, SlideView>;
+   } {
       perfCount('zoomedItems');
       const views = new Map(this.slideViews().map((v) => [v.frameId, v]));
       const elements = new Map<string, SlideView>();
@@ -169,7 +197,7 @@ export class CanvasViewService {
          }
       }
       return { elements, tables, diagrams };
-   });
+   }
 
    /** The zoomed slide view an item is drawn in, if any. */
    viewOf(id: string): SlideView | undefined {
@@ -246,14 +274,14 @@ export class CanvasViewService {
             const prevArea = (prev.x1 - prev.x0) * (prev.y1 - prev.y0);
             if (inside && w * h * 16 > prevArea) return prev;
          }
-         return {
-            x0: view.x0 - w * CULL_MARGIN,
-            y0: view.y0 - h * CULL_MARGIN,
-            x1: view.x1 + w * CULL_MARGIN,
-            y1: view.y1 + h * CULL_MARGIN,
-         };
+         return untracked(() => cullArea(view, (area) => this.itemsIn(area)));
       },
    });
+
+   private itemsIn(area: Box): number {
+      const els = this.store.elements().filter((e) => boxesOverlap(elementBox(e), area));
+      return els.length + this.store.tables().filter((t) => boxesOverlap(tableBox(t), area)).length;
+   }
 
    /** Items always drawn, wherever they are: the selection, the inline edit and the draft. */
    private readonly neverCulled = computed(
@@ -280,19 +308,22 @@ export class CanvasViewService {
       return outer.filter((t) => keep.has(t.id) || boxesOverlap(tableBox(t), rect));
    });
 
-   readonly outerShapeViews$ = computed(() => {
-      const z = this.zoomedItems().elements;
-      const all = this.shapeViews();
-      const outer = z.size ? all.filter((v) => !z.has(v.id)) : all;
-      const rect = this.cullRect();
-      if (!rect) return outer;
-      const keep = this.neverCulled();
-      const byId = this.elementById();
-      return outer.filter((v) => {
-         const e = byId.get(v.id);
-         return !e || keep.has(v.id) || boxesOverlap(elementBox(e), rect);
-      });
-   });
+   readonly outerShapeViews$ = computed(
+      () => {
+         const z = this.zoomedItems().elements;
+         const all = this.shapeViews();
+         const outer = z.size ? all.filter((v) => !z.has(v.id)) : all;
+         const rect = this.cullRect();
+         if (!rect) return outer;
+         const keep = this.neverCulled();
+         const byId = this.elementById();
+         return outer.filter((v) => {
+            const e = byId.get(v.id);
+            return !e || keep.has(v.id) || boxesOverlap(elementBox(e), rect);
+         });
+      },
+      { equal: sameItems }
+   );
 
    /** Relationship lines between two tables of the same zoomed slide are drawn inside it. */
    readonly zoomedConnectorIds = computed(() => {
@@ -349,22 +380,55 @@ export class CanvasViewService {
       const connectors = this.displayConnectors();
       const hidden = this.hiddenDiagramIds();
       const diagrams = this.store.sequenceDiagrams();
-      return this.slideViews().map((v) => ({
+      const shapesOf = new Map<SlideView, ShapeView[]>();
+      for (const s of shapes) {
+         const v = z.elements.get(s.id);
+         if (!v) continue;
+         const list = shapesOf.get(v);
+         if (list) list.push(s);
+         else shapesOf.set(v, [s]);
+      }
+      const last = this.lastSlideLayers;
+      this.lastSlideLayers = new Map();
+      return this.slideViews().map((v) => {
+         const parts = {
+            shapes: shapesOf.get(v) ?? [],
+            tables: tables.filter((t) => z.tables.get(t.id) === v),
+            connectors: connectors.filter((c) => conn.get(c.id) === v),
+            hiddenDiagrams: diagrams.filter((d) => z.diagrams.get(d.id) !== v || hidden?.has(d.id)).map((d) => d.id),
+         };
+         // A slide nothing changed on keeps its layer object, so its components are left alone.
+         const was = last.get(v);
+         const layer =
+            was &&
+            sameItems(was.parts.shapes, parts.shapes) &&
+            sameItems(was.parts.tables, parts.tables) &&
+            sameItems(was.parts.connectors, parts.connectors) &&
+            sameItems(was.parts.hiddenDiagrams, parts.hiddenDiagrams)
+               ? was
+               : { parts, out: this.slideLayer(v, parts) };
+         this.lastSlideLayers.set(v, layer);
+         return layer.out;
+      });
+   });
+
+   private lastSlideLayers = new Map<SlideView, { parts: SlideLayerParts; out: SlideLayer }>();
+
+   private slideLayer(v: SlideView, parts: SlideLayerParts): SlideLayer {
+      return {
          view: v,
          transform: slideViewTransform(v),
          left: v.block.x0,
          top: v.block.y0,
          width: v.block.x1 - v.block.x0,
          height: v.block.y1 - v.block.y0,
-         shapes: shapes.filter((s) => z.elements.get(s.id) === v),
-         tables: tables.filter((t) => z.tables.get(t.id) === v),
-         connectors: connectors.filter((c) => conn.get(c.id) === v),
-         hiddenDiagramIds: new Set(
-            diagrams.filter((d) => z.diagrams.get(d.id) !== v || hidden?.has(d.id)).map((d) => d.id)
-         ) as ReadonlySet<string>,
+         shapes: parts.shapes,
+         tables: parts.tables,
+         connectors: parts.connectors,
+         hiddenDiagramIds: new Set(parts.hiddenDiagrams),
          toWorld: (clientX: number, clientY: number) => toInner(v, this.viewport.toWorldRaw(clientX, clientY)),
-      }));
-   });
+      };
+   }
 
    readonly columnLocations = computed(() => buildColumnLocations(this.store.tables()));
 
@@ -403,7 +467,11 @@ export class CanvasViewService {
     * every element also clears the table nodes. Table nodes stay at z 400;
     * elements flagged `aboveTables` draw in their own slice at z 401.
     */
-   readonly diagramLayers$ = computed(() => {
+   readonly diagramLayers$ = computed(() => this.stackDiagrams(), {
+      equal: (a, b) => a.segments === b.segments && sameMap(a.z, b.z) && sameMap(a.segmentOf, b.segmentOf),
+   });
+
+   private stackDiagrams(): { z: Map<string, number>; segmentOf: Map<string, number>; segments: number } {
       const els = this.store.elements().filter((e) => e.type !== 'frame');
       const maxZ = els.reduce((m, e) => Math.max(m, e.zIndex), -Infinity);
       const sorted = [...this.store.sequenceDiagrams()].sort((a, b) => a.zIndex - b.zIndex);
@@ -429,7 +497,7 @@ export class CanvasViewService {
          segmentOf.set(e.id, s);
       }
       return { z, segmentOf, segments: among.length + 1 };
-   });
+   }
 
    /** One content-layer slice per gap between diagrams (a single one without diagrams). */
    readonly contentSegments$ = computed(() => {
@@ -500,14 +568,22 @@ export class CanvasViewService {
       for (const e of elements) {
          const slot = e.placeholder?.of ? byId.get(e.placeholder.of) : undefined;
          if (!slot || !isEmptyPlaceholder(e)) continue;
-         const patch = slotStyle(slot);
-         out.set(e.id, {
-            el: { ...e, ...(patch as Partial<CanvasElementModel>), text: slot.text, runs: slot.runs },
-            patch,
-         });
+         let look = this.copyLooks.get(e);
+         if (look?.slot !== slot) {
+            const patch = slotStyle(slot);
+            const el = { ...e, ...(patch as Partial<CanvasElementModel>), text: slot.text, runs: slot.runs };
+            this.copyLooks.set(e, (look = { slot, el, patch }));
+         }
+         out.set(e.id, look);
       }
       return out;
    });
+
+   /** Each empty copy's look, kept while the copy and its slot stay the same. */
+   private readonly copyLooks = new WeakMap<
+      CanvasElementModel,
+      { slot: CanvasElementModel; el: CanvasElementModel; patch: UpdateElementDto }
+   >();
 
    /** Slide placeholders nobody changed follow their layout slot when it moves or restyles. */
    private readonly followSlots = (() => {
@@ -615,73 +691,8 @@ export class CanvasViewService {
 
    /** A sequence diagram's bounding box as drawn (header, spines and padding). */
    diagramBox(d: SequenceDiagramModel): Rect | null {
-      const pad = 26;
-      const lls = this.store.lifelines().filter((l) => l.diagramId === d.id);
-      if (!lls.length) return null;
-      const hb = d.originY + d.headerHeight;
-      const maxRow = this.store
-         .sequenceMessages()
-         .filter((m) => m.diagramId === d.id)
-         .reduce((mx, m) => Math.max(mx, Math.round((m.y - hb) / d.rowSpacing)), 0);
-      return {
-         minX: Math.min(...lls.map((l) => l.x - l.width / 2)) - pad,
-         maxX: Math.max(...lls.map((l) => l.x + l.width / 2)) + pad,
-         minY: d.originY - pad,
-         maxY: hb + d.rowSpacing * (Math.max(1, maxRow) + 1) + pad,
-      };
+      return drawnDiagramBox(d, this.store.lifelines(), this.store.sequenceMessages());
    }
-
-   /** Simplified world-space footprint of every element, for the minimap. */
-   readonly minimapItems$ = computed<MinimapItem[]>(() => {
-      const items: MinimapItem[] = [];
-      // Items of a shown slide are placed as drawn (through its zoom); the ones the block
-      // does not show (staged outside its view) are left out, as on the canvas.
-      const add = (id: string, item: MinimapItem): void => {
-         const view = this.viewOf(id);
-         if (!view) {
-            items.push(item);
-            return;
-         }
-         const b = boxToOuter(view, item);
-         const k = view.block;
-         if (b.x1 < k.x0 || b.x0 > k.x1 || b.y1 < k.y0 || b.y0 > k.y1) return;
-         items.push({ ...item, ...b, points: item.points?.map((p) => toOuter(view, p)) });
-      };
-      for (const t of this.store.tables()) {
-         add(t.id, {
-            kind: 'table',
-            x0: t.x,
-            y0: t.y,
-            x1: t.x + tableWidth(t),
-            y1: t.y + tableHeight(t),
-         });
-      }
-      for (const d of this.store.sequenceDiagrams()) {
-         const b = this.diagramBox(d);
-         if (b) {
-            add(d.id, { kind: 'sequence', x0: b.minX, y0: b.minY, x1: b.maxX, y1: b.maxY });
-         }
-      }
-      for (const el of this.store.elements()) {
-         const b = elementBox(el);
-         const kind: MinimapItem['kind'] =
-            el.type === 'text'
-               ? 'text'
-               : el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw'
-                 ? 'line'
-                 : el.type === 'frame'
-                   ? 'frame'
-                   : el.type === 'code'
-                     ? 'text'
-                     : 'shape';
-         add(el.id, {
-            kind,
-            ...b,
-            points: kind === 'line' ? absolutePoints(el) : undefined,
-         });
-      }
-      return items;
-   });
 
    /** A sequence diagram's current layout, captured so it can be shifted rigidly. */
    sequenceStart(diagramId: string): SequenceStart | null {
@@ -734,6 +745,11 @@ export class CanvasViewService {
    }
    get groupOutlines$() {
       return this.canvasViewShapes.groupOutlines$;
+   }
+
+   // ---- delegates to canvas-view-minimap.ts ----
+   get minimapItems$() {
+      return this.canvasViewMinimap.items$;
    }
 }
 export { CULL_THRESHOLD } from './canvas-view.helpers';

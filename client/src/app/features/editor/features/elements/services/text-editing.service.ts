@@ -287,7 +287,7 @@ export class TextEditingService {
       // Middle/bottom-aligned text (slide placeholders) is drawn shifted in its box:
       // the editor follows the drawn lines so clicks and the caret land on them.
       const shift = el.type === 'text' ? textBlockShift(el) : 0;
-      const editBox = elementBox(el);
+      const editBox = { ...elementBox(el) };
       // Right after Enter the new (still empty) last line has no glyphs: keep it inside the outline.
       if (/\n[^\S\n]*$/.test(text)) editBox.y1 = Math.max(editBox.y1, el.y + el.height);
       // The editor overlays the text exactly, sized and styled to match the

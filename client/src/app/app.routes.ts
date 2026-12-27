@@ -1,5 +1,7 @@
 import { Routes } from '@angular/router';
+import { runtimeConfig } from './core/config/runtime-config';
 import { adminGuard } from './core/guards/admin.guard';
+import { readLastProject } from './core/startup/startup-project';
 
 /**
  * Top-level routes (BUILD_INSTRUCTIONS.md section 8). The workspace shell hosts
@@ -10,7 +12,11 @@ import { adminGuard } from './core/guards/admin.guard';
 export const routes: Routes = [
    {
       path: '',
-      loadComponent: () => import('./features/workspace/workspace.component').then((m) => m.WorkspaceComponent),
+      loadComponent: () => {
+         // Nothing to reopen: the home page shows, so fetch it alongside the workspace.
+         if (!runtimeConfig.desktop && !readLastProject()) void import('./features/workspace/features/home/home.component');
+         return import('./features/workspace/workspace.component').then((m) => m.WorkspaceComponent);
+      },
    },
    {
       path: 'projects/:projectId',

@@ -771,12 +771,14 @@
                </div>
                @if (fslide) {
                   <div class="anim-stage" (pointerdown)="$event.stopPropagation()" (wheel)="$event.stopPropagation()">
-                     <dd-animation-preview
-                        class="anim-preview"
-                        [slide]="fslide.frame"
-                        [startAtEnd]="true"
-                        (stepRows)="animStepRows$.set($event)"
-                     />
+                     @defer (on immediate) {
+                        <dd-animation-preview
+                           class="anim-preview"
+                           [slide]="fslide.frame"
+                           [startAtEnd]="true"
+                           (stepRows)="animStepRows$.set($event)"
+                        />
+                     }
                   </div>
                }
                <div
@@ -803,11 +805,13 @@
                         <button class="on" type="button" role="tab" aria-selected="true">Animations</button>
                      </div>
                      @if (fslide) {
-                        <dd-animation-pane
-                           [slide]="fslide.frame"
-                           [refine]="true"
-                           [highlight]="animStepRows$()"
-                        />
+                        @defer (on immediate) {
+                           <dd-animation-pane
+                              [slide]="fslide.frame"
+                              [refine]="true"
+                              [highlight]="animStepRows$()"
+                           />
+                        }
                      }
                   </div>
                </div>

@@ -35,13 +35,15 @@ import { ElementImagesService } from '../../../services/element-images.service';
 import { slideAnimationSource } from '../helpers/animation-source.helper';
 import { ProjectStore } from '../../../state/project/project.store';
 import { elementBox, tableBox } from '../../../helpers/element-geometry.helper';
-import { contentForFrame, sequenceDiagramBox } from '../../../helpers/frame-contents.helper';
+import { sequenceDiagramBox } from '../../../helpers/frame-contents.helper';
+import { FramePictureIndex } from '../../../helpers/frame-picture.helper';
 import { buildDiagramSvg } from '../../../helpers/diagram-svg.helper';
 import { frameScrollExtents, overflows } from '../../../helpers/render';
 import { imageView } from '../../../helpers/render';
 import type { ImageView } from '../../../models/shape-view.model';
 import { embedFonts } from '../../../helpers/font-embed.helper';
 import { cssAttr } from '../helpers/css-attr';
+import { frameName, pictureOnly } from './slide-picture';
 
 /** A grid's cell text in reading order, for morph matching (its `text` is JSON). */
 function gridCellsText(text: string | undefined): string {
@@ -162,7 +164,7 @@ export interface RenderedSlide {
    scrollUnder?: string;
    items: SlideItem[];
    /** Relationships and image data the slide draws with (for live morph rendering). */
-   relationships: RelationshipModel[];
+   relationships: readonly RelationshipModel[];
    /** Sequence diagrams that overlap the slide (world coordinates). */
    sequences: {
       diagrams: SequenceDiagramModel[];
@@ -224,40 +226,42 @@ export class SlideRenderService {
    /**
     * Render the given frames in order. `fonts` embeds web fonts (needed for display);
     * `ghosts` draws empty placeholders faded, as the editor shows them (thumbnails).
+    * `picture`: only `svg` is wanted, so the animation steps and scroll layers are skipped.
     */
    async render(
       frames: readonly CanvasElementModel[],
       /** `liveEmbeds`: presenting — live frames draw their plain card (the page loads over
        *  it), never a snapshot, which may not line up with what the page shows now. */
-      options: { fonts: boolean; ghosts?: boolean; liveEmbeds?: boolean } = { fonts: true }
+      options: { fonts: boolean; ghosts?: boolean; liveEmbeds?: boolean; picture?: boolean } = { fonts: true }
    ): Promise<RenderedSlide[]> {
       const allElements = options.liveEmbeds
          ? this.store.elements().map((e) => (e.type === 'embed' && e.fileId ? { ...e, fileId: undefined } : e))
          : this.store.elements();
-      const allTables = this.store.tables();
       const relationships = this.store.relationships();
+      const slideFrames = this.store.slideFrames();
+      const index = new FramePictureIndex({
+         elements: allElements,
+         tables: this.store.tables(),
+         relationships,
+         diagrams: this.store.sequenceDiagrams(),
+         lifelines: this.store.lifelines(),
+         messages: this.store.sequenceMessages(),
+      });
       const contents = frames.map((frame) =>
-         contentForFrame(
-            frame.id,
-            !!frame.slide,
-            allElements,
-            allTables,
-            this.store.sequenceDiagrams(),
-            this.store.lifelines(),
-            this.store.sequenceMessages(),
-            layoutOf(frame, this.store.slideFrames())?.id,
-            masterOf(frame, this.store.slideFrames())?.id
-         )
+         index.contentFor(frame, layoutOf(frame, slideFrames)?.id, masterOf(frame, slideFrames)?.id)
       );
       // Only the pictures on the frames being rendered (shared by all of them, so a morph
       // between two of them can draw either side's images).
       const imageData = await this.imageData(contents.flatMap((c) => c.elements));
       const out: RenderedSlide[] = [];
-      for (const [index, frame] of frames.entries()) {
-         const mine = contents[index];
+      const slot = (id: string): CanvasElementModel | undefined => index.element(id);
+      for (const [at, frame] of frames.entries()) {
+         const mine = contents[at];
          const themed = resolveThemedElements(
-            options.ghosts ? [...mine.elements, ...placeholderGhosts(frame.id, allElements).ghosts] : mine.elements,
-            allElements
+            options.ghosts
+               ? [...mine.elements, ...placeholderGhosts(frame.id, index.ownedBy(frame.id), slot).ghosts]
+               : mine.elements,
+            index.frames
          );
          // Fields ({{slide}}, {{date}}, ...) fill in on slides; layouts keep the tokens.
          const ctx = frame.slide && !frame.slide.layout ? this.fieldsFor(frame) : null;
@@ -265,7 +269,7 @@ export class SlideRenderService {
          const tables = mine.tables;
          const sequences = resolveThemedSequences(
             { diagrams: mine.diagrams, lifelines: mine.lifelines, messages: mine.messages },
-            allElements
+            index.frames
          );
          const crop = {
             x: frame.x,
@@ -273,10 +277,23 @@ export class SlideRenderService {
             width: frame.width,
             height: frame.height,
             frameId: frame.id,
+            trim: true,
          };
          const built = buildDiagramSvg(tables, relationships, elements, sequences, crop, imageData);
          const svg = options.fonts ? await embedFonts(built.svg) : built.svg;
-         const items = this.itemsWithin(frame, elements, tables);
+         if (options.picture) {
+            out.push({
+               ...pictureOnly(frame, at),
+               width: built.width,
+               height: built.height,
+               svg,
+               background: built.background,
+               pageColor: built.pageColor,
+               imageData,
+            });
+            continue;
+         }
+         const items = this.itemsWithin(frame, elements, tables, slot);
 
          // Animations: one picture per state (after each click group) plus, for each group, a
          // "mix" picture holding everything visible before OR after it, which the player
@@ -349,7 +366,7 @@ export class SlideRenderService {
                }
             }
          } catch (err) {
-            console.error(`Slide ${index + 1}: animations skipped`, err);
+            console.error(`Slide ${at + 1}: animations skipped`, err);
             plan = planAnimations([], targets, animationParts(animSource));
             maxStep = 0;
             hiddenByStep = [];
@@ -366,8 +383,7 @@ export class SlideRenderService {
             plan,
             relationshipEnds: this.relationshipEnds(relationships, tables),
             id: frame.id,
-            // Slides are named by their place in the sequence.
-            name: frame.slide ? `Slide ${index + 1}` : frame.text?.trim() || 'Untitled frame',
+            name: frameName(frame, at),
             width: built.width,
             height: built.height,
             svg,
@@ -376,7 +392,7 @@ export class SlideRenderService {
             notes: frame.slide?.notes ?? '',
             transition: effectiveTransition(frame.slide),
             items,
-            relationships: [...relationships],
+            relationships,
             sequences: this.sequencesWithin(frame, sequences),
             imageData,
             media: this.mediaWithin(frame, elements),
@@ -458,7 +474,9 @@ export class SlideRenderService {
    private itemsWithin(
       frame: CanvasElementModel,
       elements: readonly CanvasElementModel[],
-      tables: readonly TableModel[]
+      tables: readonly TableModel[],
+      /** Finds any element of the project (a layout's slots) by id. */
+      elementById: (id: string) => CanvasElementModel | undefined
    ): SlideItem[] {
       const items: SlideItem[] = [];
       const fx0 = frame.x;
@@ -482,7 +500,7 @@ export class SlideRenderService {
             id: e.id,
             // Copies of one layout placeholder morph into each other across slides.
             // A tag set on the layout's placeholder applies to every slide's copy of it.
-            key: slideMorphKey(e, (id) => this.store.elements().find((p) => p.id === id)),
+            key: slideMorphKey(e, elementById),
             keyIn: e.morphIn ?? undefined,
             keyOut: e.morphOut ?? undefined,
             kind: 'element',
@@ -617,6 +635,11 @@ export class SlideRenderService {
          });
       }
       return out;
+   }
+
+   /** Start loading the pictures among `elements`, so rendering them later need not wait for each in turn. */
+   loadImages(elements: readonly CanvasElementModel[]): void {
+      void this.imageData(elements);
    }
 
    private async imageData(elements: readonly CanvasElementModel[]): Promise<Map<string, string>> {

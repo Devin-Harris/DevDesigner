@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { plainToInstance, type ClassConstructor } from 'class-transformer';
+import { instanceToPlain, plainToInstance, type ClassConstructor } from 'class-transformer';
 import { ValidateBy, validateSync, type ValidationError, type ValidationOptions } from 'class-validator';
 import { isColorValue } from '@devdesigner/shared';
 import { layoutItemsError, themeLayoutsError, extraLayoutsError } from './theme-validation';
@@ -93,6 +93,13 @@ export function validated<T extends object>(cls: ClassConstructor<T>, label: str
     throw new BadRequestException(`${label}: ${messages(errors).join('; ')}`);
   }
   return dto;
+}
+
+/** `plain` without the properties (nested ones too) that `cls` does not declare; nothing is checked. */
+export function knownFields<T extends object>(cls: ClassConstructor<T>, plain: object): Record<string, unknown> {
+  const dto = plainToInstance(cls, plain);
+  validateSync(dto, { whitelist: true });
+  return instanceToPlain(dto);
 }
 
 /** Like `validated`, but returns the first error message instead of throwing (null when valid). */

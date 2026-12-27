@@ -108,6 +108,22 @@ export function slideView(
    };
 }
 
+/** The two views draw their slide in the same place, at the same zoom. */
+export function sameSlideView(a: SlideView, b: SlideView): boolean {
+   return (
+      a === b ||
+      (a.frameId === b.frameId &&
+         a.presentation === b.presentation &&
+         a.scale === b.scale &&
+         a.fx === b.fx &&
+         a.fy === b.fy &&
+         a.block.x0 === b.block.x0 &&
+         a.block.y0 === b.block.y0 &&
+         a.block.x1 === b.block.x1 &&
+         a.block.y1 === b.block.y1)
+   );
+}
+
 /** Where an inner point (stored coordinates) appears on the canvas. */
 export function toOuter(v: SlideView, p: { x: number; y: number }): { x: number; y: number } {
    return { x: v.cx + (p.x - v.fx) * v.scale, y: v.cy + (p.y - v.fy) * v.scale };

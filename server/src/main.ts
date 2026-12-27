@@ -212,6 +212,8 @@ async function bootstrap(): Promise<void> {
   await (desktop ? app.listen(port, '127.0.0.1') : app.listen(port));
 
   app.get(Logger).log(`DevDesigner API listening on http://localhost:${port}/api`, 'Bootstrap');
+  // Run by the desktop shell: it waits for this (desktop/src/server-host.ts).
+  (process as { parentPort?: { postMessage(message: unknown): void } }).parentPort?.postMessage({ type: 'ready' });
 }
 
 void bootstrap();

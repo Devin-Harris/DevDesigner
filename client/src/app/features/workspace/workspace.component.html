@@ -22,6 +22,9 @@
          </div>
       </div>
    } @else {
-      <dd-home></dd-home>
+      <!-- Its own chunk: opening a project never needs it (app.routes starts it early when it is due). -->
+      @defer (on immediate) {
+         <dd-home></dd-home>
+      }
    }
 </div>

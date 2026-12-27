@@ -282,6 +282,13 @@ function snapshotOf(slot: CanvasElementModel, layout: CanvasElementModel): SlotS
 export function slotFollower(store: Store): () => void {
    let known = new Map<string, SlotSnapshot>();
    let first = true;
+   // Slots rarely change, and this runs on every edit: snapshot each row once.
+   const snapshots = new WeakMap<CanvasElementModel, { layout: CanvasElementModel; snap: SlotSnapshot }>();
+   const snapshot = (slot: CanvasElementModel, layout: CanvasElementModel): SlotSnapshot => {
+      let hit = snapshots.get(slot);
+      if (hit?.layout !== layout) snapshots.set(slot, (hit = { layout, snap: snapshotOf(slot, layout) }));
+      return hit.snap;
+   };
    return () => {
       const frames = store.slideFrames();
       const layouts = new Map(frames.filter((f) => f.slide?.layout).map((f) => [f.id, f] as const));
@@ -290,11 +297,12 @@ export function slotFollower(store: Store): () => void {
       for (const e of store.elements()) {
          const layout = e.placeholder && !e.placeholder.of && e.slideId ? layouts.get(e.slideId) : undefined;
          if (!layout) continue;
-         const snap = snapshotOf(e, layout);
+         const snap = snapshot(e, layout);
          next.set(e.id, snap);
          const was = known.get(e.id);
          if (
             was &&
+            was !== snap &&
             (was.rx !== snap.rx || was.ry !== snap.ry || DRIFT_KEYS.some((k) => was.look[k] !== snap.look[k]))
          ) {
             changed.push({ slot: e, layout, was });
@@ -327,13 +335,16 @@ export function slotFollower(store: Store): () => void {
  */
 export function placeholderGhosts(
    slideId: string,
-   elements: readonly CanvasElementModel[]
+   elements: readonly CanvasElementModel[],
+   /** Finds a layout slot by id; needed when `elements` holds only the slide's own. */
+   elementById?: (id: string) => CanvasElementModel | undefined
 ): { ghosts: CanvasElementModel[]; sources: CanvasElementModel[] } {
-   const byId = new Map(elements.map((e) => [e.id, e] as const));
+   const byId = elementById ? null : new Map(elements.map((e) => [e.id, e] as const));
+   const slotOf = elementById ?? ((id: string) => byId!.get(id));
    const ghosts: CanvasElementModel[] = [];
    const sources: CanvasElementModel[] = [];
    for (const e of elements) {
-      const slot = e.slideId === slideId && e.placeholder?.of ? byId.get(e.placeholder.of) : undefined;
+      const slot = e.slideId === slideId && e.placeholder?.of ? slotOf(e.placeholder.of) : undefined;
       if (!slot || (e.text ?? '').trim()) continue;
       sources.push(e, slot);
       ghosts.push({

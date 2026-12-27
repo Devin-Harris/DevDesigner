@@ -9,7 +9,7 @@ import {
    type SchemaModel,
 } from '@devdesigner/shared';
 import { ProjectPictureRenderer } from '../../../shared/features/projects-overlay/services/project-picture-renderer';
-import { contentForFrame } from '../helpers/frame-contents.helper';
+import { FramePictureIndex } from '../helpers/frame-picture.helper';
 import { buildDiagramSvg } from '../helpers/diagram-svg.helper';
 import { ElementImagesService } from './element-images.service';
 
@@ -22,9 +22,9 @@ export class EditorProjectPictureRenderer extends ProjectPictureRenderer {
    private readonly images = inject(ElementImagesService);
 
    async svgOf(schema: SchemaModel): Promise<string> {
-      const imageData = await this.imageData(schema.elements);
+      const slide = await this.firstSlideSvg(schema);
       const built =
-         this.firstSlideSvg(schema, imageData) ??
+         slide ??
          buildDiagramSvg(
             schema.tables,
             schema.relationships,
@@ -34,7 +34,7 @@ export class EditorProjectPictureRenderer extends ProjectPictureRenderer {
                schema.elements
             ),
             undefined,
-            imageData
+            await this.imageData(schema.elements)
          );
       return built.svg;
    }
@@ -45,21 +45,18 @@ export class EditorProjectPictureRenderer extends ProjectPictureRenderer {
     * master underneath). Drawing the whole canvas instead shrinks the slides to
     * specks among layouts and off-slide scratch content.
     */
-   private firstSlideSvg(schema: SchemaModel, imageData: ReadonlyMap<string, string>) {
+   private async firstSlideSvg(schema: SchemaModel) {
       const frames = slideSequence(schema.elements.filter((e) => e.type === 'frame'));
       const frame = frames.find((f) => !f.slide?.layout && !f.slide?.master && !f.slide?.hidden);
       if (!frame) return null;
-      const mine = contentForFrame(
-         frame.id,
-         true,
-         schema.elements,
-         schema.tables,
-         schema.sequenceDiagrams,
-         schema.lifelines,
-         schema.sequenceMessages,
-         layoutOf(frame, frames)?.id,
-         masterOf(frame, frames)?.id
-      );
+      const mine = new FramePictureIndex({
+         elements: schema.elements,
+         tables: schema.tables,
+         relationships: schema.relationships,
+         diagrams: schema.sequenceDiagrams,
+         lifelines: schema.lifelines,
+         messages: schema.sequenceMessages,
+      }).contentFor(frame, layoutOf(frame, frames)?.id, masterOf(frame, frames)?.id);
       return buildDiagramSvg(
          mine.tables,
          schema.relationships,
@@ -68,8 +65,8 @@ export class EditorProjectPictureRenderer extends ProjectPictureRenderer {
             { diagrams: mine.diagrams, lifelines: mine.lifelines, messages: mine.messages },
             schema.elements
          ),
-         { x: frame.x, y: frame.y, width: frame.width, height: frame.height, frameId: frame.id },
-         imageData
+         { x: frame.x, y: frame.y, width: frame.width, height: frame.height, frameId: frame.id, trim: true },
+         await this.imageData(mine.elements)
       );
    }
 

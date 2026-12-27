@@ -1,5 +1,5 @@
 import { app, dialog, type BrowserWindow } from 'electron';
-import { autoUpdater } from 'electron-updater';
+import type { AppUpdater } from 'electron-updater';
 import type { UpdateMode } from './settings';
 
 /**
@@ -32,7 +32,19 @@ export class Updater {
     private readonly mode: () => UpdateMode = () => 'ask',
     /** Called on every status change (main.ts forwards it to the page). */
     private readonly onStatus: (status: UpdateStatus) => void = () => undefined,
-  ) {
+  ) {}
+
+  private loaded: Promise<AppUpdater> | null = null;
+
+  /** electron-updater, loaded on first use: it is not needed to get the window up. */
+  private load(): Promise<AppUpdater> {
+    return (this.loaded ??= import('electron-updater').then(({ autoUpdater }) => {
+      this.listen(autoUpdater);
+      return autoUpdater;
+    }));
+  }
+
+  private listen(autoUpdater: AppUpdater): void {
     autoUpdater.autoDownload = true;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.logger = null;
@@ -100,14 +112,26 @@ export class Updater {
    * reusing the existing install dir, then relaunches the app.
    */
   installNow(): void {
-    if (this.current.state === 'ready') autoUpdater.quitAndInstall(true, true);
+    if (this.current.state === 'ready') void this.restart();
   }
 
   private backgroundCheck(): void {
     if (!app.isPackaged || this.mode() === 'off') return;
     // Already downloaded or mid-download: nothing new to ask for.
     if (this.current.state === 'ready' || this.current.state === 'downloading') return;
-    autoUpdater.checkForUpdates().catch(() => undefined);
+    void this.check();
+  }
+
+  private async check(): Promise<void> {
+    try {
+      await (await this.load()).checkForUpdates();
+    } catch {
+      // Reported through the 'error' event.
+    }
+  }
+
+  private async restart(): Promise<void> {
+    (await this.load()).quitAndInstall(true, true);
   }
 
   private set(status: UpdateStatus): void {
@@ -131,7 +155,7 @@ export class Updater {
     }
     this.manualCheck = true;
     this.prompted = false;
-    await autoUpdater.checkForUpdates().catch(() => undefined);
+    await this.check();
   }
 
   private async promptRestart(version: string): Promise<void> {
@@ -145,7 +169,7 @@ export class Updater {
       detail:
         'Restart now to update, or it will be installed the next time you quit. Your data is backed up before the new version opens it.',
     });
-    if (response === 0) autoUpdater.quitAndInstall(true, true);
+    if (response === 0) await this.restart();
   }
 
   private async message(type: 'info' | 'warning', message: string, detail: string): Promise<void> {

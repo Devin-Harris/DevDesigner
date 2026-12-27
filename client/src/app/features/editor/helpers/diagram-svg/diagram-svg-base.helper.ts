@@ -88,10 +88,22 @@ export function makeResolver(): (expr: string, fallback: string) => string {
    };
 }
 
-/** Read the current theme from the live document, falling back to light values. */
+/** The last theme read, and the state of the document root it was read under. */
+let lastTheme: { key: string; theme: Theme } | null = null;
+
+/**
+ * Read the current theme from the live document, falling back to light values. The tokens
+ * only change with the root's classes (the `dark` class), so they are read again only then:
+ * each read makes the browser recalculate styles, and a deck builds hundreds of pictures.
+ */
 export function readTheme(): { theme: Theme; dispose: () => void } {
    if (typeof document === 'undefined') {
       return { theme: FALLBACK_THEME, dispose: () => undefined };
+   }
+   const root = document.documentElement;
+   const key = `${root.className}|${root.getAttribute('style') ?? ''}`;
+   if (lastTheme?.key === key) {
+      return { theme: lastTheme.theme, dispose: () => undefined };
    }
    const resolve = makeResolver();
    const t: Theme = {
@@ -111,6 +123,10 @@ export function readTheme(): { theme: Theme; dispose: () => void } {
       surface: resolve('var(--dd-surface)', FALLBACK_THEME.surface),
       borderStrong: resolve('var(--dd-border-strong)', FALLBACK_THEME.borderStrong),
    };
+   // Styles that have not loaded yet resolve to the fallbacks: don't remember those.
+   if (getComputedStyle(root).getPropertyValue('--dd-canvas-bg').trim()) {
+      lastTheme = { key, theme: t };
+   }
    return {
       theme: t,
       dispose: () => {

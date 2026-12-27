@@ -18,7 +18,7 @@ import { TelemetryService } from '../../../../../core/telemetry/telemetry.servic
 import { ElementImagesService } from '../../../services/element-images.service';
 import { ProjectsStore } from '../../../../../shared/state/projects/projects.store';
 import { ProjectStore } from '../../../state/project/project.store';
-import { contentForFrame } from '../../../helpers/frame-contents.helper';
+import { FramePictureIndex } from '../../../helpers/frame-picture.helper';
 import { buildDiagramSvg, type SequenceExportData } from '../../../helpers/diagram-svg.helper';
 import { embedFonts } from '../../../helpers/font-embed.helper';
 import type {
@@ -354,27 +354,30 @@ export class EditorExportService {
       }
       try {
          const images: DiagramImage[] = [];
-         const imageData = await this.imageDataFor(elements);
+         const slideFrames = this.store.slideFrames();
+         const index = new FramePictureIndex({ elements, tables, relationships, ...sequences });
          for (const frame of ordered) {
             // A slide's picture holds only its own contents (slides are stacked).
-            const mine = contentForFrame(
-               frame.id,
-               !!frame.slide,
-               elements,
-               tables,
-               sequences.diagrams,
-               sequences.lifelines,
-               sequences.messages,
-               layoutOf(frame, this.store.slideFrames())?.id,
-               masterOf(frame, this.store.slideFrames())?.id
+            const mine = index.contentFor(
+               frame,
+               layoutOf(frame, slideFrames)?.id,
+               masterOf(frame, slideFrames)?.id
             );
             const built = buildDiagramSvg(
                mine.tables,
                relationships,
                mine.elements,
                { diagrams: mine.diagrams, lifelines: mine.lifelines, messages: mine.messages },
-               { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
-               imageData
+               {
+                  x: frame.x,
+                  y: frame.y,
+                  width: frame.width,
+                  height: frame.height,
+                  // Slides share one spot, so the position alone would find another slide's background.
+                  frameId: frame.id,
+                  trim: true,
+               },
+               await this.imageDataFor(mine.elements)
             );
             images.push({ ...built, svg: await embedFonts(built.svg) });
          }
