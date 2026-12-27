@@ -711,3 +711,33 @@ Audits [05-security-round2.md](05-security-round2.md) and [06-performance-round2
 - RP5.3 rest: sparse slide order. With `slidePatch` a reorder already sends only `{ order }` per moved slide; the rows are still rewritten.
 - RP6.5 local MCP graph model (optional).
 - Security RS4.4: code signing waits for certificates (D3).
+
+
+## Round 3: desktop and canvas performance (audit 09)
+
+Numbers and checks are in [09-desktop-and-canvas-performance.md](09-desktop-and-canvas-performance.md#8-results).
+
+### Performance
+- **RD1: slides draw only what is on them.**
+  - `FramePictureIndex` finds a slide's items, including lines that only cross it. Thumbnails skip animation steps and are drawn only while their panel is on screen, in short slices.
+  - Presenting, exports and project previews use the same trimmed drawing.
+- **RD2: faster desktop start.**
+  - `desktop/scripts/bundle.mjs` bundles the server and the MCP server into one file each. Only native modules and the updater are installed next to them.
+  - `EarlyClient` serves the page from disk while the server starts and holds its API calls until then.
+  - The server says when it is ready, and its compiled code is cached per app version.
+- **RD3: cheaper drag and typing.** Element boxes, slide stacking, shape views, slide layers and the minimap are worked out once per changed row instead of for the whole project on every frame.
+- **RD4: smaller off-screen margin on crowded canvases** (`cullArea`), in place of the overview branch.
+- **RD5: Projects screen.** A preview is built when its card comes into view and kept in IndexedDB (`dd-previews`) by project revision and theme. It follows the graph cache's privacy rules, holds at most 60 MB, and is deleted on sign-out.
+- **RD6: smaller downloads.** The home page, the deck panels and the animation screens load when first shown.
+
+### Bugs fixed on the way
+- **Endless failed saves on older decks.** Slides saved with a setting that no longer exists (`stage`) had every slide update refused, and the editor retried at once, forever: 18 failed saves in 20 seconds, with "Couldn't save your changes" on screen. The server now drops unknown *stored* settings (unknown settings in a request are still refused), and the editor waits a minute before repeating a fill-in that did not stick.
+- **Exporting a stacked slide** could use the first slide's background.
+
+### Behavior changes to know
+- `npm run dist:desktop` fails when a server dependency can't be bundled and isn't on the allow-list in `bundle.mjs`. Add it there on purpose.
+- A new entity or migration still needs only its file: the bundle finds them by name (`*.entity`, numbered files in `migrations/`), like the server does.
+
+### Not done
+- RD7: a new desktop release.
+- `perf/canvas-overview` stays unmerged. The audit says when to pick it up again.
