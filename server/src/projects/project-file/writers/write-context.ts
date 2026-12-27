@@ -32,8 +32,7 @@ export async function insertAll<T extends ObjectLiteral>(
 /** Old id -> freshly minted id. Lookups of unknown ids return undefined. */
 export class IdMap {
   private readonly ids = new Map<string, string>();
-  mint(oldId: string): string {
-    const id = randomUUID();
+  mint(oldId: string, id: string = randomUUID()): string {
     this.ids.set(oldId, id);
     return id;
   }
@@ -77,6 +76,12 @@ export interface WriteOptions {
    * same project on two servers shares ids). Ids taken by another project fail the insert.
    */
   keepIds?: boolean;
+  /**
+   * Keep the image files' ids too (desktop sync mirrors). The editor shows the server's
+   * graph and asks this computer for the files by the server's ids, so a mirror with ids
+   * of its own can't answer. Not for restores: their images may come from another project.
+   */
+  keepImageIds?: boolean;
 }
 
 /** What the per-entity writers of one import share: the target and the options. */

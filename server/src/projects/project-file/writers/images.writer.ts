@@ -5,7 +5,7 @@ import { imageHash } from '../../canvas/images/image-hash';
 import { IdMap, insertAll, type WriteContext } from './write-context';
 
 /**
- * Image files get fresh ids; returns the lookup that re-points an image element's
+ * Image files get fresh ids (their own with `keepImageIds`); returns the lookup that re-points an image element's
  * old `fileId` (undefined when its file is not in the import, so the element drops).
  */
 export async function writeImages(
@@ -29,7 +29,7 @@ export async function writeImages(
     }
   }
   const fresh = imported.filter((img) => !reuse.has(img.id));
-  for (const img of fresh) imageIds.mint(img.id);
+  for (const img of fresh) imageIds.mint(img.id, ctx.options.keepImageIds ? img.id : undefined);
   await insertAll(
     ctx.manager,
     ProjectImageEntity,

@@ -39,6 +39,11 @@ export class SyncRelay {
     return this.sockets.get(projectId)?.clientId ?? null;
   }
 
+  /** Whether the project is open in an editor on this computer. */
+  isOpenHere(projectId: string): boolean {
+    return this.gateway.hasEditors(projectId);
+  }
+
   ensure(projectId: string, remote: SyncRemoteEntity, token: string): void {
     if (this.sockets.has(projectId)) return;
     const { origin, path } = remoteOrigin(remote.url);

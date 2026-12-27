@@ -603,6 +603,11 @@ export class RealtimeGateway
     }
   }
 
+  /** Whether someone has this project open in an editor connected to this server. */
+  hasEditors(projectId: string): boolean {
+    return (this.rooms.get(projectId)?.size ?? 0) > 0;
+  }
+
   /** Live rooms for the admin dashboard: counts only, no names, emails or ids of people. */
   snapshot(): RealtimeRoomSnapshot[] {
     return [...this.rooms].map(([projectId, room]) => {

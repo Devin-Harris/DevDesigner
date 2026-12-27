@@ -97,7 +97,7 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
     this.relay.onDisconnect = (projectId) => void this.serial(() => this.markOffline(projectId));
     // An item id this computer has not mirrored yet (just created on the server) belongs
     // to the server-backed project that is open here; the server checks access itself.
-    setRemoteEntityFallback(() => this.singleLiveProject());
+    setRemoteEntityFallback(() => this.openLiveProject());
     this.timer = setInterval(() => void this.serial(() => this.checkAll()), SYNC_INTERVAL_MS);
     this.timer.unref();
     void this.serial(() => this.checkAll());
@@ -692,12 +692,17 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const remote of await this.remotes.find()) this.remoteCache.set(remote.id, remote);
   }
 
-  /** The one live server-backed project with a relay open here, if exactly one. */
-  private singleLiveProject(): string | null {
-    const open = [...this.linkCache.values()].filter(
+  /**
+   * The live server-backed project an unknown item id must belong to: the only one, or
+   * with several synced (each has a relay, open or not) the only one open in an editor
+   * here. Null when that is still ambiguous.
+   */
+  private openLiveProject(): string | null {
+    const live = [...this.linkCache.values()].filter(
       (l) => l.status === 'live' && this.relay.clientIdOf(l.projectId) !== null,
     );
-    return open.length === 1 ? open[0].projectId : null;
+    const candidates = live.length > 1 ? live.filter((l) => this.relay.isOpenHere(l.projectId)) : live;
+    return candidates.length === 1 ? candidates[0].projectId : null;
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {

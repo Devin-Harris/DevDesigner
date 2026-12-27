@@ -485,7 +485,7 @@ export class ProjectsService {
           },
         );
         await writeThemesJson(manager, projectId, schema.themes?.length ? JSON.stringify(schema.themes) : null);
-        await writeSchemaInto(manager, projectId, schema, { images, keepIds: true });
+        await writeSchemaInto(manager, projectId, schema, { images, keepIds: true, keepImageIds: true });
       })
       .catch(async (err: unknown) => {
         // Nothing was written: drop the files stored for it that nothing else uses.

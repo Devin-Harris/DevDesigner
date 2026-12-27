@@ -735,6 +735,10 @@ Numbers and checks are in [09-desktop-and-canvas-performance.md](09-desktop-and-
 - **Endless failed saves on older decks.** Slides saved with a setting that no longer exists (`stage`) had every slide update refused, and the editor retried at once, forever: 18 failed saves in 20 seconds, with "Couldn't save your changes" on screen. The server now drops unknown *stored* settings (unknown settings in a request are still refused), and the editor waits a minute before repeating a fill-in that did not stick.
 - **Exporting a stacked slide** could use the first slide's background.
 - **The desktop release failed** after RD2 was merged: the stage script only worked when started from the repo root, and the release starts it in `desktop/`.
+- **Pictures of synced projects didn't load in the desktop app** (they did in the browser). The copy kept on this computer gave every picture an id of its own, but the editor shows the server's version of the project and asks for the server's ids.
+  - Copies now keep the server's picture ids, and offline edits are sent with the same ids.
+  - An item that isn't copied yet is looked up in the project that is open. This used to work only with a single synced project.
+  - Copies made by older versions are written again at the first sync after the update (`RefreshSyncMirrors`). The files are not downloaded again.
 
 ### Behavior changes to know
 - `npm run dist:desktop` fails when a server dependency can't be bundled and isn't on the allow-list in `bundle.mjs`. Add it there on purpose.
