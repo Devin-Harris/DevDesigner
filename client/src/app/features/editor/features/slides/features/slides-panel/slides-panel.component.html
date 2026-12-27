@@ -1,24 +1,39 @@
+<!-- Each part loads when it first shows: together they are a fifth of the editor's code, and only decks use them. -->
 @switch (part$()) {
    @case ('list') {
-      <dd-slide-list></dd-slide-list>
+      @defer (on immediate) {
+         <dd-slide-list></dd-slide-list>
+      }
    }
    @case ('settings') {
-      <dd-slide-settings></dd-slide-settings>
+      @defer (on immediate) {
+         <dd-slide-settings></dd-slide-settings>
+      }
    }
    @case ('focus-list') {
-      <dd-focus-slide-list></dd-focus-slide-list>
+      @defer (on immediate) {
+         <dd-focus-slide-list></dd-focus-slide-list>
+      }
    }
    @case ('focus-settings') {
-      <dd-focus-settings></dd-focus-settings>
+      @defer (on immediate) {
+         <dd-focus-settings></dd-focus-settings>
+      }
    }
    @case ('focus-transition') {
-      <dd-focus-transition></dd-focus-transition>
+      @defer (on immediate) {
+         <dd-focus-transition></dd-focus-transition>
+      }
    }
    @case ('design-layouts') {
-      <dd-layout-tab></dd-layout-tab>
+      @defer (on immediate) {
+         <dd-layout-tab></dd-layout-tab>
+      }
    }
    @case ('design-theme') {
-      <dd-theme-picker></dd-theme-picker>
+      @defer (on immediate) {
+         <dd-theme-picker></dd-theme-picker>
+      }
    }
    @default {
       <!-- theme-menu, design-menu, size-menu -->
