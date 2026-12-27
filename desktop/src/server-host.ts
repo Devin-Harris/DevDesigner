@@ -3,6 +3,8 @@ import { createWriteStream, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 
+const POLL_MS = 100;
+
 /**
  * Runs the NestJS server for the desktop app. Packaged builds fork it as an
  * Electron utility process (native modules are rebuilt for Electron at package
@@ -12,6 +14,9 @@ import { utilityProcess, type UtilityProcess } from 'electron';
 export class ServerHost {
   private proc: ChildProcess | UtilityProcess | null = null;
   private exited = false;
+  private listening!: () => void;
+  /** Settles when the server says it is listening (packaged builds only). */
+  private readonly announced = new Promise<void>((resolve) => (this.listening = resolve));
 
   constructor(
     private readonly entry: string,
@@ -54,6 +59,9 @@ export class ServerHost {
       child.stdout?.pipe(log, { end: false });
       child.stderr?.pipe(log, { end: false });
       child.on('exit', handleExit);
+      child.on('message', (message: { type?: string } | null) => {
+        if (message?.type === 'ready') this.listening();
+      });
       this.proc = child;
     } else {
       const child = spawn(process.env.DEVDESIGNER_NODE ?? 'node', [this.entry], {
@@ -69,9 +77,13 @@ export class ServerHost {
     }
   }
 
-  /** Polls the readiness endpoint until it answers 200 or `timeoutMs` passes. */
+  /**
+   * Waits until the server answers, or fails when `timeoutMs` passes. A packaged server says
+   * when it is listening; polling the readiness endpoint covers the others.
+   */
   async waitUntilReady(origin: string, timeoutMs = 60_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
+    let announced: Promise<boolean> | null = this.announced.then(() => true);
     while (Date.now() < deadline) {
       if (this.exited) throw new Error('The local server stopped while starting.');
       try {
@@ -80,7 +92,8 @@ export class ServerHost {
       } catch {
         // Not listening yet.
       }
-      await new Promise((r) => setTimeout(r, 250));
+      const tick = new Promise<boolean>((r) => setTimeout(() => r(false), POLL_MS));
+      if (await (announced ? Promise.race([announced, tick]) : tick)) announced = null;
     }
     throw new Error('The local server did not start in time.');
   }
