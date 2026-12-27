@@ -327,13 +327,16 @@ export function slotFollower(store: Store): () => void {
  */
 export function placeholderGhosts(
    slideId: string,
-   elements: readonly CanvasElementModel[]
+   elements: readonly CanvasElementModel[],
+   /** Finds a layout slot by id; needed when `elements` holds only the slide's own. */
+   elementById?: (id: string) => CanvasElementModel | undefined
 ): { ghosts: CanvasElementModel[]; sources: CanvasElementModel[] } {
-   const byId = new Map(elements.map((e) => [e.id, e] as const));
+   const byId = elementById ? null : new Map(elements.map((e) => [e.id, e] as const));
+   const slotOf = elementById ?? ((id: string) => byId!.get(id));
    const ghosts: CanvasElementModel[] = [];
    const sources: CanvasElementModel[] = [];
    for (const e of elements) {
-      const slot = e.slideId === slideId && e.placeholder?.of ? byId.get(e.placeholder.of) : undefined;
+      const slot = e.slideId === slideId && e.placeholder?.of ? slotOf(e.placeholder.of) : undefined;
       if (!slot || (e.text ?? '').trim()) continue;
       sources.push(e, slot);
       ghosts.push({

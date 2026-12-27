@@ -243,7 +243,7 @@ export class SlidesPanelState {
       const layouts = [...this.layouts$()];
       this.theme.dark$();
       let live = true;
-      void this.render.render(layouts, { fonts: false }).then((rs) => {
+      void this.render.render(layouts, { fonts: false, picture: true }).then((rs) => {
          if (live) this.layoutThumbs$.set(new Map(rs.map((r) => [r.id, SlideRenderService.dataUrl(r.svg)])));
       });
       onCleanup(() => (live = false));
@@ -525,7 +525,20 @@ export class SlidesPanelState {
    });
 
    constructor() {
-      this.destroyRef.onDestroy(this.thumbnails.register(this.thumbFrames));
+      this.destroyRef.onDestroy(this.thumbnails.register(this.thumbFrames, this.onScreen));
+      this.watchOnScreen();
+   }
+
+   /** Whether this part can be seen: a deck's panels sit beside it on the canvas, often out of view. */
+   private readonly onScreen = signal(typeof IntersectionObserver === 'undefined');
+   private watchOnScreen(): void {
+      if (typeof IntersectionObserver === 'undefined') return;
+      // A little early, so thumbnails are ready by the time the panel scrolls into view.
+      const observer = new IntersectionObserver((seen) => this.onScreen.set(seen[seen.length - 1].isIntersecting), {
+         rootMargin: '200px',
+      });
+      observer.observe(this.hostEl.nativeElement as HTMLElement);
+      this.destroyRef.onDestroy(() => observer.disconnect());
    }
 
    /** The transition morphs shared objects (morph type, or morph switched on for another type). */
