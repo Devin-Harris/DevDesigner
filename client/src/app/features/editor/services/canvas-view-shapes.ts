@@ -1,9 +1,17 @@
 import { computed } from '@angular/core';
-import { isEmptyPlaceholder, placeholderPrompt, resolveThemedElements } from '@devdesigner/shared';
+import {
+   type CanvasElementModel,
+   type SlideTheme,
+   isEmptyPlaceholder,
+   placeholderPrompt,
+   resolveThemedElements,
+} from '@devdesigner/shared';
+import { sameItems } from '../../../shared/helpers/equality';
 import { LAYOUT_Z_OFFSET, sequenceDiagramBox } from '../helpers/frame-contents.helper';
 import { elementBox, tableBox } from '../helpers/element-geometry.helper';
 import { buildShapeViews, codeDiffActive } from '../helpers/render';
 import type { Box } from '../models/geometry.model';
+import type { ShapeView } from '../models/shape-view.model';
 import { dim, lock, variant } from './canvas-view.helpers';
 import type { CanvasViewService } from './canvas-view.service';
 
@@ -11,8 +19,29 @@ import type { CanvasViewService } from './canvas-view.service';
 export class CanvasViewShapes {
    constructor(private readonly host: CanvasViewService) {}
 
+   /** Rows with their theme tokens resolved, kept while the row and its deck's theme stay the same. */
+   private readonly themedRows = new WeakMap<object, { theme: SlideTheme; out: unknown }>();
+   /** Rows as drawn when that differs from how they are stored (locked, filled or ghosted copies). */
+   private readonly drawnRows = new WeakMap<CanvasElementModel, { by: unknown; key: string; out: CanvasElementModel }>();
+
+   /** `make()`, kept while the row, `by` and `key` (what the copy is made from) stay the same. */
+   private drawnAs(
+      e: CanvasElementModel,
+      by: unknown,
+      key: string,
+      make: () => CanvasElementModel
+   ): CanvasElementModel {
+      const hit = this.drawnRows.get(e);
+      if (hit && hit.by === by && hit.key === key) return hit.out;
+      const out = make();
+      this.drawnRows.set(e, { by, key, out });
+      return out;
+   }
+
    /** Render views for all elements plus any in-progress draft, resolved for the SVG layer. */
-   readonly shapeViews = computed(() => {
+   readonly shapeViews = computed(() => this.buildViews(), { equal: sameItems });
+
+   private buildViews(): ShapeView[] {
       const draft = this.host.tools.draft();
       const hide = this.host.focusHidden();
       const shown = hide
@@ -35,16 +64,28 @@ export class CanvasViewShapes {
             const depth = masters.has(e.id) ? 2 : 1;
             // Drawn where the shown slide is (its layout catches up once a drag settles).
             const d = e.slideId ? under.get(e.slideId) : undefined;
-            const at = d ? { x: e.x + d.dx, y: e.y + d.dy } : {};
-            return { ...e, ...at, zIndex: e.zIndex - LAYOUT_Z_OFFSET * depth, aboveTables: false };
+            return this.drawnAs(e, null, `${depth}|${d?.dx ?? 0}|${d?.dy ?? 0}`, () => ({
+               ...e,
+               x: e.x + (d?.dx ?? 0),
+               y: e.y + (d?.dy ?? 0),
+               zIndex: e.zIndex - LAYOUT_Z_OFFSET * depth,
+               aboveTables: false,
+            }));
          }
          const fill = fills.get(e.id);
-         if (fill) return { ...e, ...fill };
+         if (fill) return this.drawnAs(e, fill, 'fill', () => ({ ...e, ...fill }));
          // An empty placeholder copy shows its layout slot's text, ghosted (not while typed into).
          const look = looks.get(e.id);
-         if (look && e.id !== editing) return { ...look.el, opacity: look.el.opacity * 0.45 };
+         if (look && e.id !== editing) {
+            return this.drawnAs(e, look.el, 'look', () => ({ ...look.el, opacity: look.el.opacity * 0.45 }));
+         }
          if (isEmptyPlaceholder(e) && e.id !== editing) {
-            return { ...e, text: placeholderPrompt(e.placeholder!), runs: undefined, opacity: e.opacity * 0.45 };
+            return this.drawnAs(e, null, 'prompt', () => ({
+               ...e,
+               text: placeholderPrompt(e.placeholder!),
+               runs: undefined,
+               opacity: e.opacity * 0.45,
+            }));
          }
          return e;
       });
@@ -54,7 +95,11 @@ export class CanvasViewShapes {
       const editedDiff = editing ? filled.find((e) => e.id === editing) : undefined;
       const diffEditingId = editedDiff?.type === 'code' && codeDiffActive(editedDiff) ? editing : null;
       // Deck theme tokens ($accent1, $heading, ...) resolve against each item's presentation.
-      const elements = resolveThemedElements(draft ? [...filled, draft] : filled, this.host.store.slideFrames());
+      const elements = resolveThemedElements(
+         draft ? [...filled, draft] : filled,
+         this.host.store.slideFrames(),
+         this.themedRows
+      );
       // Depend on the theme so colors re-resolve (and re-contrast) on toggle, and re-measure
       // text once web fonts arrive.
       this.host.theme.dark$();
@@ -71,22 +116,19 @@ export class CanvasViewShapes {
       // Slide items staged wholly outside their frame (morph entrances/exits) are dimmed:
       // they are part of the slide but never shown when presenting.
       const frames = new Map(this.host.store.slideFrames().map((f) => [f.id, f]));
-      const offSlide = new Set(
-         elements
-            .filter((e) => {
-               const f = e.slideId ? frames.get(e.slideId) : undefined;
-               if (!f || e.type === 'frame') return false;
-               const b = elementBox(e);
-               return b.x1 <= f.x || b.x0 >= f.x + f.width || b.y1 <= f.y || b.y0 >= f.y + f.height;
-            })
-            .map((e) => e.id)
-      );
+      const offSlide = new Set<string>();
+      for (const e of elements) {
+         const f = e.slideId && e.type !== 'frame' ? frames.get(e.slideId) : undefined;
+         if (!f) continue;
+         const b = elementBox(e);
+         if (b.x1 <= f.x || b.x0 >= f.x + f.width || b.y1 <= f.y || b.y0 >= f.y + f.height) offSlide.add(e.id);
+      }
       // Derived copies are memoized per view, so unchanged items keep their object identity.
       const out = offSlide.size
          ? views.map((v) => (offSlide.has(v.id) ? variant(this.host.dimmedViews, v, dim) : v))
          : views;
       return locked.size ? out.map((v) => (locked.has(v.id) ? variant(this.host.lockedViews, v, lock) : v)) : out;
-   });
+   }
 
    /** Dashed outlines around selected groups and the group currently entered. */
    readonly groupOutlines$ = computed(() => {

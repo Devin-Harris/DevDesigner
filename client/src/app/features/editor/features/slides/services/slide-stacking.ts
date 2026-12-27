@@ -113,10 +113,11 @@ export class SlideStacking {
       const claimedFrames = elements.filter((e) => e.type === 'frame' && !!e.slide && e.slideId);
       const tables = this.host.store.tables();
       const diagrams = this.host.store.sequenceDiagrams();
+      // This runs on every edit (each frame of a drag), so slides are only looked up when one
+      // sits away from its presentation's spot, and then in one pass.
+      let owners: Set<string | undefined> | null = null;
       const owns = (id: string): boolean =>
-         elements.some((e) => e.slideId === id) ||
-         tables.some((t) => t.slideId === id) ||
-         diagrams.some((d) => d.slideId === id);
+         (owners ??= new Set([...elements, ...tables, ...diagrams].map((row) => row.slideId))).has(id);
       // A slide that already owns content but sits away from its presentation's spot (a
       // file or tool laid the slides out side by side) moves back, taking its contents.
       // Checked once per loaded project only: this runs on every edit, and mid-drag the
@@ -128,14 +129,14 @@ export class SlideStacking {
          ? []
          : frames.filter((f) => {
               const anchor = anchors.get(presentationOf(f))!;
-              return owns(f.id) && (f.x !== anchor.x || f.y !== anchor.y);
+              return (f.x !== anchor.x || f.y !== anchor.y) && owns(f.id);
            });
       // Only slides still sitting elsewhere (saved side by side) are legacy: a slide on
       // the shared spot gets its content through adoption of the shown slide instead.
       const work = frames
          .filter((f) => {
             const anchor = anchors.get(presentationOf(f))!;
-            return !owns(f.id) && (f.x !== anchor.x || f.y !== anchor.y);
+            return (f.x !== anchor.x || f.y !== anchor.y) && !owns(f.id);
          })
          .map((f) => {
             const anchor = anchors.get(presentationOf(f))!;

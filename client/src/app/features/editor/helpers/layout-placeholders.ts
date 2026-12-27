@@ -282,6 +282,13 @@ function snapshotOf(slot: CanvasElementModel, layout: CanvasElementModel): SlotS
 export function slotFollower(store: Store): () => void {
    let known = new Map<string, SlotSnapshot>();
    let first = true;
+   // Slots rarely change, and this runs on every edit: snapshot each row once.
+   const snapshots = new WeakMap<CanvasElementModel, { layout: CanvasElementModel; snap: SlotSnapshot }>();
+   const snapshot = (slot: CanvasElementModel, layout: CanvasElementModel): SlotSnapshot => {
+      let hit = snapshots.get(slot);
+      if (hit?.layout !== layout) snapshots.set(slot, (hit = { layout, snap: snapshotOf(slot, layout) }));
+      return hit.snap;
+   };
    return () => {
       const frames = store.slideFrames();
       const layouts = new Map(frames.filter((f) => f.slide?.layout).map((f) => [f.id, f] as const));
@@ -290,11 +297,12 @@ export function slotFollower(store: Store): () => void {
       for (const e of store.elements()) {
          const layout = e.placeholder && !e.placeholder.of && e.slideId ? layouts.get(e.slideId) : undefined;
          if (!layout) continue;
-         const snap = snapshotOf(e, layout);
+         const snap = snapshot(e, layout);
          next.set(e.id, snap);
          const was = known.get(e.id);
          if (
             was &&
+            was !== snap &&
             (was.rx !== snap.rx || was.ry !== snap.ry || DRIFT_KEYS.some((k) => was.look[k] !== snap.look[k]))
          ) {
             changed.push({ slot: e, layout, was });

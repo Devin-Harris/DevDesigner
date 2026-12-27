@@ -1,6 +1,6 @@
 import { computed } from '@angular/core';
 import { signalStoreFeature, type, withComputed } from '@ngrx/signals';
-import { resolveThemedElements, type SchemaModel } from '@devdesigner/shared';
+import { resolveThemedElements, type SchemaModel, type SlideTheme } from '@devdesigner/shared';
 import { sameItems, sameMap, sameSet } from '../../../../../shared/helpers/equality';
 import type { GroupMembers, ProjectState } from '../models/project-state.model';
 
@@ -46,6 +46,8 @@ export function withProjectDerived() {
             undoDepth,
             redoDepth,
          }) => {
+            /** Each row's copy with its theme tokens resolved, kept while the row and its theme are the same. */
+            const themedRows = new WeakMap<object, { theme: SlideTheme; out: unknown }>();
             /** Live groups (two or more members) and each member's group, built in one pass. */
             const groupIndex = computed(
                () => {
@@ -79,7 +81,10 @@ export function withProjectDerived() {
                ),
                elements: computed(() => schema()?.elements ?? []),
                /** Elements with theme tokens (`$accent1`, `$heading`) resolved per presentation: what renderers draw. */
-               themedElements: computed(() => resolveThemedElements(schema()?.elements ?? [])),
+               themedElements: computed(() => {
+                  const all = schema()?.elements ?? [];
+                  return resolveThemedElements(all, all, themedRows);
+               }),
                /** Selected table ids as a Set, for per-row `has` checks in templates (C3.10). */
                selectedTableIdSet: computed(() => new Set(selectedTableIds()) as ReadonlySet<string>, {
                   equal: sameSet,

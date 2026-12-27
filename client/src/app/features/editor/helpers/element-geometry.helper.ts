@@ -1,7 +1,7 @@
 import type { CanvasElementModel, PointModel, TableModel } from '@devdesigner/shared';
 import type { Box, Point } from '../models/geometry.model';
 import { tableHeight, tableWidth } from './node-metrics.helper';
-import { textInkInsets } from './text-metrics';
+import { textInkInsets, textMetricsGeneration } from './text-metrics';
 
 /** Vertex-based element types whose geometry lives in `points`, not width/height. */
 export function isPathElement(type: CanvasElementModel['type']): boolean {
@@ -20,8 +20,26 @@ export function sameBoxes(a: readonly Box[], b: readonly Box[]): boolean {
    return a.every((p, i) => p.x0 === b[i].x0 && p.y0 === b[i].y0 && p.x1 === b[i].x1 && p.y1 === b[i].y1);
 }
 
-/** The element's axis-aligned bounding box in world coordinates (ignoring rotation). */
-export function elementBox(element: CanvasElementModel): Box {
+let boxes = new WeakMap<CanvasElementModel, Box>();
+let boxesGeneration = 0;
+
+/**
+ * The element's axis-aligned bounding box in world coordinates (ignoring rotation).
+ * Worked out once per row: rows are never changed in place, and every pass over the canvas
+ * asks for these boxes. Shared, so copy it before changing it.
+ */
+export function elementBox(element: CanvasElementModel): Readonly<Box> {
+   // Text boxes hug glyphs, which measure differently once their web font has loaded.
+   if (boxesGeneration !== textMetricsGeneration()) {
+      boxesGeneration = textMetricsGeneration();
+      boxes = new WeakMap();
+   }
+   let box = boxes.get(element);
+   if (!box) boxes.set(element, (box = measureElementBox(element)));
+   return box;
+}
+
+function measureElementBox(element: CanvasElementModel): Box {
    if (isPathElement(element.type)) {
       const pts = absolutePoints(element);
       if (pts.length === 0) {

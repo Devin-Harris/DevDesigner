@@ -1,5 +1,16 @@
 import type { MinimapItem } from '../../models/minimap-item.model';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, viewChild } from '@angular/core';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   DestroyRef,
+   ElementRef,
+   computed,
+   effect,
+   inject,
+   input,
+   output,
+   viewChild,
+} from '@angular/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { IconComponent } from '../../../../shared/ui/components/icon/icon.component';
 import { ThemeService } from '../../../../core/theme/theme.service';
@@ -15,12 +26,20 @@ export interface MinimapView {
 const WIDTH = 200;
 const HEIGHT = 140;
 const PAD_FRACTION = 0.08;
+/** Shortest time between two redraws of the items while they keep changing (a drag). */
+const ITEMS_REDRAW_MS = 100;
+
+/** Whether both bounds place every item on the same spot. */
+function sameBounds(a: MinimapView, b: MinimapView): boolean {
+   return a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
+}
 
 /**
  * Bottom-right overview of the whole project. Draws every element as a filled
  * rectangle / line scaled to the project's bounding box (plus the visible area,
  * so the viewport rectangle is always on screen). Click or drag to pan the main
- * canvas; the redraw is coalesced to one per animation frame.
+ * canvas; the redraw is coalesced to one per animation frame. The items are drawn on a
+ * canvas of their own and copied, so a pan only draws the viewport rectangle again.
  */
 @Component({
    selector: 'dd-minimap',
@@ -69,6 +88,16 @@ export class MinimapComponent {
    private grabDx = 0;
    private grabDy = 0;
    private raf = 0;
+   /** The items as last drawn, with what they were drawn from. */
+   private picture: {
+      canvas: HTMLCanvasElement;
+      items: MinimapItem[];
+      bounds: MinimapView;
+      colors: object;
+      at: number;
+   } | null = null;
+   private redrawTimer: ReturnType<typeof setTimeout> | undefined;
+   private itemBounds: { items: MinimapItem[]; box: MinimapView | null } | null = null;
 
    constructor() {
       effect((onCleanup) => {
@@ -82,6 +111,7 @@ export class MinimapComponent {
          this.raf = requestAnimationFrame(() => this.draw());
          onCleanup(() => cancelAnimationFrame(this.raf));
       });
+      inject(DestroyRef).onDestroy(() => clearTimeout(this.redrawTimer));
    }
 
    protected toggle(): void {
@@ -90,15 +120,32 @@ export class MinimapComponent {
 
    private computeBounds(): MinimapView {
       let { x0, y0, x1, y1 } = this.view();
-      for (const it of this.items()) {
-         x0 = Math.min(x0, it.x0);
-         y0 = Math.min(y0, it.y0);
-         x1 = Math.max(x1, it.x1);
-         y1 = Math.max(y1, it.y1);
+      const all = this.boxOfItems();
+      if (all) {
+         x0 = Math.min(x0, all.x0);
+         y0 = Math.min(y0, all.y0);
+         x1 = Math.max(x1, all.x1);
+         y1 = Math.max(y1, all.y1);
       }
       const padX = (x1 - x0) * PAD_FRACTION;
       const padY = (y1 - y0) * PAD_FRACTION;
       return { x0: x0 - padX, y0: y0 - padY, x1: x1 + padX, y1: y1 + padY };
+   }
+
+   /** The box around every item, measured once per list. */
+   private boxOfItems(): MinimapView | null {
+      const items = this.items();
+      if (this.itemBounds?.items === items) return this.itemBounds.box;
+      let box: MinimapView | null = null;
+      for (const it of items) {
+         box ??= { x0: it.x0, y0: it.y0, x1: it.x1, y1: it.y1 };
+         box.x0 = Math.min(box.x0, it.x0);
+         box.y0 = Math.min(box.y0, it.y0);
+         box.x1 = Math.max(box.x1, it.x1);
+         box.y1 = Math.max(box.y1, it.y1);
+      }
+      this.itemBounds = { items, box };
+      return box;
    }
 
    private draw(): void {
@@ -123,8 +170,53 @@ export class MinimapComponent {
       this.offsetX = (WIDTH - bw * this.scale) / 2;
       this.offsetY = (HEIGHT - bh * this.scale) / 2;
 
-      const { tableFill, tableStroke, seq, muted, faint, primary } = this.colors$();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.itemsPicture(b, dpr), 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.drawView(ctx, b);
+   }
 
+   /**
+    * The items drawn for `b`, redrawn only when they, the bounds or the colors changed. While
+    * the items keep changing on the same bounds (a drag) the last picture stands for a moment.
+    */
+   private itemsPicture(b: MinimapView, dpr: number): HTMLCanvasElement {
+      const items = this.items();
+      const colors = this.colors$();
+      const last = this.picture;
+      const [width, height] = [WIDTH * dpr, HEIGHT * dpr];
+      const fits =
+         last?.colors === colors &&
+         last.canvas.width === Math.floor(width) &&
+         last.canvas.height === Math.floor(height) &&
+         sameBounds(last.bounds, b);
+      if (last && fits) {
+         if (last.items === items) return last.canvas;
+         const wait = last.at + ITEMS_REDRAW_MS - performance.now();
+         if (wait > 0) {
+            clearTimeout(this.redrawTimer);
+            this.redrawTimer = setTimeout(() => {
+               cancelAnimationFrame(this.raf);
+               this.raf = requestAnimationFrame(() => this.draw());
+            }, wait);
+            return last.canvas;
+         }
+      }
+      const canvas = last?.canvas ?? document.createElement('canvas');
+      // Setting the size also clears it.
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+         this.drawItems(ctx, b);
+      }
+      this.picture = { canvas, items, bounds: b, colors, at: performance.now() };
+      return canvas;
+   }
+
+   private drawItems(ctx: CanvasRenderingContext2D, b: MinimapView): void {
+      const { tableFill, tableStroke, seq, muted, faint } = this.colors$();
       const sx = (x: number): number => (x - b.x0) * this.scale + this.offsetX;
       const sy = (y: number): number => (y - b.y0) * this.scale + this.offsetY;
       const rect = (it: MinimapItem): [number, number, number, number] => [
@@ -185,11 +277,14 @@ export class MinimapComponent {
                ctx.strokeRect(...rect(it));
          }
       }
+   }
 
-      // Visible-area rectangle.
+   /** The visible-area rectangle. */
+   private drawView(ctx: CanvasRenderingContext2D, b: MinimapView): void {
+      const { primary } = this.colors$();
       const v = this.view();
-      const vx = sx(v.x0);
-      const vy = sy(v.y0);
+      const vx = (v.x0 - b.x0) * this.scale + this.offsetX;
+      const vy = (v.y0 - b.y0) * this.scale + this.offsetY;
       const vw = (v.x1 - v.x0) * this.scale;
       const vh = (v.y1 - v.y0) * this.scale;
       ctx.fillStyle = primary;

@@ -42,7 +42,12 @@ import {
 
 interface ViewMemo {
    el: CanvasElementModel;
-   key: string;
+   /** What else the view was built from. */
+   generation: number;
+   selected: boolean;
+   diffEditing: boolean;
+   theme: ThemeColors | undefined;
+   bound: string;
    view: ShapeView;
    clip?: { key: string; view: ShapeView; base: ShapeView };
 }
@@ -83,6 +88,9 @@ function sameElement(a: CanvasElementModel, b: CanvasElementModel): boolean {
    return ka.every((k) => sameField(a[k], b[k]));
 }
 
+const sameTheme = (a: ThemeColors | undefined, b: ThemeColors | undefined): boolean =>
+   a === b || (a?.canvasBg === b?.canvasBg && a?.text === b?.text && a?.surface === b?.surface);
+
 const boxKey = (b: RotatedBox | null): string => (b ? `${b.x0},${b.y0},${b.x1},${b.y1},${b.angle ?? 0}` : '-');
 
 /**
@@ -105,16 +113,21 @@ export function buildShapeViews(
    const elementById = new Map(elements.map((e) => [e.id, e]));
    // Items on a filled slide are kept readable against the slide, not the canvas
    // (a deck theme's dark text on a light slide must not flip in dark mode).
+   const guards = new Map<string, ThemeColors | undefined>();
    const guardFor = (element: CanvasElementModel): ThemeColors | undefined => {
-      const frame = element.slideId ? elementById.get(element.slideId) : undefined;
-      return canvasTheme &&
+      if (!element.slideId || !canvasTheme) return canvasTheme;
+      if (guards.has(element.slideId)) return guards.get(element.slideId);
+      const frame = elementById.get(element.slideId);
+      const guard =
          frame &&
          frame.fillStyle !== 'none' &&
          frame.backgroundColor &&
          frame.backgroundColor !== SURFACE_FILL &&
          frame.backgroundColor !== 'transparent'
-         ? { ...canvasTheme, canvasBg: frame.backgroundColor }
-         : canvasTheme;
+            ? { ...canvasTheme, canvasBg: frame.backgroundColor }
+            : canvasTheme;
+      guards.set(element.slideId, guard);
+      return guard;
    };
    const targetBox = (binding: ElementBinding): RotatedBox | null => {
       if (binding.targetKind === 'message') {
@@ -128,7 +141,7 @@ export function buildShapeViews(
       return e ? { ...elementBox(e), angle: e.angle } : null;
    };
 
-   const seen = memo ? new Map<string, ViewMemo>() : null;
+   const seen = memo?.cache.entries;
    const views = elements.map((element) => {
       if (!memo || !seen) return buildView(element);
       const theme = guardFor(element);
@@ -136,16 +149,28 @@ export function buildShapeViews(
          element.type === 'line' || element.type === 'arrow'
             ? `|${element.startBinding ? boxKey(targetBox(element.startBinding)) : ''}|${element.endBinding ? boxKey(targetBox(element.endBinding)) : ''}`
             : '';
-      const key = `${memo.generation}|${selectedIds.has(element.id) ? 1 : 0}|${element.id === diffEditingId ? 1 : 0}|${theme?.canvasBg}|${theme?.text}|${theme?.surface}${bound}`;
-      const prev = memo.cache.entries.get(element.id);
-      const hit = prev && prev.key === key && sameElement(prev.el, element) ? prev : null;
-      const entry: ViewMemo = hit ?? { el: element, key, view: buildView(element) };
-      seen.set(element.id, entry);
-      return entry.view;
+      const selected = selectedIds.has(element.id);
+      const diffEditing = element.id === diffEditingId;
+      const prev = seen.get(element.id);
+      if (
+         prev &&
+         prev.generation === memo.generation &&
+         prev.selected === selected &&
+         prev.diffEditing === diffEditing &&
+         prev.bound === bound &&
+         sameTheme(prev.theme, theme) &&
+         sameElement(prev.el, element)
+      ) {
+         // An equal copy becomes the one to compare with, so next time identity settles it.
+         prev.el = element;
+         return prev.view;
+      }
+      const view = buildView(element);
+      seen.set(element.id, { el: element, generation: memo.generation, selected, diffEditing, theme, bound, view });
+      return view;
    });
-   if (memo && seen) {
-      memo.cache.entries.clear();
-      for (const [id, entry] of seen) memo.cache.entries.set(id, entry);
+   if (seen && seen.size > elementById.size) {
+      for (const id of [...seen.keys()]) if (!elementById.has(id)) seen.delete(id);
    }
 
    function buildView(element: CanvasElementModel): ShapeView {
@@ -423,7 +448,8 @@ export function buildShapeViews(
            return clipped;
         })
       : views;
-   return out.sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame'));
+   const backdrops = out.filter((v) => v.type === 'frame');
+   return backdrops.length ? [...backdrops, ...out.filter((v) => v.type !== 'frame')] : out;
 }
 
 /** A diamond/triangle's outline with rounded corners, or undefined while every corner is sharp. */

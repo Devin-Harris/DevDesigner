@@ -502,11 +502,14 @@ export function presentationThemes(elements: readonly FrameLike[]): Map<string, 
 /**
  * Every element with its tokens resolved against the theme of the presentation it
  * belongs to. `context` holds the frames to look themes up in (default: `elements`),
- * for when the list is a subset that may leave out the owning frames.
+ * for when the list is a subset that may leave out the owning frames. `memo` keeps each
+ * row's resolved copy, so unchanged rows give the same object again; pass one only when
+ * rows are never changed in place.
  */
 export function resolveThemedElements<E extends Themable & FrameLike & { slideId?: string }>(
   elements: readonly E[],
   context: readonly FrameLike[] = elements,
+  memo?: WeakMap<object, { theme: SlideTheme; out: unknown }>,
 ): E[] {
   const themes = presentationThemes(context);
   const frameTheme = new Map<string, SlideTheme>();
@@ -515,9 +518,14 @@ export function resolveThemedElements<E extends Themable & FrameLike & { slideId
       frameTheme.set(e.id, themes.get(presentationOf(e)) ?? DEFAULT_THEME);
     }
   }
-  return elements.map((e) =>
-    resolveThemeElement(e, frameTheme.get(e.type === 'frame' ? e.id : e.slideId ?? '') ?? DEFAULT_THEME),
-  );
+  return elements.map((e) => {
+    const theme = frameTheme.get(e.type === 'frame' ? e.id : e.slideId ?? '') ?? DEFAULT_THEME;
+    const hit = memo?.get(e);
+    if (hit && hit.theme === theme) return hit.out as E;
+    const out = resolveThemeElement(e, theme);
+    memo?.set(e, { theme, out });
+    return out;
+  });
 }
 
 /** A sequence diagram's parts with theme tokens resolved against the deck of the slide each diagram is on. */

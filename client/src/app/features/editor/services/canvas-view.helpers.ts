@@ -1,6 +1,9 @@
 import type { Signal } from '@angular/core';
+import type { LifelineModel, SequenceDiagramModel, SequenceMessageModel, TableModel } from '@devdesigner/shared';
 import type { ShapeView } from '../models/shape-view.model';
-import type { Box, Point } from '../models/geometry.model';
+import type { Box, Point, Rect } from '../models/geometry.model';
+import type { Connector } from '../models/connector.model';
+import type { SlideView } from '../helpers/slide-zoom.helper';
 
 /** Module-level pieces of canvas-view.service. */
 
@@ -33,9 +36,50 @@ export interface RelinkPreview {
    cursor: Point;
 }
 
+/** What a slide's block draws. */
+export interface SlideLayerParts {
+   shapes: ShapeView[];
+   tables: TableModel[];
+   connectors: Connector[];
+   hiddenDiagrams: string[];
+}
+
+/** One shown slide's own set of canvas layers, placed at its block. */
+export interface SlideLayer extends Omit<SlideLayerParts, 'hiddenDiagrams'> {
+   view: SlideView;
+   transform: string;
+   left: number;
+   top: number;
+   width: number;
+   height: number;
+   hiddenDiagramIds: ReadonlySet<string>;
+   toWorld: (clientX: number, clientY: number) => Point;
+}
+
 /** What the canvas view reads from sub-features; the editor entry wires it with `connect`. */
 export interface CanvasViewHost {
    /** The text element being edited inline (drawn by the editor overlay, not the layer). */
    readonly editingTextId: Signal<string | null>;
    readonly relinkPreview: Signal<RelinkPreview | null>;
+}
+
+/** A sequence diagram's bounding box as drawn (header, spines and padding). */
+export function drawnDiagramBox(
+   d: SequenceDiagramModel,
+   lifelines: readonly LifelineModel[],
+   messages: readonly SequenceMessageModel[]
+): Rect | null {
+   const pad = 26;
+   const lls = lifelines.filter((l) => l.diagramId === d.id);
+   if (!lls.length) return null;
+   const hb = d.originY + d.headerHeight;
+   const maxRow = messages
+      .filter((m) => m.diagramId === d.id)
+      .reduce((mx, m) => Math.max(mx, Math.round((m.y - hb) / d.rowSpacing)), 0);
+   return {
+      minX: Math.min(...lls.map((l) => l.x - l.width / 2)) - pad,
+      maxX: Math.max(...lls.map((l) => l.x + l.width / 2)) + pad,
+      minY: d.originY - pad,
+      maxY: hb + d.rowSpacing * (Math.max(1, maxRow) + 1) + pad,
+   };
 }

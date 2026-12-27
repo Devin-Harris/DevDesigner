@@ -15,6 +15,7 @@ import { EmbedUrlBarComponent } from '../../../../shared/components/embed-frame/
 import { EmbedFrameComponent } from '../../../../shared/components/embed-frame/embed-frame.component';
 import { FRAME_TITLE_H, FRAME_TITLE_W } from '../../../../helpers/element-geometry.helper';
 import { CODE_FONT_SIZE, codeLineMark } from '../../../../helpers/render';
+import { sameItems } from '../../../../../../shared/helpers/equality';
 import { CallPipe, AtPipe, HasPipe } from '../../../../../../shared/ui/pipes/collection.pipes';
 import { ImageKindPipe, ImagePosterPipe, ImageUrlPipe } from '../../../../../../features/editor/shared/pipes/element-image.pipes';
 import type { MediaKind } from '../../../../../../features/editor/services/element-images.service';
@@ -75,18 +76,23 @@ export class CanvasShapesComponent {
    readonly hostZ$ = input<number | null>(null, { alias: 'hostZ' });
    /** Content layer only: which elements this instance draws (a slice between diagrams). */
    readonly accept = input<((id: string) => boolean) | null>(null);
-   readonly visible$ = computed(() => {
-      const layer = this.layer$();
-      const all = this.shapes();
-      if (layer === 'all') {
-         return all;
-      }
-      const kind = (s: ShapeView): 'frames' | 'lines' | 'content' =>
-         s.type === 'frame' ? 'frames' : s.type === 'line' || s.type === 'arrow' ? 'lines' : 'content';
-      const inLayer = all.filter((s) => kind(s) === layer);
-      const accept = this.accept();
-      return accept ? inLayer.filter((s) => accept(s.id)) : inLayer;
-   });
+   // The same views in the same order count as no change: a drag rebuilds the list on every
+   // frame, and the layers that do not hold the dragged item have nothing to redraw.
+   readonly visible$ = computed(
+      () => {
+         const layer = this.layer$();
+         const all = this.shapes();
+         if (layer === 'all') {
+            return all;
+         }
+         const kind = (s: ShapeView): 'frames' | 'lines' | 'content' =>
+            s.type === 'frame' ? 'frames' : s.type === 'line' || s.type === 'arrow' ? 'lines' : 'content';
+         const inLayer = all.filter((s) => kind(s) === layer);
+         const accept = this.accept();
+         return accept ? inLayer.filter((s) => accept(s.id)) : inLayer;
+      },
+      { equal: sameItems }
+   );
    readonly svgOffset$ = input.required<number>({ alias: 'svgOffset' });
    readonly dragging$ = input<boolean>(false, { alias: 'dragging' });
    readonly interactive$ = input<boolean>(true, { alias: 'interactive' });

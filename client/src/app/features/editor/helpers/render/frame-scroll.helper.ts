@@ -21,12 +21,16 @@ export function holdingFrame(
    el: CanvasElementModel,
    clipFrames: readonly CanvasElementModel[]
 ): CanvasElementModel | undefined {
-   if (el.type === 'frame') return undefined;
-   const c = elementCenter(el);
+   if (el.type === 'frame' || !clipFrames.length) return undefined;
+   let c: { x: number; y: number } | null = null;
    let box: { x0: number; y0: number } | null = null;
+   const center = (): { x0: number; y0: number } => {
+      c ??= elementCenter(el);
+      return { x0: c.x, y0: c.y };
+   };
    return clipFrames.find((fr) => {
       if (fr.id === el.id || (fr.slideId ?? null) !== (el.slideId ?? null)) return false;
-      const p = fr.scrollable ? (box ??= elementBox(el)) : { x0: c.x, y0: c.y };
+      const p = fr.scrollable ? (box ??= elementBox(el)) : center();
       return p.x0 >= fr.x && p.x0 <= fr.x + fr.width && p.y0 >= fr.y && p.y0 <= fr.y + fr.height;
    });
 }
