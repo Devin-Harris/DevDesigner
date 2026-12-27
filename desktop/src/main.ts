@@ -29,6 +29,7 @@ import { EarlyClient } from './early-client';
 import { ServerHost } from './server-host';
 import { Updater } from './updater';
 import { loadSettings, saveSettings } from './settings';
+import { spellCheckLanguages } from './spell-check';
 import {
   backupClosedDatabase,
   backupsDir,
@@ -322,6 +323,12 @@ async function start(): Promise<void> {
       throw new Error(`The ${label} build is missing (${file}). Run "npm run build:desktop".`);
   }
   Menu.setApplicationMenu(buildMenu([]));
+  const { defaultSession } = session;
+  const dictionaries = spellCheckLanguages(
+    app.getPreferredSystemLanguages(),
+    defaultSession.availableSpellCheckerLanguages,
+  );
+  if (dictionaries) defaultSession.setSpellCheckerLanguages(dictionaries);
   origin = `http://127.0.0.1:${await pickPort()}`;
 
   // The window appears at once. Normally the app loads right away, while the local server is
