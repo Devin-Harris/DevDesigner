@@ -12,6 +12,24 @@ type Store = InstanceType<typeof ProjectStore>;
 
 let running = false;
 
+/** How long to leave a frame alone after filling it in did not stick. */
+const RETRY_MS = 60_000;
+/** Each frame's settings when one of its gaps was last filled in, and when that was. */
+const filledIn = new Map<string, { was: string; at: number }>();
+
+/**
+ * Whether to fill in `frame` now. A write the server refuses is rolled back, which runs this
+ * again on the same settings: without a pause that saves, fails and rolls back forever.
+ */
+function shouldFillIn(frame: CanvasElementModel, what: string): boolean {
+   const was = JSON.stringify([frame.slide, frame.fillStyle, frame.backgroundColor]);
+   const key = `${what}|${frame.id}`;
+   const last = filledIn.get(key);
+   if (last?.was === was && Date.now() - last.at < RETRY_MS) return false;
+   filledIn.set(key, { was, at: Date.now() });
+   return true;
+}
+
 /**
  * Every presentation has a theme and a default layout, and every slide uses a layout,
  * so theme changes reach slides made ad hoc too. Missing pieces are filled in without
@@ -97,7 +115,7 @@ export async function ensureDeckDefaults(store: Store, frameStroke: string): Pro
          // Move it to the master so the master is the layer below every layout.
          const master = mine.find((f) => f.slide?.master);
          // Runs once per deck (flagged on the master), even if the master already has a fill.
-         if (master?.slide && !master.slide.masterBackground) {
+         if (master?.slide && !master.slide.masterBackground && shouldFillIn(master, 'background')) {
             const bg = themeToken('background');
             for (const l of layouts) {
                if (!l.slide?.master && l.fillStyle !== 'none' && l.backgroundColor === bg) {
@@ -117,7 +135,7 @@ export async function ensureDeckDefaults(store: Store, frameStroke: string): Pro
                'silent'
             );
          }
-         if (def.slide && def.slide.layoutKind !== 'blank') {
+         if (def.slide && def.slide.layoutKind !== 'blank' && shouldFillIn(def, 'kind')) {
             await store.patchElementSilently(def.id, { slide: { ...def.slide, layoutKind: 'blank' } });
          }
          const layoutIds = new Set([...layouts.map((l) => l.id), def.id]);
@@ -125,7 +143,7 @@ export async function ensureDeckDefaults(store: Store, frameStroke: string): Pro
             if (!f.slide) continue;
             const needsTheme = !f.slide.theme;
             const needsLayout = !f.slide.layout && !(f.slide.layoutId && layoutIds.has(f.slide.layoutId));
-            if (needsTheme || needsLayout) {
+            if ((needsTheme || needsLayout) && shouldFillIn(f, 'theme')) {
                await store.patchElementSilently(f.id, {
                   slide: { ...f.slide, ...(needsTheme ? { theme } : {}), ...(needsLayout ? { layoutId: def.id } : {}) },
                });

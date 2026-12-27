@@ -19,7 +19,7 @@ import { focusColumn, toElementModel } from './element.mapper';
 import { CreateElementDto } from './dto/create-element.dto';
 import { UpdateElementDto } from './dto/update-element.dto';
 import { SlideDto } from './dto/slide.dto';
-import { validated } from '../../common/validators';
+import { knownFields, validated } from '../../common/validators';
 import { instanceToPlain } from 'class-transformer';
 import { UpdateElementPositionDto } from './dto/update-element-position.dto';
 import { ReorderElementsDto } from './dto/reorder-elements.dto';
@@ -389,13 +389,15 @@ export function applyElementPatch(element: ElementEntity, dto: UpdateElementDto)
 /** Drop malformed per-object "animate by" entries (the DTO only checks it is an object). */
 /**
  * A slide config with some keys changed (null removes one), checked as a whole like a
- * full `slide` update: a patch can only produce a config `slide` could have set.
+ * full `slide` update: a patch can only produce a config `slide` could have set. Keys an
+ * older version stored and this one no longer knows are dropped; kept, they would make every
+ * later change to the slide fail.
  */
 export function mergeSlidePatch(stored: string | null, patch: Record<string, unknown>): SlideConfig {
   let merged: Record<string, unknown> = {};
   try {
     const current = stored ? (JSON.parse(stored) as unknown) : null;
-    if (current && typeof current === 'object' && !Array.isArray(current)) merged = { ...(current as object) };
+    if (current && typeof current === 'object' && !Array.isArray(current)) merged = knownFields(SlideDto, current);
   } catch {
     // A broken stored config: the patch has to make a whole one.
   }
