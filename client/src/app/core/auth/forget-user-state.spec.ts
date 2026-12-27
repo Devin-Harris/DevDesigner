@@ -19,8 +19,8 @@ describe('forgetUserState (security round 2, CL-9)', () => {
 
       expect(Object.keys(localStorage)).toEqual(['devdesigner.dockTools']);
       expect(sessionStorage.getItem('dd.oauthNonce')).toBeNull();
-      // After the graph cache's database is deleted (no IndexedDB here: at once).
-      await Promise.resolve();
+      // After the cache databases are deleted (no IndexedDB here: at once).
+      await new Promise((r) => setTimeout(r));
       expect(reload).toHaveBeenCalledTimes(1);
    });
 });

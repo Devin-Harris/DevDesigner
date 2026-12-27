@@ -3,6 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import type { ProjectSummary } from '@devdesigner/shared';
 import { ProjectPictureRenderer } from './project-picture-renderer';
 import { ProjectsApiService } from '../../../services/projects-api.service';
+import { PreviewCacheService } from '../../../../core/cache/preview-cache.service';
 import { ThemeService } from '../../../../core/theme/theme.service';
 
 /** What a Projects dialog card should show for one project. */
@@ -35,6 +36,8 @@ const LOADING: ThumbState = { status: 'loading' };
  * when the project changed since it was drawn, and the old picture keeps showing
  * meanwhile. Opening the dialog used to rebuild every one (a graph download each).
  * Without a revision (older servers) `invalidate()` marks entries stale as before.
+ * Finished pictures are also kept between visits (PreviewCacheService), so opening the
+ * screen again after a restart downloads nothing for unchanged projects.
  * Builds run through a small queue so a long list never floods the API or blocks
  * the UI.
  */
@@ -43,6 +46,7 @@ export class ProjectThumbnailService {
    private readonly projects = inject(ProjectsApiService);
    private readonly renderer = inject(ProjectPictureRenderer);
    private readonly theme = inject(ThemeService);
+   private readonly kept = inject(PreviewCacheService);
 
    private readonly states = signal<ReadonlyMap<string, ThumbState>>(new Map());
    private readonly entries = new Map<string, Entry>();
@@ -52,10 +56,12 @@ export class ProjectThumbnailService {
 
    /**
     * The thumbnail state for a project. Reading it in a template re-evaluates as
-    * builds finish; the first read (or a stale one) queues a build.
+    * builds finish; the first read (or a stale one) queues a build, unless the card is not
+    * `wanted` yet (never scrolled to).
     */
-   state(project: ProjectSummary): ThumbState {
+   state(project: ProjectSummary, wanted = true): ThumbState {
       const map = this.states();
+      if (!wanted) return map.get(project.id) ?? LOADING;
       const entry = this.entries.get(project.id);
       const dark = this.theme.dark$();
       const stale = (e: Entry): boolean =>
@@ -105,19 +111,30 @@ export class ProjectThumbnailService {
       }
       let state: ThumbState;
       try {
-         const { schema } = await firstValueFrom(this.projects.getGraph(id));
-         if (schema.tables.length === 0 && schema.elements.length === 0 && schema.lifelines.length === 0) {
-            state = { status: 'empty' };
-         } else {
-            const svg = await this.renderer.svgOf(schema);
-            const blob = new Blob([svg], { type: 'image/svg+xml' });
-            state = { status: 'ready', url: URL.createObjectURL(blob) };
-         }
+         const svg = await this.pictureOf(id, entry);
+         state =
+            svg === null
+               ? { status: 'empty' }
+               : { status: 'ready', url: URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })) };
       } catch {
          // Keep a previously built picture if a refresh fails.
          state = entry.state.status === 'ready' ? entry.state : { status: 'error' };
       }
       this.publish(id, state);
+   }
+
+   /** The project drawn as SVG, or null when there is nothing on it. */
+   private async pictureOf(id: string, { revision, dark }: Entry): Promise<string | null> {
+      const kept = revision === undefined ? null : await this.kept.read(id, revision, dark);
+      if (kept) return kept.svg;
+      const { schema } = await firstValueFrom(this.projects.getGraph(id));
+      const empty = schema.tables.length === 0 && schema.elements.length === 0 && schema.lifelines.length === 0;
+      const svg = empty ? null : await this.renderer.svgOf(schema);
+      // Drawn in the theme as it is now, which may no longer be the one asked for.
+      if (revision !== undefined && this.theme.dark$() === dark) {
+         void this.kept.write({ projectId: id, revision, dark, svg });
+      }
+      return svg;
    }
 
    private publish(id: string, state: ThumbState): void {

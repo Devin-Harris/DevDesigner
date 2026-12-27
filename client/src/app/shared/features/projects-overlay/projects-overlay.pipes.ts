@@ -4,13 +4,14 @@ import { ProjectThumbnailService, type ThumbState } from './services/project-thu
 
 /**
  * `project | thumbState`: the project's card thumbnail. Impure on purpose: reading a stale or
- * missing thumbnail queues its render, and the state changes when it arrives.
+ * missing thumbnail queues its render, and the state changes when it arrives. With `wanted`
+ * false (the card was not scrolled to yet) nothing is queued.
  */
 @Pipe({ name: 'thumbState', pure: false })
 export class ThumbStatePipe implements PipeTransform {
    private readonly thumbs = inject(ProjectThumbnailService);
-   transform(project: ProjectSummary): ThumbState {
-      return this.thumbs.state(project);
+   transform(project: ProjectSummary, wanted = true): ThumbState {
+      return this.thumbs.state(project, wanted);
    }
 }
 

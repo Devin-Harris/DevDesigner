@@ -1,7 +1,9 @@
-import type { CacheIndexEntry, CachedGraph, GraphCacheBackend } from './graph-cache';
+import type { CacheBackend, CacheIndexEntry, CachedEntry, GraphCacheBackend } from './graph-cache';
 
 /** The IndexedDB database behind the graph cache; sign-out deletes it (forgetUserState). */
 export const GRAPH_CACHE_DB = 'dd-cache';
+/** The one behind the Projects screen's previews (PreviewCacheService), deleted along with it. */
+export const PREVIEW_CACHE_DB = 'dd-previews';
 const VERSION = 1;
 const GRAPHS = 'graphs';
 const INDEX = 'graphIndex';
@@ -23,14 +25,16 @@ function done(tx: IDBTransaction): Promise<void> {
    });
 }
 
-/** Opens the database, or resolves to null where IndexedDB is missing or refused. */
-export function openIdbGraphCache(): Promise<GraphCacheBackend | null> {
+export const openIdbGraphCache = (): Promise<GraphCacheBackend | null> => openIdbCache(GRAPH_CACHE_DB);
+
+/** Opens a cache database, or resolves to null where IndexedDB is missing or refused. */
+export function openIdbCache<T>(name: string): Promise<CacheBackend<T> | null> {
    const idb = globalThis.indexedDB;
    if (!idb) return Promise.resolve(null);
    return new Promise((resolve) => {
       let req: IDBOpenDBRequest;
       try {
-         req = idb.open(GRAPH_CACHE_DB, VERSION);
+         req = idb.open(name, VERSION);
       } catch {
          resolve(null);
          return;
@@ -52,10 +56,10 @@ export function openIdbGraphCache(): Promise<GraphCacheBackend | null> {
    });
 }
 
-function backendOf(db: IDBDatabase): GraphCacheBackend {
+function backendOf<T>(db: IDBDatabase): CacheBackend<T> {
    return {
-      get: (key) => request(db.transaction(GRAPHS).objectStore(GRAPHS).get(key) as IDBRequest<CachedGraph | undefined>),
-      async put(entry: CachedGraph, index: CacheIndexEntry) {
+      get: (key) => request(db.transaction(GRAPHS).objectStore(GRAPHS).get(key) as IDBRequest<CachedEntry<T> | undefined>),
+      async put(entry: CachedEntry<T>, index: CacheIndexEntry) {
          const tx = db.transaction([GRAPHS, INDEX], 'readwrite');
          tx.objectStore(GRAPHS).put(entry);
          tx.objectStore(INDEX).put(index);
@@ -87,10 +91,14 @@ function backendOf(db: IDBDatabase): GraphCacheBackend {
 }
 
 /**
- * Delete the whole cache (sign-out, account delete). Resolves once it is gone or refused,
+ * Delete the caches (sign-out, account delete). Resolves once they are gone or refused,
  * or after a second (open copies in other tabs close on `versionchange`); never rejects.
  */
-export function deleteGraphCache(timeoutMs = 1000): Promise<void> {
+export async function deleteGraphCache(timeoutMs = 1000): Promise<void> {
+   await Promise.all([GRAPH_CACHE_DB, PREVIEW_CACHE_DB].map((name) => deleteDatabase(name, timeoutMs)));
+}
+
+function deleteDatabase(name: string, timeoutMs: number): Promise<void> {
    return new Promise((resolve) => {
       const timer = setTimeout(resolve, timeoutMs);
       const finish = (): void => {
@@ -100,7 +108,7 @@ export function deleteGraphCache(timeoutMs = 1000): Promise<void> {
       try {
          const idb = globalThis.indexedDB;
          if (!idb) return finish();
-         const req = idb.deleteDatabase(GRAPH_CACHE_DB);
+         const req = idb.deleteDatabase(name);
          req.onsuccess = finish;
          req.onerror = finish;
       } catch {

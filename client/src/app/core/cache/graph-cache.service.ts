@@ -10,7 +10,7 @@ import { openIdbGraphCache } from './idb-graph-cache.backend';
  * The running build, from the hashed name of its main bundle (`main-ABC123.js`): a new
  * deploy drops every cached graph, since its shapes may have changed. Dev builds share 'dev'.
  */
-function currentBuild(): string {
+export function currentBuild(): string {
    const scripts = globalThis.document?.querySelectorAll?.('script[src]') ?? [];
    for (const s of Array.from(scripts)) {
       const name = (s.getAttribute('src') ?? '').split('/').pop() ?? '';
@@ -54,7 +54,7 @@ export class GraphCacheService {
 }
 
 /** Open the database on first use, once. */
-function lazy<T>(open: () => Promise<T>): () => Promise<T> {
+export function lazy<T>(open: () => Promise<T>): () => Promise<T> {
    let opened: Promise<T> | null = null;
    return () => (opened ??= open());
 }
