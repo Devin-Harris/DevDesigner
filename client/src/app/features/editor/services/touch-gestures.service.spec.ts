@@ -7,7 +7,14 @@ import { FrameScrollService } from './frame-scroll.service';
 import { TouchGesturesService } from './touch-gestures.service';
 
 describe('TouchGesturesService', () => {
-   const store = { canEdit: signal(true), viewport: signal({ x: 0, y: 0, zoom: 2 }), clearSelection: jest.fn() };
+   const store = {
+      canEdit: signal(true),
+      viewport: signal({ x: 0, y: 0, zoom: 2 }),
+      selectedElementIds: signal<string[]>([]),
+      selectedTableIds: signal<string[]>([]),
+      selectedDiagramIds: signal<string[]>([]),
+      clearSelection: jest.fn(),
+   };
    const tools = { activeTool$: signal('select') };
    const viewport = {
       screenPoint: (x: number, y: number) => ({ x, y }),
@@ -90,21 +97,42 @@ describe('TouchGesturesService', () => {
       expect(store.clearSelection).toHaveBeenCalledTimes(1);
    });
 
-   it('moves the view from any item in a project that can only be looked at', () => {
-      const item = canvas.appendChild(document.createElement('div'));
-      const pressed = jest.fn();
-      item.addEventListener('pointerdown', pressed);
-      store.canEdit.set(false);
-      touch(item, 'pointerdown', 1, 0, 0);
-      expect(pressed).not.toHaveBeenCalled();
-      touch(window, 'pointermove', 1, 30, 0);
-      touch(window, 'pointerup', 1, 30, 0);
-      expect(viewport.moveView).toHaveBeenCalledWith({ x: 0, y: 0 }, { x: 30, y: 0 }, 1);
+   describe('in a project that can only be looked at', () => {
+      let item: HTMLElement;
 
-      const button = canvas.appendChild(document.createElement('button'));
-      button.addEventListener('pointerdown', pressed);
-      touch(button, 'pointerdown', 1, 0, 0);
-      expect(pressed).toHaveBeenCalledTimes(1);
+      beforeEach(() => {
+         store.canEdit.set(false);
+         const world = canvas.appendChild(document.createElement('div'));
+         world.className = 'world';
+         item = world.appendChild(document.createElement('div'));
+         item.addEventListener('pointerdown', (e) => e.stopPropagation());
+      });
+
+      it('moves the view from any item, without leaving it selected', () => {
+         touch(item, 'pointerdown', 1, 0, 0);
+         touch(window, 'pointermove', 1, 30, 0);
+         touch(window, 'pointerup', 1, 30, 0);
+         expect(viewport.moveView).toHaveBeenCalledWith({ x: 0, y: 0 }, { x: 30, y: 0 }, 1);
+         expect(store.clearSelection).toHaveBeenCalledTimes(1);
+      });
+
+      it('leaves a tapped item selected', () => {
+         touch(item, 'pointerdown', 1, 0, 0);
+         touch(window, 'pointerup', 1, 0, 0);
+         expect(store.clearSelection).not.toHaveBeenCalled();
+      });
+
+      it('leaves the touches on what lies over the drawing alone, like a presentation', () => {
+         const show = canvas.appendChild(document.createElement('dd-present-mode'));
+         const pressed = jest.fn((e: Event) => e.stopPropagation());
+         show.addEventListener('pointerdown', pressed);
+         touch(show, 'pointerdown', 1, 0, 0);
+         touch(show, 'pointerdown', 2, 50, 0);
+         touch(window, 'pointermove', 1, 90, 0);
+         jest.advanceTimersByTime(20);
+         expect(pressed).toHaveBeenCalledTimes(2);
+         expect(viewport.moveView).not.toHaveBeenCalled();
+      });
    });
 
    it('scrolls a frame that has more to show', () => {
