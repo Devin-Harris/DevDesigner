@@ -8,3 +8,7 @@ import type { DataSourceOptions } from 'typeorm';
  */
 export const ENTITIES: NonNullable<DataSourceOptions['entities']> = [__dirname + '/../../**/*.entity{.ts,.js}'];
 export const MIGRATIONS: NonNullable<DataSourceOptions['migrations']> = [__dirname + '/migrations/*{.ts,.js}'];
+/** PostgreSQL has its own: the ones above are written for SQLite. */
+export const POSTGRES_MIGRATIONS: NonNullable<DataSourceOptions['migrations']> = [
+  __dirname + '/postgres-migrations/*{.ts,.js}',
+];

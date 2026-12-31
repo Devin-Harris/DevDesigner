@@ -5,18 +5,27 @@ import type { Response } from 'express';
 import { QueryFailedError } from 'typeorm';
 import { requestContext } from './request-context';
 
+/** The drivers' codes for the same mistakes: SQLite's names, PostgreSQL's SQLSTATE. */
+const DUPLICATE = new Set(['SQLITE_CONSTRAINT_UNIQUE', 'SQLITE_CONSTRAINT_PRIMARYKEY', '23505']);
+const DANGLING = new Set(['SQLITE_CONSTRAINT_FOREIGNKEY', '23503']);
+/** Values PostgreSQL has no room for: number too large or not whole, a zero byte in text. */
+const UNFIT = new Set(['22001', '22003', '22021', '22P02', '22P05']);
+
 /**
- * SQLite constraint failures that reach the filter are the caller's fault (a row that
+ * Constraint failures that reach the filter are the caller's fault (a row that
  * already exists, a reference to a row that does not), not a server error: 409 / 400
  * with a generic message (the driver's text names tables and columns).
  */
 export function constraintError(exception: unknown): { status: number; message: string } | null {
   if (!(exception instanceof QueryFailedError)) return null;
-  const code = (exception.driverError as { code?: unknown } | undefined)?.code;
-  if (code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
+  const code = String((exception.driverError as { code?: unknown } | undefined)?.code);
+  if (DUPLICATE.has(code)) {
     return { status: HttpStatus.CONFLICT, message: 'That item already exists.' };
   }
-  if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+  if (UNFIT.has(code)) {
+    return { status: HttpStatus.BAD_REQUEST, message: 'A value is too large or not allowed.' };
+  }
+  if (DANGLING.has(code)) {
     return {
       status: HttpStatus.BAD_REQUEST,
       message: 'That refers to an item that does not exist.',
@@ -36,7 +45,7 @@ function clientHttpError(exception: unknown): { status: number; message: string 
 
 /**
  * Global filter (APP_FILTER). HttpExceptions keep Nest's exact default JSON body
- * (the client reads `error.message`); SQLite constraint
+ * (the client reads `error.message`); constraint
  * failures become 409/400 and anything else a generic 500 carrying
  * the request id, with the stack only in the logs. 5xx are logged and sent to Sentry
  * (a no-op unless SENTRY_DSN is set).

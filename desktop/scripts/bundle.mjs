@@ -42,7 +42,7 @@ function schemaFiles(serverSrc) {
   const list = (paths) =>
     `[${paths.map((p) => `...Object.values(require(${JSON.stringify(slashes(p))}))`).join(', ')}].filter((v) => typeof v === 'function')`;
   return {
-    code: `exports.ENTITIES = ${list(entities)};\nexports.MIGRATIONS = ${list(migrations)};\n`,
+    code: `exports.ENTITIES = ${list(entities)};\nexports.MIGRATIONS = ${list(migrations)};\nexports.POSTGRES_MIGRATIONS = [];\n`,
     summary: `${entities.length} entity files, ${migrations.length} migrations`,
   };
 }

@@ -75,7 +75,7 @@ export class ActivityTouchService implements OnModuleInit, OnModuleDestroy, Befo
         await repo
           .createQueryBuilder()
           .update(ShareLink)
-          .set({ lastUsedAt: new Date(at), useCount: () => `useCount + ${Math.floor(count)}` })
+          .set({ lastUsedAt: new Date(at), useCount: () => `"useCount" + ${Math.floor(count)}` })
           .where('token = :hash', { hash: hashShareToken(token) })
           .execute();
       } catch (err) {

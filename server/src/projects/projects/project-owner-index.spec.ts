@@ -1,24 +1,20 @@
 import 'reflect-metadata';
-import { DataSource } from 'typeorm';
+import type { DataSource } from 'typeorm';
 import { Project } from './project.entity';
 import { AddProjectOwnerIndex1793900000000 } from '../../../migrations/1793900000000-AddProjectOwnerIndex';
+import { openTestDatabase, testingPostgres } from '../../platform/database/testing/open-test-database';
 
 /**
  * The Projects-list index (perf P1.14): synchronize creates it from the entity, and
  * the migration creates / drops the same index by name.
  */
-describe('projects(ownerId, archived, updatedAt) index', () => {
+// SQLite only: PRAGMAs and the better-sqlite3 handle.
+(testingPostgres() ? describe.skip : describe)('projects(ownerId, archived, updatedAt) index', () => {
   let ds: DataSource;
   const NAME = 'idx_projects_owner_archived_updated';
 
   beforeEach(async () => {
-    ds = new DataSource({
-      type: 'better-sqlite3',
-      database: ':memory:',
-      entities: [Project],
-      synchronize: true,
-    });
-    await ds.initialize();
+    ds = await openTestDatabase([Project]);
   });
 
   afterEach(async () => {

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import type { DataSource } from 'typeorm';
 import { Project } from '../projects/project.entity';
 import { TableEntity } from './tables/table.entity';
 import { ColumnEntity } from './columns/column.entity';
@@ -13,6 +13,7 @@ import { RelationshipsService } from './relationships/relationships.service';
 import type { AccessService } from '../../collaboration/access/access.service';
 import type { RealtimePublisher } from '../../platform/realtime/realtime.publisher';
 import type { QuotaService } from '../../platform/quotas/quota.service';
+import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 /**
  * Security round 2, AZ-4: child routes are authorized by an id -> project mapping that
@@ -29,13 +30,7 @@ describe('schema child services stay inside the resolved project', () => {
   const ids = { a: '', b: '', tableB: '', colB: '', colB2: '', idxB: '', relB: '', tableA: '', colA: '', tableB2: '', colOther: '' };
 
   beforeAll(async () => {
-    ds = new DataSource({
-      type: 'better-sqlite3',
-      database: ':memory:',
-      entities: [__dirname + '/../../**/*.entity{.ts,.js}'],
-      synchronize: true,
-    });
-    await ds.initialize();
+    ds = await openTestDatabase([__dirname + '/../../**/*.entity{.ts,.js}']);
     const projects = ds.getRepository(Project);
     ids.a = (await projects.save({ name: 'attacker', ownerId: 'eve', type: 'ERD' } as Partial<Project>)).id;
     ids.b = (await projects.save({ name: 'victim', ownerId: 'bob', type: 'ERD' } as Partial<Project>)).id;

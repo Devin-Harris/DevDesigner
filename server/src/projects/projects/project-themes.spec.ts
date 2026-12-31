@@ -1,4 +1,4 @@
-import { DataSource } from 'typeorm';
+import type { DataSource } from 'typeorm';
 import { Project } from './project.entity';
 import { ProjectThemesEntity } from './project-themes.entity';
 import { mergeThemes, moveLegacyThemes, readThemesJson, writeThemesJson } from './project-themes';
@@ -9,19 +9,14 @@ import { ElementEntity } from '../canvas/elements/element.entity';
 import { SequenceDiagramEntity } from '../canvas/sequence/sequence-diagram.entity';
 import { LifelineEntity } from '../canvas/sequence/lifeline.entity';
 import { SequenceMessageEntity } from '../canvas/sequence/sequence-message.entity';
+import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 describe('project themes out of the projects row (perf round 2, PS-2)', () => {
   let ds: DataSource;
   let id: string;
 
   beforeEach(async () => {
-    ds = new DataSource({
-      type: 'better-sqlite3',
-      database: ':memory:',
-      entities: [__dirname + '/../../**/*.entity.ts'],
-      synchronize: true,
-    });
-    await ds.initialize();
+    ds = await openTestDatabase();
     id = (await ds.getRepository(Project).save({ name: 'P' })).id;
   });
   afterEach(() => ds.destroy());

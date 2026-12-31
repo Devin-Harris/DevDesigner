@@ -1,9 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { DataSource } from 'typeorm';
 import type { ProjectExportFile, SchemaModel } from '@devdesigner/shared';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
-import { sqliteRevisionStore } from '../../platform/graph-cache/revision-store';
+import { openRevisionStore } from '../../platform/graph-cache/revision-store';
 import { setRevisionStore } from '../../platform/http/project-revision';
 import { QuotaService } from '../../platform/quotas/quota.service';
 import { RealtimePublisher } from '../../platform/realtime/realtime.publisher';
@@ -23,6 +22,7 @@ import { RelationshipEntity } from '../schema/relationships/relationship.entity'
 import { TableEntity } from '../schema/tables/table.entity';
 import { ProjectVersionEntity, ProjectVersionFileEntity } from './project-version.entity';
 import { VersionsService } from './versions.service';
+import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 export const OWNER = 'guest:owner';
 export const PNG =
@@ -43,16 +43,8 @@ export function memoryStore(): MediaStore & { files: Map<string, Buffer> } {
 
 /** The project services on a real in-memory database. */
 export async function projectServices(env: Record<string, unknown> = {}) {
-  const ds = new DataSource({
-    type: 'better-sqlite3',
-    database: ':memory:',
-    entities: [__dirname + '/../../**/*.entity.ts'],
-    synchronize: true,
-  });
-  await ds.initialize();
-  setRevisionStore(
-    sqliteRevisionStore((ds.driver as unknown as { databaseConnection: Parameters<typeof sqliteRevisionStore>[0] }).databaseConnection),
-  );
+  const ds = await openTestDatabase();
+  setRevisionStore(await openRevisionStore(ds));
   const config = new ConfigService(env);
   const events = new EventEmitter2();
   const store = memoryStore();

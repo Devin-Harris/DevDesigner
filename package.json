@@ -21,7 +21,7 @@
     "build": "npm run build -w shared && npm run build -w server && npm run build -w client",
     "build:server": "npm run build -w shared && npm run build -w server",
     "build:client": "npm run build -w shared && npm run build -w client",
-    "test": "npm run test -w shared && npm run test -w server && npm run test -w mcp && npm run test -w desktop && npm run test -w client",
+    "test": "npm run test -w shared && npm run test -w server && npm run test:postgres -w server && npm run test -w mcp && npm run test -w desktop && npm run test -w client",
     "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/",
     "lint:client": "npm run lint -w client && npm run lint:styles -w client",
     "check:cycles": "concurrently -g --kill-others-on-fail=false \"npm:check:cycles:*\"",

@@ -17,7 +17,9 @@ import { clientId } from '../common/client-id';
 import { BatchService } from './batch.service';
 import { batchResult } from './batch-ack';
 import { setRevisionStore } from '../../platform/http/project-revision';
-import { sqliteRevisionStore } from '../../platform/graph-cache/revision-store';
+import { openRevisionStore } from '../../platform/graph-cache/revision-store';
+import type { RevisionStore } from '../../platform/http/project-revision';
+import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 describe('BatchService', () => {
   let ds: DataSource;
@@ -34,13 +36,7 @@ describe('BatchService', () => {
 
   beforeEach(async () => {
     emitted = [];
-    ds = new DataSource({
-      type: 'better-sqlite3',
-      database: ':memory:',
-      entities: [__dirname + '/../../**/*.entity.ts'],
-      synchronize: true,
-    });
-    await ds.initialize();
+    ds = await openTestDatabase();
     for (const name of ['A', 'B']) {
       const p = await ds.getRepository(Project).save({ name, ownerId: `owner-${name}`, type: 'ERD' } as Partial<Project>);
       const t = await ds.getRepository(TableEntity).save({ projectId: p.id, name: 'users', x: 0, y: 0 } as Partial<TableEntity>);
@@ -125,11 +121,15 @@ describe('BatchService', () => {
   });
 
   it('bumps the revision inside the write transaction and hands it to the broadcast (perf round 2, PS-2)', async () => {
-    const db = (ds.driver as unknown as { databaseConnection: { inTransaction: boolean } & Parameters<typeof sqliteRevisionStore>[0] })
-      .databaseConnection;
-    const inner = sqliteRevisionStore(db);
-    const seen: boolean[] = [];
-    setRevisionStore({ read: inner.read, bump: (id) => (seen.push(db.inTransaction), inner.bump(id)) });
+    const inner = (await openRevisionStore(ds)) as RevisionStore;
+    const order: string[] = [];
+    const transaction = ds.transaction.bind(ds) as (run: (m: unknown) => Promise<unknown>) => Promise<unknown>;
+    jest.spyOn(ds, 'transaction').mockImplementation((async (run: (m: unknown) => Promise<unknown>) => {
+      const result = await transaction(run);
+      order.push('commit');
+      return result;
+    }) as never);
+    setRevisionStore({ read: inner.read, bump: (id) => (order.push('bump'), inner.bump(id)) });
     const handed: Array<number | undefined> = [];
     const svc = new BatchService(
       ds,
@@ -140,7 +140,7 @@ describe('BatchService', () => {
     try {
       const before = inner.read(ids.pA)!;
       await svc.apply(ids.pA, { elements: [{ id: ids.eA, x: 9 }] });
-      expect(seen).toEqual([true]);
+      expect(order).toEqual(['bump', 'commit']);
       expect(inner.read(ids.pA)).toBe(before + 1);
       expect(handed).toEqual([before + 1]);
     } finally {
@@ -207,13 +207,7 @@ describe('BatchService', () => {
 
 describe('clientId (optimistic creates)', () => {
   it('accepts a fresh id and refuses (409) one already in use', async () => {
-    const ds = new DataSource({
-      type: 'better-sqlite3',
-      database: ':memory:',
-      entities: [__dirname + '/../../**/*.entity.ts'],
-      synchronize: true,
-    });
-    await ds.initialize();
+    const ds = await openTestDatabase();
     const repo = ds.getRepository(Project);
     const taken = (await repo.save({ name: 'p', ownerId: 'o', type: 'ERD' } as Partial<Project>)).id;
     await expect(clientId(repo, undefined, 'Project')).resolves.toEqual({});

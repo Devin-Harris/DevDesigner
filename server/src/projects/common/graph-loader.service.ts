@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { AccessLevel, ProjectGraphResponse, SchemaModel } from '@devdesigner/shared';
+import { isPostgres } from '../../platform/database/create-data-source';
 import { Project } from '../projects/project.entity';
 import { parseThemes, toProjectSummary } from '../projects/project.mapper';
 import { TableEntity } from '../schema/tables/table.entity';
@@ -39,12 +40,13 @@ export class GraphLoaderService {
     if (!project) {
       throw new NotFoundException(`Project ${projectId} not found.`);
     }
+    const tie = this.tie();
     const [{ tables, relationships }, elementRows, diagramRows, lifelineRows, messageRows, themesJson] = await Promise.all([
       this.databaseSchema(projectId),
-      this.elements.find({ where: { projectId }, order: { zIndex: 'ASC' } }),
-      this.diagrams.find({ where: { projectId } }),
-      this.lifelines.find({ where: { projectId }, order: { orderIndex: 'ASC' } }),
-      this.messages.find({ where: { projectId }, order: { y: 'ASC' } }),
+      this.elements.find({ where: { projectId }, order: { zIndex: 'ASC', ...tie } }),
+      this.diagrams.find({ where: { projectId }, order: tie }),
+      this.lifelines.find({ where: { projectId }, order: { orderIndex: 'ASC', ...tie } }),
+      this.messages.find({ where: { projectId }, order: { y: 'ASC', ...tie } }),
       readThemesJson(this.projects.manager, projectId),
     ]);
     const schema: SchemaModel = {
@@ -66,17 +68,23 @@ export class GraphLoaderService {
     return { project: toProjectSummary(project), schema, accessLevel };
   }
 
+  /** Rows in equal positions keep their order between reads: SQLite's by themselves, PostgreSQL's only when asked. */
+  private tie(): { id?: 'ASC' } {
+    return isPostgres(this.projects.manager.connection) ? { id: 'ASC' } : {};
+  }
+
   /** Just the database part (tables with columns/indexes, relationships), e.g. for SQL export. */
   async databaseSchema(projectId: string): Promise<Pick<SchemaModel, 'tables' | 'relationships'>> {
+    const tie = this.tie();
     const [tableRows, relationshipRows] = await Promise.all([
       this.tables.find({
         where: { projectId },
         relations: { columns: true, indexes: true },
         // Columns and indexes in their own IN queries, not one columns x indexes JOIN.
         relationLoadStrategy: 'query',
-        order: { name: 'ASC' },
+        order: { name: 'ASC', ...tie },
       }),
-      this.relationships.find({ where: { projectId } }),
+      this.relationships.find({ where: { projectId }, order: tie }),
     ]);
     return { tables: tableRows.map(toTableModel), relationships: relationshipRows.map(toRelationshipModel) };
   }

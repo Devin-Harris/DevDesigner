@@ -199,7 +199,7 @@ export class AnalyticsRollupService implements OnModuleInit, OnModuleDestroy {
         `SELECT projectId, COUNT(*) AS n FROM relationships WHERE projectId IN (${marks}) GROUP BY projectId`,
       );
       const elements = await per(
-        `SELECT projectId, COUNT(*) AS n, SUM(type = 'frame' AND slideJson IS NOT NULL) AS slides,
+        `SELECT projectId, COUNT(*) AS n, SUM(CASE WHEN type = 'frame' AND slideJson IS NOT NULL THEN 1 ELSE 0 END) AS slides,
            SUM(LENGTH(COALESCE(text, '')) + LENGTH(COALESCE(runsJson, ''))) AS textBytes
          FROM elements WHERE projectId IN (${marks}) GROUP BY projectId`,
       );
@@ -212,7 +212,7 @@ export class AnalyticsRollupService implements OnModuleInit, OnModuleDestroy {
            SELECT projectId, COUNT(*) AS n FROM lifelines WHERE projectId IN (${marks}) GROUP BY projectId
            UNION ALL
            SELECT projectId, COUNT(*) AS n FROM sequence_messages WHERE projectId IN (${marks}) GROUP BY projectId
-         ) GROUP BY projectId`,
+         ) items GROUP BY projectId`,
         ids,
       );
       const images = await per(
@@ -238,7 +238,9 @@ export class AnalyticsRollupService implements OnModuleInit, OnModuleDestroy {
           const ownerId = p['ownerId'] == null ? null : String(p['ownerId']);
           const textBytes = num(elements.get(id)?.['textBytes']);
           const imageBytes = num(images.get(id)?.['bytes']);
-          const lastOpened = p['lastOpenedAt'] ? Date.parse(`${String(p['lastOpenedAt']).replace(' ', 'T')}Z`) : NaN;
+          const opened = p['lastOpenedAt'];
+          const lastOpened =
+            opened instanceof Date ? opened.getTime() : opened ? Date.parse(`${String(opened).replace(' ', 'T')}Z`) : NaN;
           await tx.query(
             `INSERT OR REPLACE INTO analytics_project_snapshot (day, projectId, ownerKind, tables, columns, relationships,
                elements, elementsByType, sequenceItems, slides, images, imageBytes, textBytes, approxBytes, lastOpenedAt,
