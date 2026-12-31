@@ -22,11 +22,19 @@ const PHONE_WIDTH = 640;
 /** How long the view has to hold still before the canvas is drawn sharp again. */
 const SETTLE_MS = 160;
 
+/** How far the wheel turned, in px. Shift turns a vertical wheel sideways (mice without a horizontal one). */
+function wheelDelta(event: WheelEvent): { dx: number; dy: number } {
+   const unit = event.deltaMode === 1 ? 16 : 1;
+   const sideways = event.shiftKey && !event.deltaX;
+   return { dx: (sideways ? event.deltaY : event.deltaX) * unit, dy: sideways ? 0 : event.deltaY * unit };
+}
+
 /** What the viewport reads from the rest of the editor; the editor entry wires it with `connect`. */
 export interface ViewportHost {
    readonly canvasRef: Signal<ElementRef<HTMLElement>>;
    /** Focus mode locks the view to its deck. */
    readonly focusedDeck: Signal<string | null>;
+   readonly focusScreen: Signal<string>;
    readonly presentation: Signal<unknown>;
    /** Slides drawn zoomed inside their blocks (screen points over them map into the slide). */
    readonly slideViews: Signal<SlideView[]>;
@@ -153,31 +161,39 @@ export class EditorViewportService {
 
    onWheel(event: WheelEvent): void {
       event.preventDefault();
-      // Over a scrollable frame whose content overflows, a plain wheel scrolls the frame.
-      if (!event.ctrlKey && !event.altKey) {
+      const locked = this.host.focusedDeck();
+      const slide = this.focusedSlide();
+      const under = this.shownSlideUnder(this.toWorldRaw(event.clientX, event.clientY));
+      // Over a scrollable frame whose content overflows, a plain wheel scrolls the frame
+      // (in focus mode only one on the slide: the rest of the canvas is out of sight).
+      if (!event.ctrlKey && !event.altKey && (!locked || (slide && under === slide))) {
          const at = this.toWorld(event.clientX, event.clientY);
          const frameId = this.frameScroll.frameAt(at);
          if (frameId) {
-            const unit = event.deltaMode === 1 ? 16 : 1;
             const zoom = this.store.viewport().zoom;
-            // Shift turns a vertical wheel sideways (mice without a horizontal wheel).
-            const dx = (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit;
-            const dy = (event.shiftKey ? 0 : event.deltaY) * unit;
+            const { dx, dy } = wheelDelta(event);
             this.frameScroll.scrollBy(frameId, dx / zoom, dy / zoom);
             this.frameScroll.hover(at);
             return;
          }
       }
-      // Focus mode locks the view to the presentation (leave it to move around).
-      if (this.host.focusedDeck() && !event.ctrlKey) return;
+      // Focus mode locks the canvas, so the wheel moves around the slide, wherever the pointer is.
+      if (locked) {
+         if (slide) this.wheelSlide(slide, event);
+         return;
+      }
+      // Ctrl + scroll over a shown slide zooms that slide inside its block (the block keeps its
+      // size), Alt + scroll pans it, to reach items staged off the slide. "Back to slide" undoes both.
+      if ((event.ctrlKey || event.altKey) && under && !this.host.presentation()) {
+         this.wheelSlide(under, event);
+         return;
+      }
       const rect = this.canvasRect();
       // Trackpads: two-finger scroll pans, pinch (ctrlKey wheel) zooms smoothly by its delta.
       // Mouse wheels keep zooming in 10% notches.
-      const trackpad = !event.ctrlKey && !event.altKey && this.isTrackpadScroll(event);
-      if (trackpad) {
+      if (!event.ctrlKey && !event.altKey && this.isTrackpadScroll(event)) {
          const v = this.store.viewport();
-         const dx = event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX;
-         const dy = event.shiftKey && !event.deltaX ? 0 : event.deltaY;
+         const { dx, dy } = wheelDelta(event);
          this.store.setViewport(v.x - dx, v.y - dy, v.zoom);
          return;
       }
@@ -187,42 +203,46 @@ export class EditorViewportService {
             : event.deltaY < 0
               ? 1.1
               : 1 / 1.1;
-      // Alt + scroll over a shown slide pans it inside its block (Shift swaps the axes),
-      // to reach items staged off the slide. "Back to slide" undoes it.
-      if (event.altKey && !event.ctrlKey && !this.host.presentation()) {
-         const frame = this.shownSlideUnder(this.toWorldRaw(event.clientX, event.clientY));
-         if (frame) {
-            const zoom = this.store.viewport().zoom * (this.store.slideZoom()[presentationOf(frame)] ?? 1);
-            const ddx = event.shiftKey ? event.deltaY : event.deltaX;
-            const ddy = event.shiftKey ? event.deltaX : event.deltaY;
-            this.panSlideBy(frame, ddx / zoom, ddy / zoom);
-            return;
-         }
-      }
-      // Ctrl + scroll over a shown slide zooms that slide inside its block (the block keeps
-      // its size), revealing the staging room around the frame. View state only.
-      if (event.ctrlKey && !this.host.presentation()) {
-         const p = this.toWorldRaw(event.clientX, event.clientY);
-         const shown = this.store.shownByPresentation();
-         const frame = this.store
-            .slideFrames()
-            .find(
-               (f) =>
-                  shown.get(presentationOf(f)) === f.id &&
-                  p.x >= f.x &&
-                  p.x <= f.x + f.width &&
-                  p.y >= f.y &&
-                  p.y <= f.y + f.height
-            );
-         if (frame) {
-            const name = presentationOf(frame);
-            // Pinch / precision touchpads send small deltas: follow them smoothly.
-            const step = Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) * 0.004);
-            this.store.setSlideZoom(name, (this.store.slideZoom()[name] ?? 1) * step, this.zoomFloor(frame));
-            return;
-         }
-      }
       this.applyZoom(factor, event.clientX - rect.left, event.clientY - rect.top);
+   }
+
+   /** The slide being edited in focus mode, where it is what zooming and panning act on. */
+   focusedSlide(): CanvasElementModel | undefined {
+      const name = this.host.focusedDeck();
+      // The transition screen and a running presentation cover the slide.
+      if (!name || this.host.focusScreen() === 'morph' || this.host.presentation()) return undefined;
+      const shown = this.store.shownByPresentation().get(name);
+      return this.store.slideFrames().find((f) => f.id === shown);
+   }
+
+   /** The wheel over a slide: Ctrl or a mouse wheel zooms it inside its block, Alt, Shift or a trackpad pans it. */
+   private wheelSlide(frame: CanvasElementModel, event: WheelEvent): void {
+      const { dx, dy } = wheelDelta(event);
+      if (!event.ctrlKey && (event.altKey || event.shiftKey || this.isTrackpadScroll(event))) {
+         const scale = this.slideScale(frame);
+         this.panSlideBy(frame, dx / scale, dy / scale);
+         return;
+      }
+      // Pinch / precision touchpads send small deltas: follow them smoothly.
+      this.zoomSlideBy(frame, Math.exp(-Math.max(-50, Math.min(50, dy)) * 0.004));
+   }
+
+   /** Screen px per unit of a slide's own coordinates. */
+   private slideScale(frame: CanvasElementModel): number {
+      return this.store.viewport().zoom * (this.store.slideZoom()[presentationOf(frame)] ?? 1);
+   }
+
+   /** Zoom a shown slide inside its block (which keeps its size), revealing the staging room around it. */
+   private zoomSlideBy(frame: CanvasElementModel, factor: number): void {
+      const name = presentationOf(frame);
+      this.store.setSlideZoom(name, (this.store.slideZoom()[name] ?? 1) * factor, this.zoomFloor(frame));
+   }
+
+   /** Move what a slide's block shows along with a drag on screen. */
+   dragSlide(frame: CanvasElementModel, dx: number, dy: number): void {
+      const scale = this.slideScale(frame);
+      // The content moves with the pointer, so the view's focus moves the other way.
+      this.panSlideBy(frame, -dx / scale, -dy / scale);
    }
 
    /** Until this time, wheel events belong to an ongoing trackpad scroll. */
@@ -260,7 +280,7 @@ export class EditorViewportService {
    }
 
    /** Pan a shown slide's view by an inner offset, kept within its staging reach. */
-   panSlideBy(frame: CanvasElementModel, dx: number, dy: number): void {
+   private panSlideBy(frame: CanvasElementModel, dx: number, dy: number): void {
       const name = presentationOf(frame);
       const scale = this.store.slideZoom()[name] ?? 1;
       const pan = this.store.slidePan()[name] ?? { x: 0, y: 0 };
@@ -487,7 +507,13 @@ export class EditorViewportService {
 
    /** Bring what is at `from` (on the canvas's screen area) to `to`, at `factor` times the zoom. */
    moveView(from: Point, to: Point, factor: number): void {
-      if (this.host.focusedDeck()) return;
+      if (this.host.focusedDeck()) {
+         const slide = this.focusedSlide();
+         if (!slide) return;
+         this.zoomSlideBy(slide, factor);
+         this.dragSlide(slide, to.x - from.x, to.y - from.y);
+         return;
+      }
       const v = this.store.viewport();
       const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom * factor));
       const scale = zoom / v.zoom;

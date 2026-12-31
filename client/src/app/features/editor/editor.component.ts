@@ -427,7 +427,7 @@ export class EditorComponent {
       });
       // Track the canvas size and position (minimap rectangle, cached screen/world mapping).
       effect((onCleanup) => onCleanup(this.viewport.observeCanvas(this.canvasRef().nativeElement)));
-      effect((onCleanup) => onCleanup(this.pointer.followTouches(this.canvasRef().nativeElement)));
+      effect((onCleanup) => onCleanup(this.pointer.followPresses(this.canvasRef().nativeElement)));
 
       // Floating islands fade while dragging or drawing (toolbar setting).
       effect(() => {

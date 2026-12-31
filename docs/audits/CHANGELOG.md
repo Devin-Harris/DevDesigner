@@ -783,6 +783,7 @@ Frame rates below were measured with the CPU slowed 4x, on large test projects m
 - **Editing:** side panels, layout thumbnails and stacking no longer redo their work on every frame of a drag (slow frames in one drag: 59 to 2). A deck's panels are on the page only near the screen.
 - **Presenting:** the first slide shows after about 0.5 s (was 1.8 s, and 3.7 s for a deck of 87 slides); the rest is drawn in the background, nearest first. The next morph is built while the slide rests.
 - **Presenter window** (P) with notes, timer and next slide; B / W blank the screen; a number and Enter goes to that slide; F toggles full screen; touch screens can swipe.
+- **Focus mode:** scrolling zooms out to the area around the slide, and a trackpad, Shift + scroll, the middle button, Space or the Hand move around it, all without Ctrl and also from beside the slide. "Back to slide" undoes it. The canvas itself stays locked.
 - **Quicker building:** new presentations land in free space and open in focus mode; one click types into an empty placeholder, and Tab goes to the next.
 
 ### Editor
@@ -805,6 +806,7 @@ Frame rates below were measured with the CPU slowed 4x, on large test projects m
 ### Bugs fixed on the way
 - **Duplicate** on a project copied only its name; it now copies everything in it.
 - **Ctrl+K and ?** no longer open behind a dialog.
+- **Holding Space and dragging from an item** moves the view; it used to move the item.
 - **Tables on slides** no longer count in the schema check or the SQL export.
 - **Relationships that cover a primary key of several columns** are exported as one foreign key.
 

@@ -1,12 +1,11 @@
 import { inject, Injectable } from '@angular/core';
+import { onDrawing } from '../helpers/canvas-press.helper';
 import { ProjectStore } from '../state/project/project.store';
 import type { Point } from '../models/geometry.model';
 import { EditorToolService } from './editor-tool.service';
 import { EditorViewportService } from './editor-viewport.service';
 import { FrameScrollService } from './frame-scroll.service';
 
-/** The drawing itself. Whatever lies over it (panels, toolbars, a running presentation) has its own touches. */
-const DRAWING = '.world, .drag-shield, .smart-guides, .marquee, .laser-capture';
 /** Things in the drawing that a finger uses rather than moves the view by. */
 const OWN_TOUCH = 'button, a, input, textarea, select, video, audio, iframe, [contenteditable="true"]';
 /** A finger that travelled less than this was a tap. */
@@ -74,8 +73,7 @@ export class TouchGesturesService {
          this.fingers.clear();
          this.movingView = false;
       }
-      const target = event.target as Element;
-      if (target !== canvas && !target.closest(DRAWING)) return;
+      if (!onDrawing(event, canvas)) return;
       this.fingers.set(event.pointerId, this.viewport.screenPoint(event.clientX, event.clientY));
       if (this.fingers.size > 1) {
          event.stopPropagation();
@@ -85,7 +83,7 @@ export class TouchGesturesService {
       }
       this.onEmpty = false;
       this.selecting = false;
-      if (this.store.canEdit() || !this.plainTool() || target.closest(OWN_TOUCH)) return;
+      if (this.store.canEdit() || !this.plainTool() || (event.target as Element).closest(OWN_TOUCH)) return;
       // Nothing can be dragged here, so the view moves from any item. The press goes on to the
       // item as well: a tap selects it, to copy its code or see a table's details.
       this.selecting = !this.hasSelection();

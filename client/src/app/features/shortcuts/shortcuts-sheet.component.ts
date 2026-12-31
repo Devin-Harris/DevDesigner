@@ -60,6 +60,7 @@ const GROUPS: ShortcutGroup[] = [
       name: 'Presenting',
       items: [
          ['Shift F', 'Focus the selected presentation · leave focus'],
+         ['Scroll · Space drag', 'Zoom · move around the focused slide'],
          ['↑ · ↓', 'Previous · next slide while editing'],
          ['Tab · Ctrl Enter', 'Next placeholder while typing'],
          ['F5', 'Present from the start'],

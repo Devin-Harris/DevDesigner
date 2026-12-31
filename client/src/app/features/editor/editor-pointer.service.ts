@@ -10,6 +10,7 @@ import { CanvasViewService } from './services/canvas-view.service';
 import { EditorToolService } from './services/editor-tool.service';
 import { RelationshipLinkService } from './features/erd/services/relationship-link.service';
 import { TouchGesturesService } from './services/touch-gestures.service';
+import { followSpacePan } from './helpers/canvas-press.helper';
 import { PointerGestureService } from './services/pointer-gesture.service';
 import { SlidePlacementService } from './features/slides/services/slide-placement.service';
 import { DeckFocusService } from './features/slides/services/deck-focus.service';
@@ -17,7 +18,6 @@ import { EditorViewportService } from './services/editor-viewport.service';
 import { computed, inject, signal, Injectable, DestroyRef } from '@angular/core';
 import { PenPrefsService } from './services/pen-prefs.service';
 import type { CanvasElementModel, SequenceDiagramModel, TableModel } from '@devdesigner/shared';
-import { presentationOf } from '@devdesigner/shared';
 import { ProjectStore } from './state/project/project.store';
 import { GridTableService } from './services/grid-table.service';
 import { elementBox, elementIntersectsRect } from './helpers/element-geometry.helper';
@@ -112,7 +112,7 @@ export class EditorPointerService {
    private marqueeAdditive = false;
    /** Alt held during the marquee (checked at release): flips whole-diagram vs part picking. */
    private marqueeAlt = false;
-   /** The slide a Ctrl + pan gesture pans (inside its block), else null for a canvas pan. */
+   /** The slide a pan gesture pans (inside its block), else null for a canvas pan. */
    private slidePanFrame: CanvasElementModel | null = null;
    private lastPanClient = { x: 0, y: 0 };
 
@@ -124,27 +124,7 @@ export class EditorPointerService {
          this.grids.endEdit();
       }
       if (!this.deckFocus.focusedDeck$() && this.touch.takes(event)) return;
-      const panButton =
-         event.button === 1 || (event.button === 0 && (this.gesture.spaceDown || this.tools.activeTool$() === 'hand'));
-      // Focus mode locks the canvas, but a slide can still be panned inside its block.
-      const slideUnder =
-         panButton && (event.ctrlKey || event.metaKey)
-            ? this.viewport.shownSlideUnder(this.viewport.toWorldRaw(event.clientX, event.clientY))
-            : undefined;
-      if (panButton && (!this.deckFocus.focusedDeck$() || slideUnder)) {
-         event.preventDefault();
-         this.gesture.mode = 'pan';
-         this.tools.panning.set(true);
-         this.gesture.startClientX = event.clientX;
-         this.gesture.startClientY = event.clientY;
-         const v = this.store.viewport();
-         this.gesture.startViewportX = v.x;
-         this.gesture.startViewportY = v.y;
-         // Ctrl held over a shown slide pans the slide inside its block instead of the canvas.
-         this.slidePanFrame = slideUnder ?? null;
-         this.lastPanClient = { x: event.clientX, y: event.clientY };
-         return;
-      }
+      if (this.beginPan(event)) return;
       if (event.button !== 0) {
          return;
       }
@@ -199,6 +179,33 @@ export class EditorPointerService {
       this.gesture.mode = 'marquee';
    }
 
+   /** Middle button, Space or the hand tool: pan from here on. False when the press is something else. */
+   private beginPan(event: PointerEvent): boolean {
+      const panButton =
+         event.button === 1 || (event.button === 0 && (this.gesture.spaceDown || this.tools.activeTool$() === 'hand'));
+      if (!panButton) return false;
+      const focused = !!this.deckFocus.focusedDeck$();
+      // Focus mode locks the canvas, so there the slide is panned inside its block. On the
+      // canvas, Ctrl held over a shown slide does the same.
+      const slide = focused
+         ? this.viewport.focusedSlide()
+         : event.ctrlKey || event.metaKey
+           ? this.viewport.shownSlideUnder(this.viewport.toWorldRaw(event.clientX, event.clientY))
+           : undefined;
+      if (focused && !slide) return false;
+      event.preventDefault();
+      this.gesture.mode = 'pan';
+      this.tools.panning.set(true);
+      this.gesture.startClientX = event.clientX;
+      this.gesture.startClientY = event.clientY;
+      const v = this.store.viewport();
+      this.gesture.startViewportX = v.x;
+      this.gesture.startViewportY = v.y;
+      this.slidePanFrame = slide ?? null;
+      this.lastPanClient = { x: event.clientX, y: event.clientY };
+      return true;
+   }
+
    /**
     * Focus mode: a press beside the slide. The canvas under it stays locked, but it still
     * counts as clicking away: an open editor is committed and the selection is dropped.
@@ -206,7 +213,7 @@ export class EditorPointerService {
    onFocusDimDown(event: PointerEvent): void {
       event.stopPropagation();
       event.preventDefault();
-      if (event.button !== 0) return;
+      if (this.beginPan(event) || event.button !== 0) return;
       // The press is swallowed, so the focused editor wouldn't blur (and save) on its own.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       if (this.grids.editingCell()) this.grids.endEdit();
@@ -294,14 +301,8 @@ export class EditorPointerService {
          return;
       }
       if (this.gesture.mode === 'pan' && this.slidePanFrame) {
-         const name = presentationOf(this.slidePanFrame);
-         const zoom = this.store.viewport().zoom * (this.store.slideZoom()[name] ?? 1);
-         // Dragging moves the content with the pointer, so the view's focus moves the other way.
-         this.viewport.panSlideBy(
-            this.slidePanFrame,
-            -(event.clientX - this.lastPanClient.x) / zoom,
-            -(event.clientY - this.lastPanClient.y) / zoom
-         );
+         const { x, y } = this.lastPanClient;
+         this.viewport.dragSlide(this.slidePanFrame, event.clientX - x, event.clientY - y);
          this.lastPanClient = { x: event.clientX, y: event.clientY };
       } else if (this.gesture.mode === 'pan') {
          const dx = event.clientX - this.gesture.startClientX;
@@ -382,9 +383,13 @@ export class EditorPointerService {
       this.onPointerUp();
    }
 
-   /** Fingers on the canvas (TouchGesturesService); returns the teardown. */
-   followTouches(canvas: HTMLElement): () => void {
-      return this.touch.attach(canvas, () => this.letGo());
+   /** Presses that move the view before anything under them hears of it; returns the teardown. */
+   followPresses(canvas: HTMLElement): () => void {
+      const detach = [
+         followSpacePan(canvas, this.gesture, (event) => this.beginPan(event)),
+         this.touch.attach(canvas, () => this.letGo()),
+      ];
+      return () => detach.forEach((off) => off());
    }
 
    onPointerUp(): void {
