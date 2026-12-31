@@ -176,3 +176,48 @@ export function drawnDiagramBox(
       maxY: hb + d.rowSpacing * (Math.max(1, maxRow) + 1) + pad,
    };
 }
+
+/** Whether two lists hold the same elements in the same stacking (they may have moved). */
+export function sameStacking(a: readonly CanvasElementModel[], b: readonly CanvasElementModel[]): boolean {
+   return (
+      a.length === b.length &&
+      a.every((e, i) => {
+         const o = b[i];
+         return e === o || (e.id === o.id && e.zIndex === o.zIndex && e.aboveTables === o.aboveTables);
+      })
+   );
+}
+
+/**
+ * How sequence diagrams stack against drawing elements: each diagram's CSS z-index, and which
+ * slice of the content layer each element is drawn in. `locked` are the layout items under shown
+ * slides, which sit beneath everything on them.
+ */
+export function stackDiagrams(
+   els: readonly CanvasElementModel[],
+   diagrams: readonly SequenceDiagramModel[],
+   locked: ReadonlySet<string>
+): { z: Map<string, number>; segmentOf: Map<string, number>; segments: number } {
+   const maxZ = els.reduce((m, e) => Math.max(m, e.zIndex), -Infinity);
+   const sorted = [...diagrams].sort((a, b) => a.zIndex - b.zIndex);
+   const among = sorted.filter((d) => d.zIndex <= maxZ);
+   const z = new Map<string, number>();
+   among.forEach((d, i) => z.set(d.id, 11 + 2 * i));
+   // 401 is the above-tables content slice (elements brought in front of the ERD).
+   sorted.filter((d) => d.zIndex > maxZ).forEach((d, i) => z.set(d.id, 402 + i));
+   const segmentOf = new Map<string, number>();
+   for (const e of els) {
+      if (locked.has(e.id)) {
+         segmentOf.set(e.id, 0);
+         continue;
+      }
+      if (e.aboveTables) {
+         segmentOf.set(e.id, among.length + 1);
+         continue;
+      }
+      let s = 0;
+      while (s < among.length && among[s].zIndex < e.zIndex) s++;
+      segmentOf.set(e.id, s);
+   }
+   return { z, segmentOf, segments: among.length + 1 };
+}

@@ -485,7 +485,7 @@ export class EditorComponent {
             break;
          case 'add':
             void this.placement.addSlide(undefined, cmd.layout, cmd.layoutId).then((id) => {
-               if (id && cmd.layoutId) this.textEditing.openFirstPlaceholder(id);
+               if (id && cmd.layoutId) this.textEditing.placeholders.openFirstPlaceholder(id);
             });
             break;
          case 'deletePresentation': {
@@ -573,7 +573,7 @@ export class EditorComponent {
    // --- ports: calls the editor's services make into sibling sub-features ---
 
    readonly editingTextId = this.textEditing.editingTextId$;
-   readonly openText = (id: string): void => this.textEditing.openText(id);
+   readonly openText = (id: string): void => this.textEditing.placeholders.openText(id);
    readonly relinkPreview = computed<RelinkPreview | null>(() => {
       const relink = this.relLink.relinkState();
       const cursor = this.relLink.linkSnap$()?.anchor ?? this.relLink.linkCursor();

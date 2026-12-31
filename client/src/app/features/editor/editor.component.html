@@ -387,7 +387,7 @@
                }
             </div>
          }
-         @if (deckFocus.focusedDeck$() !== set.name) {
+         @if (deckPanels.mountedDecks$() | has: set.name) {
             <!-- Deck header: sits just above the deck (left list + slide + settings), scaled with the canvas. -->
             <div
                class="deck-header"

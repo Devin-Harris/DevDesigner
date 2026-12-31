@@ -336,7 +336,7 @@ export class RichTextInput {
          (event.target as HTMLElement).blur();
          return;
       }
-      if (!event.isComposing && this.host.onPlaceholderKey(event)) return;
+      if (!event.isComposing && this.host.placeholders.onPlaceholderKey(event)) return;
       const root = this.host.host.richEditorRef()?.nativeElement;
       if (root && !event.isComposing) this.host.clampRichCaret(root);
       if (root && !event.isComposing && this.onRichHome(event, root)) {

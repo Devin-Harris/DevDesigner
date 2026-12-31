@@ -48,7 +48,9 @@ import {
    cullArea,
    LAYER_LIMIT,
    drawnDiagramBox,
+   sameStacking,
    shapeChunks,
+   stackDiagrams,
    totalDrawCost,
 } from './canvas-view.helpers';
 import { CanvasViewMinimap } from './canvas-view-minimap';
@@ -467,37 +469,17 @@ export class CanvasViewService {
     * every element also clears the table nodes. Table nodes stay at z 400;
     * elements flagged `aboveTables` draw in their own slice at z 401.
     */
-   readonly diagramLayers$ = computed(() => this.stackDiagrams(), {
-      equal: (a, b) => a.segments === b.segments && sameMap(a.z, b.z) && sameMap(a.segmentOf, b.segmentOf),
-   });
-
-   private stackDiagrams(): { z: Map<string, number>; segmentOf: Map<string, number>; segments: number } {
-      const els = this.store.elements().filter((e) => e.type !== 'frame');
-      const maxZ = els.reduce((m, e) => Math.max(m, e.zIndex), -Infinity);
-      const sorted = [...this.store.sequenceDiagrams()].sort((a, b) => a.zIndex - b.zIndex);
-      const among = sorted.filter((d) => d.zIndex <= maxZ);
-      const z = new Map<string, number>();
-      among.forEach((d, i) => z.set(d.id, 11 + 2 * i));
-      // 401 is the above-tables content slice (elements brought in front of the ERD).
-      sorted.filter((d) => d.zIndex > maxZ).forEach((d, i) => z.set(d.id, 402 + i));
-      const segmentOf = new Map<string, number>();
-      // A shown slide's layout items sit beneath everything on it.
-      const locked = this.store.layoutItemIds();
-      for (const e of els) {
-         if (locked.has(e.id)) {
-            segmentOf.set(e.id, 0);
-            continue;
-         }
-         if (e.aboveTables) {
-            segmentOf.set(e.id, among.length + 1);
-            continue;
-         }
-         let s = 0;
-         while (s < among.length && among[s].zIndex < e.zIndex) s++;
-         segmentOf.set(e.id, s);
+   readonly diagramLayers$ = computed(
+      () => stackDiagrams(this.stackedRows(), this.store.sequenceDiagrams(), this.store.layoutItemIds()),
+      {
+         equal: (a, b) => a.segments === b.segments && sameMap(a.z, b.z) && sameMap(a.segmentOf, b.segmentOf),
       }
-      return { z, segmentOf, segments: among.length + 1 };
-   }
+   );
+
+   /** The drawn elements, renewed only when what decides their stacking changes (not when they move). */
+   private readonly stackedRows = computed(() => this.store.elements().filter((e) => e.type !== 'frame'), {
+      equal: sameStacking,
+   });
 
    /** One content-layer slice per gap between diagrams (a single one without diagrams). */
    readonly contentSegments$ = computed(() => {

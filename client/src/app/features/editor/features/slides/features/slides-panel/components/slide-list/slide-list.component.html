@@ -172,7 +172,7 @@
                @for (l of s.slideLayoutViews.menuLayouts$(); track l.id) {
                   <button role="menuitem" type="button" (click)="s.addWithLayout(l.id)">
                      <span class="mthumb" [style.aspect-ratio]="l.width + ' / ' + l.height">
-                        @if (s.layoutThumbs$() | at: l.id; as src) {
+                        @if (s.thumbs$() | at: l.id; as src) {
                            <img alt="" draggable="false" [src]="src" />
                         }</span
                      >{{ s.layoutNames$() | at: l.id }}

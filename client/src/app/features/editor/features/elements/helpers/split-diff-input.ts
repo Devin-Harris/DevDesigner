@@ -1,4 +1,10 @@
-import { diffEditValue, paddedToReal, realToPadded, stripDiffSpacers } from '../../../helpers/code-diff-edit.helper';
+import {
+   DIFF_SPACER,
+   diffEditValue,
+   paddedToReal,
+   realToPadded,
+   stripDiffSpacers,
+} from '../../../helpers/code-diff-edit.helper';
 
 /**
  * Typing in either pane of a split diff edited in place: the textarea holds that side's
@@ -51,4 +57,17 @@ function repad(area: HTMLTextAreaElement, padded: string, start: number, end: nu
       area.value = padded;
    }
    area.setSelectionRange(realToPadded(padded, start), realToPadded(padded, end));
+}
+
+/** A split diff's pane holds invisible spacer lines: copying or cutting never puts them on the clipboard. */
+export function copyWithoutSpacers(event: ClipboardEvent, area: HTMLTextAreaElement): void {
+   if (event.defaultPrevented || event.type === 'paste' || !event.clipboardData) return;
+   const picked = area.value.slice(area.selectionStart, area.selectionEnd);
+   if (!picked.includes(DIFF_SPACER)) return;
+   event.preventDefault();
+   event.clipboardData.setData('text/plain', stripDiffSpacers(picked));
+   if (event.type === 'cut') {
+      area.setRangeText('', area.selectionStart, area.selectionEnd, 'start');
+      area.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteByCut' }));
+   }
 }

@@ -31,6 +31,7 @@ import { FloatingToolbarsService } from './features/elements/services/floating-t
 import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
 import { EditorBridgeService } from './editor-bridge.service';
 import { NudgeService } from './services/nudge.service';
+import { SettledService } from './services/settled.service';
 import { SelectionKeysService } from './services/selection-keys.service';
 import { SchemaCheckService } from './services/schema-check.service';
 
@@ -75,6 +76,7 @@ export function provideEditor(): Provider[] {
       EditorBridgeService,
       SchemaCheckService,
       NudgeService,
+      SettledService,
       SelectionKeysService,
    ];
 }
