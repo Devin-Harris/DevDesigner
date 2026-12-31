@@ -16,7 +16,9 @@ import { ProjectStore } from '../state/project/project.store';
 import { FrameScrollService } from './frame-scroll.service';
 import { MAX_ZOOM, MIN_ZOOM } from '../shared/constants/canvas.constants';
 import { elementBox, tableBox } from '../helpers/element-geometry.helper';
-import type { Box, Rect } from '../models/geometry.model';
+import type { Box, Point, Rect } from '../models/geometry.model';
+/** Up to this width the bars are laid out for a phone (the 640px media queries). */
+const PHONE_WIDTH = 640;
 /** How long the view has to hold still before the canvas is drawn sharp again. */
 const SETTLE_MS = 160;
 
@@ -407,7 +409,10 @@ export class EditorViewportService {
       const rect = this.canvasRect();
       const box = this.contentBox();
       const inView = !box || (box.x0 >= 0 && box.y0 >= 0 && box.x1 <= rect.width && box.y1 <= rect.height);
-      const v = this.store.home() ?? (inView || !rect.width ? null : this.fittedView()) ?? { x: 0, y: 0, zoom: 1 };
+      // A home view is a place on a computer's screen: a phone would show its top left corner.
+      const phone = rect.width > 0 && rect.width <= PHONE_WIDTH;
+      const home = phone ? null : this.store.home();
+      const v = home ?? (inView || !rect.width ? null : this.fittedView()) ?? { x: 0, y: 0, zoom: 1 };
       this.store.setViewport(v.x, v.y, v.zoom);
    }
 
@@ -422,11 +427,12 @@ export class EditorViewportService {
          x1 += 300;
       }
       const rect = this.canvasRect();
-      const dock = 72;
-      const margin = 48;
+      const phone = rect.width <= PHONE_WIDTH;
+      const dock = phone ? 0 : 72;
+      const margin = phone ? 16 : 48;
       const availW = rect.width - dock - margin * 2;
       const availH = rect.height - margin * 2 - 56; // bottom view bar
-      const zoom = Math.max(0.1, Math.min(availW / Math.max(x1 - x0, 1), availH / Math.max(y1 - y0, 1), 1));
+      const zoom = Math.max(MIN_ZOOM, Math.min(availW / Math.max(x1 - x0, 1), availH / Math.max(y1 - y0, 1), 1));
       return {
          x: dock + margin + availW / 2 - ((x0 + x1) / 2) * zoom,
          y: margin + availH / 2 - ((y0 + y1) / 2) * zoom,
@@ -475,12 +481,17 @@ export class EditorViewportService {
    }
 
    private applyZoom(factor: number, centerX: number, centerY: number): void {
+      const center = { x: centerX, y: centerY };
+      this.moveView(center, center, factor);
+   }
+
+   /** Bring what is at `from` (on the canvas's screen area) to `to`, at `factor` times the zoom. */
+   moveView(from: Point, to: Point, factor: number): void {
       if (this.host.focusedDeck()) return;
       const v = this.store.viewport();
-      const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom * factor));
-      const worldX = (centerX - v.x) / v.zoom;
-      const worldY = (centerY - v.y) / v.zoom;
-      this.store.setViewport(centerX - worldX * newZoom, centerY - worldY * newZoom, newZoom);
+      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.zoom * factor));
+      const scale = zoom / v.zoom;
+      this.store.setViewport(to.x - (from.x - v.x) * scale, to.y - (from.y - v.y) * scale, zoom);
    }
 
    /** The visible canvas area in world coordinates (re-evaluated as the viewport changes). */

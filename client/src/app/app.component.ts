@@ -171,6 +171,8 @@ export class AppComponent {
          // Presenting owns the keyboard.
          if (document.querySelector('dd-present-mode')) return;
          event.preventDefault();
+         // It would open behind a dialog, and take the keys from it.
+         if (this.dialog.openDialogs.length) return;
          this.paletteOpen$.update((v) => !v);
          return;
       }
@@ -178,7 +180,7 @@ export class AppComponent {
          const t = event.target as HTMLElement | null;
          const typing =
             !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-         if (typing || document.querySelector('dd-present-mode')) return;
+         if (typing || document.querySelector('dd-present-mode') || this.dialog.openDialogs.length) return;
          event.preventDefault();
          this.shortcutsOpen$.update((v) => !v);
       }

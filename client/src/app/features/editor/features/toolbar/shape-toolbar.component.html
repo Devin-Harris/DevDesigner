@@ -43,7 +43,7 @@
                class="dock-btn"
                type="button"
                matTooltip="ERD table (E)"
-               aria-label="Table"
+               aria-label="ERD table"
                [class.on]="tool$() === 'table'"
                [disabled]="disabled$()"
                [matTooltipPosition]="tipPos$()"
@@ -77,8 +77,8 @@
             <button
                class="dock-btn"
                type="button"
-               matTooltip="Table (G)"
-               aria-label="Table"
+               matTooltip="Grid table (G)"
+               aria-label="Grid table"
                [class.on]="tool$() === 'grid'"
                [disabled]="disabled$()"
                [matTooltipPosition]="tipPos$()"
@@ -483,7 +483,7 @@
    <span class="sep"></span>
    @if (!viewOnly$()) {
       <button
-         class="sbtn"
+         class="sbtn optional"
          type="button"
          matTooltip="Snap to grid"
          aria-label="Snap to grid"
@@ -493,7 +493,7 @@
          <dd-icon name="grid_4x4" />
       </button>
       <button
-         class="sbtn"
+         class="sbtn optional"
          type="button"
          matTooltip="Smart guides: snap to nearby items and spacing"
          aria-label="Smart guides: snap to nearby items and spacing"
@@ -505,7 +505,7 @@
    }
 
    <button
-      class="sbtn"
+      class="sbtn optional"
       type="button"
       matTooltip="Minimap"
       aria-label="Minimap"

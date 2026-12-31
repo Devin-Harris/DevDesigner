@@ -29,6 +29,7 @@ import { SlidePlacementService } from './features/slides/services/slide-placemen
 import { DeckFocusService } from './features/slides/services/deck-focus.service';
 import { SlideshowService } from './features/slides/services/slideshow.service';
 import { FollowService } from './features/collaboration/services/follow.service';
+import { KeepOnScreenDirective } from './services/keep-on-screen.directive';
 import { EditorViewportService } from './services/editor-viewport.service';
 import { MediaDropService } from './features/elements/services/media-drop.service';
 import { ClipboardService } from './features/canvas/services/clipboard.service';
@@ -124,6 +125,7 @@ import { isTypingTarget } from './helpers/typing-target.helper';
    selector: 'dd-editor',
    changeDetection: ChangeDetectionStrategy.OnPush,
    imports: [
+      KeepOnScreenDirective,
       AtPipe,
       CanvasContextMenuComponent,
       HasPipe,
@@ -425,6 +427,7 @@ export class EditorComponent {
       });
       // Track the canvas size and position (minimap rectangle, cached screen/world mapping).
       effect((onCleanup) => onCleanup(this.viewport.observeCanvas(this.canvasRef().nativeElement)));
+      effect((onCleanup) => onCleanup(this.pointer.followTouches(this.canvasRef().nativeElement)));
 
       // Floating islands fade while dragging or drawing (toolbar setting).
       effect(() => {
@@ -516,6 +519,7 @@ export class EditorComponent {
    }
 
    @HostListener('window:pointerup')
+   @HostListener('window:pointercancel')
    onPointerUp(): void {
       this.pointer.onPointerUp();
    }

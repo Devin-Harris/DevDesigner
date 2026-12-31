@@ -145,17 +145,23 @@
             </ng-template>
             <span class="v-sep"></span>
          }
-         <button class="nav-btn" type="button" placement="below-end" [ddPopoverTrigger]="decksMenu">
+         <button
+            class="nav-btn"
+            type="button"
+            placement="below-end"
+            aria-label="Presentations"
+            [ddPopoverTrigger]="decksMenu"
+         >
             <dd-icon name="slideshow" />
-            Presentations
+            <span class="nav-text">Presentations</span>
             @if (editorActions.decks$().length) {
                <span class="count">{{ editorActions.decks$().length }}</span>
             }
          </button>
          @if (editorActions.canShare$()) {
-            <button class="nav-btn primary" type="button" (click)="share()">
+            <button class="nav-btn primary" type="button" aria-label="Share" (click)="share()">
                <dd-icon name="share" />
-               Share
+               <span class="nav-text">Share</span>
             </button>
          }
          @if (desktop) {

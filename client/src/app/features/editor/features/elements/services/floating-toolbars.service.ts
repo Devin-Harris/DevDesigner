@@ -8,8 +8,7 @@ import { ProjectStore } from '../../../state/project/project.store';
 import { elementBox, tableBox } from '../../../helpers/element-geometry.helper';
 import { tableWidth } from '../../../helpers/node-metrics.helper';
 import type { Box } from '../../../models/geometry.model';
-/** Half the multi-select bar's width, and the space the top bar takes (screen px). */
-const BAR_ROOM = 260;
+/** The space the top bar takes (screen px). */
 const BAR_TOP = 72;
 
 /** Where the floating context toolbars sit for the current selection, and styling the selection from them. */
@@ -117,9 +116,10 @@ export class FloatingToolbarsService {
       const below = y1 * v.zoom + v.y + 14;
       const maxTop = (this.viewport.canvasSize().height || window.innerHeight) - 110;
       const width = this.viewport.canvasSize().width || window.innerWidth;
+      // The middle of the part in view: a selection can reach far past the screen.
+      const [left, right] = [x0 * v.zoom + v.x, x1 * v.zoom + v.x];
       return {
-         // Kept on screen when the selection reaches far past it.
-         left: Math.min(width - BAR_ROOM, Math.max(BAR_ROOM, ((x0 + x1) / 2) * v.zoom + v.x)),
+         left: (Math.max(0, Math.min(left, width)) + Math.min(width, Math.max(right, 0))) / 2,
          top: Math.max(BAR_TOP, Math.min(below, maxTop)),
          count: grouped ? ids.length : units.size,
          grouped,

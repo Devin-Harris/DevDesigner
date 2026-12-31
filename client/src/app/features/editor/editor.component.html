@@ -1025,7 +1025,8 @@
 
       @if (!deckFocus.slideOnly$() && bars.elementToolbar$(); as et) {
          <dd-element-floating-toolbar
-            [style.left.px]="et.left"
+            class="context-bar"
+            [ddKeepOnScreen]="et.left"
             [style.top.px]="et.top"
             [element]="et.element"
             (pointerdown)="$event.stopPropagation()"
@@ -1089,7 +1090,8 @@
 
       @if (bars.multiSelectBar$(); as ms) {
          <dd-multi-select-bar
-            [style.left.px]="ms.left"
+            class="context-bar"
+            [ddKeepOnScreen]="ms.left"
             [style.top.px]="ms.top"
             [count]="ms.count"
             [grouped]="ms.grouped"
@@ -1109,7 +1111,8 @@
 
       @if (bars.tableToolbar$(); as tt) {
          <dd-table-toolbar
-            [style.left.px]="tt.left"
+            class="context-bar"
+            [ddKeepOnScreen]="tt.left"
             [style.top.px]="tt.top"
             [table]="tt.table"
             (pointerdown)="$event.stopPropagation()"
@@ -1119,7 +1122,8 @@
 
       @if (bars.sequenceMessageToolbar$(); as mt) {
          <dd-sequence-message-toolbar
-            [style.left.px]="mt.left"
+            class="context-bar"
+            [ddKeepOnScreen]="mt.left"
             [style.top.px]="mt.top"
             (pointerdown)="$event.stopPropagation()"
             (wheel)="$event.stopPropagation()"
@@ -1128,9 +1132,10 @@
 
       @if (bars.sequenceDiagramToolbar$(); as dt) {
          <dd-sequence-diagram-toolbar
+            class="context-bar"
             [diagram]="selectedDiagram$()"
             [canEdit]="canEdit$()"
-            [style.left.px]="dt.left"
+            [ddKeepOnScreen]="dt.left"
             [style.top.px]="dt.top"
             (pointerdown)="$event.stopPropagation()"
             (wheel)="$event.stopPropagation()"
@@ -1142,7 +1147,8 @@
 
       @if (bars.sequenceParticipantToolbar$(); as pt) {
          <dd-sequence-participant-toolbar
-            [style.left.px]="pt.left"
+            class="context-bar"
+            [ddKeepOnScreen]="pt.left"
             [style.top.px]="pt.top"
             (pointerdown)="$event.stopPropagation()"
             (wheel)="$event.stopPropagation()"
@@ -1151,7 +1157,8 @@
 
       @if (relLink.selectedRelInline$(); as info) {
          <dd-relationship-toolbar
-            [style.left.px]="info.x"
+            class="context-bar"
+            [ddKeepOnScreen]="info.x"
             [style.top.px]="info.y"
             [type]="info.rel.type"
             [autoRoute]="info.rel.autoRoute !== false"

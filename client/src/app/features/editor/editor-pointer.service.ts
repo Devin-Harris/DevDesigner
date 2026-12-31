@@ -9,6 +9,7 @@ import { CanvasSnapService } from './services/canvas-snap.service';
 import { CanvasViewService } from './services/canvas-view.service';
 import { EditorToolService } from './services/editor-tool.service';
 import { RelationshipLinkService } from './features/erd/services/relationship-link.service';
+import { TouchGesturesService } from './services/touch-gestures.service';
 import { PointerGestureService } from './services/pointer-gesture.service';
 import { SlidePlacementService } from './features/slides/services/slide-placement.service';
 import { DeckFocusService } from './features/slides/services/deck-focus.service';
@@ -48,6 +49,7 @@ export class EditorPointerService {
    private readonly placement = inject(SlidePlacementService);
    private readonly dblClick = inject(CanvasDblClickService);
    private readonly laserInput = inject(LaserInputService);
+   private readonly touch = inject(TouchGesturesService);
    private readonly destroyRef = inject(DestroyRef);
    /** Moves waiting for the next animation frame (only the latest, except while drawing). */
    private pendingMoves: PointerEvent[] = [];
@@ -121,6 +123,7 @@ export class EditorPointerService {
       if (this.grids.editingCell()) {
          this.grids.endEdit();
       }
+      if (!this.deckFocus.focusedDeck$() && this.touch.takes(event)) return;
       const panButton =
          event.button === 1 || (event.button === 0 && (this.gesture.spaceDown || this.tools.activeTool$() === 'hand'));
       // Focus mode locks the canvas, but a slide can still be panned inside its block.
@@ -367,6 +370,21 @@ export class EditorPointerService {
          // A shape tool's cursor lines up with nearby items before anything is drawn.
          this.drawTool.hoverSnap(event);
       }
+   }
+
+   /** A second finger came down: the view moves now, and what the first one was doing ends here. */
+   private letGo(): void {
+      if (this.gesture.mode === 'draw' || this.gesture.mode === 'marquee') {
+         this.pendingMoves = [];
+         this.tools.draft.set(null);
+         this.gesture.mode = 'idle';
+      }
+      this.onPointerUp();
+   }
+
+   /** Fingers on the canvas (TouchGesturesService); returns the teardown. */
+   followTouches(canvas: HTMLElement): () => void {
+      return this.touch.attach(canvas, () => this.letGo());
    }
 
    onPointerUp(): void {

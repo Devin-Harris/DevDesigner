@@ -11,6 +11,7 @@ import { SlidePlacementService } from './features/slides/services/slide-placemen
 import { FollowService } from './features/collaboration/services/follow.service';
 import { TextEditingService } from './features/elements/services/text-editing.service';
 import { CellEditorsService } from './features/elements/services/cell-editors.service';
+import { TouchGesturesService } from './services/touch-gestures.service';
 import { PointerGestureService } from './services/pointer-gesture.service';
 import { TableDragService } from './features/erd/services/table-drag.service';
 import { RelationshipLinkService } from './features/erd/services/relationship-link.service';
@@ -69,6 +70,7 @@ export function provideEditor(): Provider[] {
       DeckLayoutSyncService,
       SlideThumbnailsService,
       CanvasDblClickService,
+      TouchGesturesService,
       EditorPointerService,
       AlignService,
       FloatingToolbarsService,

@@ -1,6 +1,7 @@
 .shell {
    position: relative;
    height: 100vh;
+   height: 100dvh; // a phone's address bar comes and goes: the bottom bar stays on screen
    overflow: hidden;
 }
 
@@ -457,4 +458,41 @@ button.avatars {
    padding: 4px 10px 6px;
    font-size: 12px;
    color: var(--dd-text-muted);
+}
+
+// Phones: icons only, and the project name takes what is left.
+@media (max-width: 640px) {
+   .island {
+      top: 8px;
+
+      &.left {
+         left: 8px;
+         max-width: calc(100% - 172px);
+         padding-right: 4px;
+      }
+      &.right {
+         right: 8px;
+      }
+   }
+
+   .crumb-name {
+      min-width: 0;
+      flex: 0 1 auto;
+      padding: 4px;
+   }
+
+   .brand-btn,
+   .nav-icon,
+   .view-only-badge {
+      flex-shrink: 0;
+   }
+
+   .nav-btn {
+      padding: 0 9px;
+   }
+
+   .nav-text,
+   .island > .v-sep {
+      display: none;
+   }
 }
