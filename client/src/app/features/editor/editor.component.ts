@@ -184,10 +184,12 @@ export class EditorComponent {
       () =>
          !!this.store.selectedTable() ||
          !!this.store.selectedRelationship() ||
-         !!this.store.selectedElement() ||
-         !!this.store.selectedLifeline() ||
-         !!this.store.selectedMessage() ||
-         !!this.store.selectedDiagram()
+         // The other details are only style controls: nothing in them for someone who can only look.
+         (!this.store.viewOnly() &&
+            (!!this.store.selectedElement() ||
+               !!this.store.selectedLifeline() ||
+               !!this.store.selectedMessage() ||
+               !!this.store.selectedDiagram()))
    );
    /** Identity of the current selection, so an unpinned panel closes when it changes. */
    private readonly selectionKey = computed(() =>
@@ -306,6 +308,12 @@ export class EditorComponent {
          pasteClipboard: () => this.clipboard.pasteClipboard(),
          hasClipboard: () => this.clipboard.hasClipboard(),
          isEditingText: () => !!this.textEditing.editingTextId$(),
+         selectedPresentations: () => {
+            const sets = this.deckPanels.selectedSlideSets$();
+            if (sets.length) return sets;
+            const name = this.bridge.hasSelection$() ? this.slideshow.selectedPresentationName() : this.store.presentation();
+            return name ? [name] : [];
+         },
       });
       // Ctrl/Cmd+wheel (and trackpad pinch) anywhere over the editor — canvas,
       // slides panel, side panels — must never zoom the browser page. Capture
@@ -474,6 +482,7 @@ export class EditorComponent {
    // Store signals the template reads.
    protected readonly selectedTableIdSet$ = this.store.selectedTableIdSet;
    protected readonly canEdit$ = this.store.canEdit;
+   protected readonly viewOnly$ = this.store.viewOnly;
    protected readonly foreignKeyColumnIds$ = this.store.foreignKeyColumnIds;
    protected readonly sequenceDiagrams$ = this.store.sequenceDiagrams;
    protected readonly viewport$ = this.store.viewport;

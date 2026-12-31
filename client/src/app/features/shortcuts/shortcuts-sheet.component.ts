@@ -33,7 +33,7 @@ const GROUPS: ShortcutGroup[] = [
          ['Ctrl C · Ctrl V', 'Copy · paste'],
          ['Delete', 'Delete selection'],
          ['Ctrl G', 'Group'],
-         ['Ctrl Shift E', 'Export the selection (choose a format)'],
+         ['Ctrl E', 'Export the selection (choose a format)'],
          ['Ctrl Shift G', 'Ungroup'],
          ['Ctrl ] · Ctrl [', 'Bring forward · send backward'],
          ['Ctrl Shift ] · [', 'Bring to front · send to back'],

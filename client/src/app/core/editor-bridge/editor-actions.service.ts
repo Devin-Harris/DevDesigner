@@ -12,7 +12,8 @@ export interface EditorActionHandlers {
    exportSql: () => void;
    exportImage: (format: ExportImageFormat) => void;
    exportFramesPdf: () => void;
-   exportSlidesPdf: () => void;
+   /** The slides of one presentation (the selected one when no name is given). */
+   exportSlidesPdf: (presentation?: string) => void;
    exportSelectionFile: () => void;
    importFile: (file: unknown) => Promise<number>;
    deleteSelection: () => void;
@@ -62,7 +63,9 @@ export interface EditorStateSources {
    following: Signal<string | null>;
    projectId: Signal<string | null>;
    accessMode: Signal<AccessLevel>;
+   canShare: Signal<boolean>;
    canEdit: Signal<boolean>;
+   viewOnly: Signal<boolean>;
    canUndo: Signal<boolean>;
    canRedo: Signal<boolean>;
 }
@@ -98,7 +101,11 @@ export class EditorActionsService {
    readonly projectId = proxySignal<string | null>(null);
    /** Access to the open project (VIEW without an editor). */
    readonly accessMode$ = proxySignal<AccessLevel>('VIEW');
+   /** Share links can be managed for the open project (its owner; on desktop, only on its server). */
+   readonly canShare$ = proxySignal(false);
    readonly canEdit$ = proxySignal(false);
+   /** The open project can only be looked at: editing controls are left out. */
+   readonly viewOnly$ = proxySignal(false);
    readonly canUndo$ = proxySignal(false);
    readonly canRedo$ = proxySignal(false);
    private handlers: EditorActionHandlers | null = null;
@@ -120,7 +127,9 @@ export class EditorActionsService {
       this.following$.register(state.following);
       this.projectId.register(state.projectId);
       this.accessMode$.register(state.accessMode);
+      this.canShare$.register(state.canShare);
       this.canEdit$.register(state.canEdit);
+      this.viewOnly$.register(state.viewOnly);
       this.canUndo$.register(state.canUndo);
       this.canRedo$.register(state.canRedo);
    }
@@ -137,7 +146,9 @@ export class EditorActionsService {
       this.following$.reset();
       this.projectId.reset();
       this.accessMode$.reset();
+      this.canShare$.reset();
       this.canEdit$.reset();
+      this.viewOnly$.reset();
       this.canUndo$.reset();
       this.canRedo$.reset();
       this.active$.set(false);
@@ -165,8 +176,8 @@ export class EditorActionsService {
    exportFramesPdf(): void {
       this.handlers?.exportFramesPdf();
    }
-   exportSlidesPdf(): void {
-      this.handlers?.exportSlidesPdf();
+   exportSlidesPdf(presentation?: string): void {
+      this.handlers?.exportSlidesPdf(presentation);
    }
    focusDeck(name: string): void {
       this.handlers?.focusDeck(name);

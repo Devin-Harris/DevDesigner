@@ -1,4 +1,4 @@
-<div class="editor" [style.--dock-w.px]="toolbarPrefs.leftDockWidth$()">
+<div class="editor" [class.view-only]="viewOnly$()" [style.--dock-w.px]="toolbarPrefs.leftDockWidth$()">
    <div
       #canvas
       class="canvas"
@@ -284,6 +284,7 @@
       <dd-shape-toolbar
          [tool]="tools.activeTool$()"
          [disabled]="!canEdit$() || !projectId$()"
+         [viewOnly]="viewOnly$()"
          [zoomLabel]="viewport.zoomLabel$()"
          [saveLabel]="saveLabel$()"
          [gridSnap]="snap.gridSnap$()"
@@ -397,7 +398,7 @@
                <button
                   class="dh-btn"
                   type="button"
-                  title="Focus: edit this presentation on its own (Shift+F)"
+                  [title]="(viewOnly$() ? 'Focus: see' : 'Focus: edit') + ' this presentation on its own (Shift+F)'"
                   (click)="deckFocus.enterDeckFocus(set.name)"
                >
                   <dd-icon name="open_in_full" class="dh-chev" />Focus
@@ -454,23 +455,25 @@
                (wheel)="$event.stopPropagation()"
                (command)="onSlidesCommand($event, set.name)"
             ></dd-slides-panel>
-            <dd-slides-panel
-               class="slide-settings"
-               part="settings"
-               [requestTab]="deckFocus.deckTabRequest$()?.name === set.name ? deckFocus.deckTabRequest$() : null"
-               [presentation]="set.name"
-               [folded]="deckFocus.settingsFolded$()"
-               [style.width.px]="set.settings.width"
-               [style.left.px]="set.settings.left"
-               [style.top.px]="set.settings.top"
-               [style.height.px]="set.settings.height"
-               [style.transform]="'scale(' + set.settings.scale + ')'"
-               [active]="set.frameId"
-               [lastSlide]="((slideshow.lastSlides$() | at: set.name) ?? null)"
-               (pointerdown)="deckPanels.selectSlideSet(set.name); $event.stopPropagation()"
-               (wheel)="$event.stopPropagation()"
-               (command)="onSlidesCommand($event, set.name)"
-            ></dd-slides-panel>
+            @if (!viewOnly$()) {
+               <dd-slides-panel
+                  class="slide-settings"
+                  part="settings"
+                  [requestTab]="deckFocus.deckTabRequest$()?.name === set.name ? deckFocus.deckTabRequest$() : null"
+                  [presentation]="set.name"
+                  [folded]="deckFocus.settingsFolded$()"
+                  [style.width.px]="set.settings.width"
+                  [style.left.px]="set.settings.left"
+                  [style.top.px]="set.settings.top"
+                  [style.height.px]="set.settings.height"
+                  [style.transform]="'scale(' + set.settings.scale + ')'"
+                  [active]="set.frameId"
+                  [lastSlide]="((slideshow.lastSlides$() | at: set.name) ?? null)"
+                  (pointerdown)="deckPanels.selectSlideSet(set.name); $event.stopPropagation()"
+                  (wheel)="$event.stopPropagation()"
+                  (command)="onSlidesCommand($event, set.name)"
+               ></dd-slides-panel>
+            }
          }
       }
 
@@ -483,7 +486,7 @@
             class="focus-dim"
             [class.solid]="deckFocus.focusScreen$() === 'morph'"
             [style.clip-path]="deckFocus.focusScreen$() === 'morph' ? null : deckFocus.focusDimClip$()"
-            (pointerdown)="$event.stopPropagation(); $event.preventDefault()"
+            (pointerdown)="pointer.onFocusDimDown($event)"
             (wheel)="$event.preventDefault()"
          ></div>
          @if (deckFocus.focusStage$(); as st) {
@@ -510,52 +513,54 @@
                   <span class="fb-count">{{ ((deckFocus.deckSlideCounts$() | at: fd) ?? 0) }} slides</span>
                </div>
                <div class="focus-bar center" (pointerdown)="$event.stopPropagation()">
-                  <button class="fb-btn" type="button" placement="below-start" [ddPopoverTrigger]="themeMenu">
-                     Theme: {{ ((deckFocus.deckThemeNames$() | at: fframe) ?? 'Default') }} ▾
-                  </button>
-                  <ng-template #themeMenu>
-                     <dd-slides-panel
-                        class="menu-host"
-                        part="theme-menu"
-                        [presentation]="fd"
-                        [active]="fframe"
-                        (command)="deckFocus.onFocusCommand($event, fd)"
-                     />
-                  </ng-template>
-                  <button class="fb-btn" type="button" placement="below-start" [ddPopoverTrigger]="designMenu">
-                     Design ▾
-                  </button>
-                  <ng-template #designMenu>
-                     <dd-slides-panel
-                        class="menu-host"
-                        part="design-menu"
-                        [presentation]="fd"
-                        [active]="fframe"
-                        (command)="deckFocus.onFocusCommand($event, fd)"
-                     />
-                  </ng-template>
-                  <button class="fb-btn" type="button" (click)="deckFocus.openFocusDesign()">
-                     Layouts &amp; master
-                  </button>
-                  <button
-                     class="fb-btn"
-                     type="button"
-                     placement="below-start"
-                     [ddPopoverTrigger]="sizeMenu"
-                     [disabled]="!canEdit$()"
-                  >
-                     {{ ((deckFocus.deckRatioLabels$() | at: fframe) ?? 'Size') }} ▾
-                  </button>
-                  <ng-template #sizeMenu let-close>
-                     <dd-slides-panel
-                        class="menu-host"
-                        part="size-menu"
-                        [presentation]="fd"
-                        [active]="fframe"
-                        (command)="close()"
-                     />
-                  </ng-template>
-                  <span class="fb-sep"></span>
+                  @if (!viewOnly$()) {
+                     <button class="fb-btn" type="button" placement="below-start" [ddPopoverTrigger]="themeMenu">
+                        Theme: {{ ((deckFocus.deckThemeNames$() | at: fframe) ?? 'Default') }} ▾
+                     </button>
+                     <ng-template #themeMenu>
+                        <dd-slides-panel
+                           class="menu-host"
+                           part="theme-menu"
+                           [presentation]="fd"
+                           [active]="fframe"
+                           (command)="deckFocus.onFocusCommand($event, fd)"
+                        />
+                     </ng-template>
+                     <button class="fb-btn" type="button" placement="below-start" [ddPopoverTrigger]="designMenu">
+                        Design ▾
+                     </button>
+                     <ng-template #designMenu>
+                        <dd-slides-panel
+                           class="menu-host"
+                           part="design-menu"
+                           [presentation]="fd"
+                           [active]="fframe"
+                           (command)="deckFocus.onFocusCommand($event, fd)"
+                        />
+                     </ng-template>
+                     <button class="fb-btn" type="button" (click)="deckFocus.openFocusDesign()">
+                        Layouts &amp; master
+                     </button>
+                     <button
+                        class="fb-btn"
+                        type="button"
+                        placement="below-start"
+                        [ddPopoverTrigger]="sizeMenu"
+                        [disabled]="!canEdit$()"
+                     >
+                        {{ ((deckFocus.deckRatioLabels$() | at: fframe) ?? 'Size') }} ▾
+                     </button>
+                     <ng-template #sizeMenu let-close>
+                        <dd-slides-panel
+                           class="menu-host"
+                           part="size-menu"
+                           [presentation]="fd"
+                           [active]="fframe"
+                           (command)="close()"
+                        />
+                     </ng-template>
+                     <span class="fb-sep"></span>
+                  }
                   <button class="fb-btn" type="button" (click)="exporter.exportAllSlidesPdf()">Export PDF</button>
                </div>
                <div class="focus-bar right" (pointerdown)="$event.stopPropagation()">
@@ -567,7 +572,7 @@
                   >
                      ▶ Present <span class="fb-f5">F5</span>
                   </button>
-                  @if (accessMode$() === 'OWNER') {
+                  @if (bridge.canShare$()) {
                      <button class="fb-btn outline" type="button" (click)="bridge.openShare()">Share</button>
                   }
                </div>
@@ -582,16 +587,18 @@
                   (wheel)="$event.stopPropagation()"
                   (command)="deckFocus.onFocusCommand($event, fd)"
                />
-               <dd-slides-panel
-                  class="fdock right"
-                  part="focus-settings"
-                  [presentation]="fd"
-                  [active]="fframe"
-                  [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
-                  (pointerdown)="$event.stopPropagation()"
-                  (wheel)="$event.stopPropagation()"
-                  (command)="deckFocus.onFocusCommand($event, fd)"
-               />
+               @if (!viewOnly$()) {
+                  <dd-slides-panel
+                     class="fdock right"
+                     part="focus-settings"
+                     [presentation]="fd"
+                     [active]="fframe"
+                     [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
+                     (pointerdown)="$event.stopPropagation()"
+                     (wheel)="$event.stopPropagation()"
+                     (command)="deckFocus.onFocusCommand($event, fd)"
+                  />
+               }
             }
 
             @case ('design') {
@@ -1151,7 +1158,11 @@
          <div class="overlay muted">{{ error$() }}</div>
       } @else if (tables$().length === 0 && elements$().length === 0 && lifelines$().length === 0) {
          <div class="overlay hint">
-            Use the Table or Sequence tool to start, or double-click the canvas to add text.
+            @if (viewOnly$()) {
+               Nothing here yet.
+            } @else {
+               Use the Table or Sequence tool to start, or double-click the canvas to add text.
+            }
          </div>
       }
 

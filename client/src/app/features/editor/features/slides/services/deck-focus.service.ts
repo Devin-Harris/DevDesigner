@@ -110,7 +110,9 @@ export class DeckFocusService {
       const screen = this.focusScreen$();
       const leftDock = screen === 'main' || screen === 'design' ? 76 + 196 + 32 : 84;
       const rightW = screen === 'anim' ? 360 : 344;
-      return { left: leftDock, right: rect.width - (16 + rightW + 32), top: 72 + 24, bottom: rect.height - 40 };
+      // A viewer has no settings dock on the right.
+      const rightDock = this.store.viewOnly() ? 48 : 16 + rightW + 32;
+      return { left: leftDock, right: rect.width - rightDock, top: 72 + 24, bottom: rect.height - 40 };
    }
 
    /** The shown slide (or layout) of the focused deck. */

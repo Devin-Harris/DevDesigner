@@ -23,6 +23,7 @@ export class ElementEdits {
    readonly setElementStyle = storeMember(this.store, 'setElementStyle');
    readonly slideFrames = storeMember(this.store, 'slideFrames');
    readonly updateElement = storeMember(this.store, 'updateElement');
+   readonly viewOnly$ = storeMember(this.store, 'viewOnly');
    readonly viewport = storeMember(this.store, 'viewport');
 
    /** Selected items changed from their slide's layout (or master) that can be reset. */

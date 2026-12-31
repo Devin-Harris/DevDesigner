@@ -32,7 +32,7 @@ export class RelationshipLinkService {
       rel: RelationshipModel;
    } | null>(() => {
       const rel = this.store.selectedRelationship();
-      if (!rel) {
+      if (!rel || this.store.viewOnly()) {
          return null;
       }
       const connector = this.canvasView.connectors().find((c) => c.id === rel.id);

@@ -20,6 +20,8 @@ export interface CanvasContextMenuHost {
    pasteClipboard(): Promise<void>;
    hasClipboard(): boolean;
    isEditingText(): boolean;
+   /** The presentations the selection is about (the last one touched when nothing is selected). */
+   selectedPresentations(): readonly string[];
 }
 
 type Hit = { kind: 'element'; el: CanvasElementModel } | { kind: 'table'; id: string } | { kind: 'diagram'; id: string };
@@ -30,7 +32,7 @@ const inBox = (b: { x0: number; y0: number; x1: number; y1: number } | null, p: 
 /**
  * The canvas right-click menu: picks the item under the pointer (keeping the selection
  * when it is already part of it) and offers the actions that suit what is selected.
- * Ctrl+Shift+E opens the same menu with just the export formats.
+ * Ctrl+E (or Ctrl+Shift+E) opens the same menu with just the export formats.
  */
 @Injectable()
 export class CanvasContextMenuService {
@@ -79,7 +81,7 @@ export class CanvasContextMenuService {
       this.menu$.set({ x: event.clientX, y: event.clientY, items });
    }
 
-   /** Ctrl+Shift+E: choose an export format for the selection (or the whole project). */
+   /** Ctrl+E: choose an export format for the selection (or the whole project). */
    openExportMenu(): void {
       const canvasRect = this.viewport.canvasRect();
       const p =
@@ -272,7 +274,13 @@ export class CanvasContextMenuService {
          icon,
          run: () => this.editorActions.exportImage(format),
       });
+      const decks = this.host.selectedPresentations();
       const items: ContextMenuEntry[] = [
+         ...decks.map((name) => ({
+            label: decks.length > 1 ? `All slides of ${name} (PDF pages)` : 'All slides (PDF pages)',
+            icon: 'picture_as_pdf',
+            run: () => this.editorActions.exportSlidesPdf(name),
+         })),
          image('png', 'PNG image', 'image'),
          image('svg', 'SVG image', 'image'),
          image('pdf', 'PDF', 'picture_as_pdf'),

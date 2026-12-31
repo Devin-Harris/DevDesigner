@@ -317,15 +317,15 @@ export class EditorExportService {
    }
 
    /** Export the selected presentation's slides, in order, as a multi-page PDF. */
-   async exportAllSlidesPdf(): Promise<void> {
-      const slides = this.store.presentationFrames().filter((f) => !f.slide?.hidden);
+   async exportAllSlidesPdf(presentation: string | null = this.store.presentation()): Promise<void> {
+      const slides = presentationSlides(this.store.slideFrames(), presentation).filter((f) => !f.slide?.hidden);
       if (!slides.length) {
          this.snackBar.open('No slides to export in this presentation.', undefined, {
             duration: 2500,
          });
          return;
       }
-      await this.exportFrames('pdf', slides, true, this.store.presentation() ?? undefined);
+      await this.exportFrames('pdf', slides, true, presentation ?? undefined);
    }
 
    /**

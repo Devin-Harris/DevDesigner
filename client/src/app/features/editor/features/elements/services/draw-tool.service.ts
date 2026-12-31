@@ -15,7 +15,7 @@ import { splitAtGaps, CODE_FONT_SIZE, SURFACE_FILL } from '../../../helpers/rend
 import { GridTableService } from '../../../services/grid-table.service';
 import { defaultGrid, serializeGrid } from '../../../helpers/grid-table.helper';
 import { NODE_WIDTH } from '../../../shared/constants/canvas.constants';
-import { framePreset } from '../../../shared/constants/frame-presets';
+import { framePreset, lockToRatio } from '../../../shared/constants/frame-presets';
 import { absolutePoints, elementBox, toRelative } from '../../../helpers/element-geometry.helper';
 import { snapToGrid } from '../../../helpers/node-metrics.helper';
 import type { EditorTool } from '../../../models/editor-tool.model';
@@ -571,7 +571,9 @@ export class DrawToolService {
       // square (circle for an ellipse); Alt makes the anchor the center.
       const { x: ax, y: ay } = this.drawAnchor;
       // The dragged corner lines up with nearby items too (not with Alt: the box grows about its center).
-      const ratioLocked = draft.type === 'frame' && !!framePreset(this.tools.drawFramePreset()).ratio;
+      // A page-preset frame keeps its ratio: only the axis that decides its size snaps.
+      const ratio = draft.type === 'frame' ? framePreset(this.tools.drawFramePreset()).ratio : null;
+      const byHeight = !!ratio && Math.abs(world.y - ay) * ratio > Math.abs(world.x - ax);
       const smart =
          alt || draft.type === 'text'
             ? null
@@ -583,8 +585,8 @@ export class DrawToolService {
                     x1: Math.max(ax, world.x),
                     y1: Math.max(ay, world.y),
                  },
-                 [world.x],
-                 ratioLocked ? [] : [world.y],
+                 byHeight ? [] : [world.x],
+                 ratio && !byHeight ? [] : [world.y],
                  { ctx: this.drawCtx, view }
               );
       const ex = smart?.snappedX ? world.x + smart.ox : snap ? snapToGrid(world.x) : world.x;
@@ -592,11 +594,8 @@ export class DrawToolService {
       let dx = ex - ax;
       let dy = ey - ay;
       if (draft.type === 'frame') {
-         // A preset frame is locked to its page ratio: width follows the pointer, height follows width.
-         const ratio = framePreset(this.tools.drawFramePreset()).ratio;
-         if (ratio) {
-            dy = (dy < 0 ? -1 : 1) * (Math.abs(dx) / ratio);
-         }
+         // A free-form frame is the dragged box itself.
+         if (ratio) ({ dx, dy } = lockToRatio(dx, dy, ratio));
       } else if (shift) {
          const size = Math.max(Math.abs(dx), Math.abs(dy));
          dx = (dx < 0 ? -1 : 1) * size;

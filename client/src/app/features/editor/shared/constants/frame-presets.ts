@@ -24,8 +24,18 @@ export const FRAME_PRESETS: readonly FramePreset[] = [
    { id: 'free', label: 'Free-form', width: 800, height: 600, ratio: null },
 ];
 
-export const DEFAULT_FRAME_PRESET = 'a4-landscape';
+/** A drag follows the pointer unless a page size was picked. */
+export const DEFAULT_FRAME_PRESET = 'free';
 
 export function framePreset(id: string): FramePreset {
    return FRAME_PRESETS.find((p) => p.id === id) ?? FRAME_PRESETS[0];
+}
+
+/**
+ * The drag (`dx`, `dy` from the anchor) grown to `ratio`: the axis dragged further decides
+ * the size and the other follows, so the frame always covers the dragged area.
+ */
+export function lockToRatio(dx: number, dy: number, ratio: number): { dx: number; dy: number } {
+   const width = Math.max(Math.abs(dx), Math.abs(dy) * ratio);
+   return { dx: (dx < 0 ? -1 : 1) * width, dy: ((dy < 0 ? -1 : 1) * width) / ratio };
 }

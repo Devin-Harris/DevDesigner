@@ -7,7 +7,7 @@
       matTooltip="Select (V)"
       aria-label="Select"
       [class.on]="tool$() === 'select'"
-      [disabled]="disabled$()"
+      [disabled]="disabled$() && !viewOnly$()"
       [matTooltipPosition]="tipPos$()"
       (click)="onChange('select')"
    >
@@ -27,7 +27,7 @@
                matTooltip="Hand / pan (H)"
                aria-label="Hand"
                [class.on]="tool$() === 'hand'"
-               [disabled]="disabled$()"
+               [disabled]="disabled$() && !viewOnly$()"
                [matTooltipPosition]="tipPos$()"
                (click)="onChange('hand')"
             >
@@ -183,7 +183,7 @@
             <button
                class="dock-btn shape"
                type="button"
-               matTooltip="Frame (F) — a fixed-ratio page to export"
+               matTooltip="Frame (F) — drag any size, or pick a page size"
                aria-label="Frame"
                [class.on]="tool$() === 'frame' || tool$() === 'embed'"
                [disabled]="disabled$()"
@@ -384,37 +384,44 @@
       }
    }
 
-   <div class="dock-sep"></div>
-   <button
-      class="dock-btn customize"
-      type="button"
-      matTooltip="More tools and customize"
-      aria-label="More"
-      [ddPopoverTrigger]="moreMenu"
-      [placement]="morePlacement$()"
-      [matTooltipPosition]="tipPos$()"
-   >
-      <dd-icon name="more_horiz" />
-   </button>
-   <ng-template #moreMenu let-close>
-      <div class="dd-menu">
-         @if (prefs.hiddenTools$().length) {
-            <div class="more-label">More tools</div>
-            @for (t of prefs.hiddenTools$(); track t.id) {
-               <button class="dd-menu-item" type="button" [disabled]="disabled$()" (click)="useHidden(t.id); close()">
-                  {{ t.label }}
-                  @if (t.key) {
-                     <span class="kbd">{{ t.key }}</span>
-                  }
-               </button>
+   @if (!viewOnly$()) {
+      <div class="dock-sep"></div>
+      <button
+         class="dock-btn customize"
+         type="button"
+         matTooltip="More tools and customize"
+         aria-label="More"
+         [ddPopoverTrigger]="moreMenu"
+         [placement]="morePlacement$()"
+         [matTooltipPosition]="tipPos$()"
+      >
+         <dd-icon name="more_horiz" />
+      </button>
+      <ng-template #moreMenu let-close>
+         <div class="dd-menu">
+            @if (prefs.hiddenTools$().length) {
+               <div class="more-label">More tools</div>
+               @for (t of prefs.hiddenTools$(); track t.id) {
+                  <button
+                     class="dd-menu-item"
+                     type="button"
+                     [disabled]="disabled$()"
+                     (click)="useHidden(t.id); close()"
+                  >
+                     {{ t.label }}
+                     @if (t.key) {
+                        <span class="kbd">{{ t.key }}</span>
+                     }
+                  </button>
+               }
+               <div class="dd-menu-sep"></div>
             }
-            <div class="dd-menu-sep"></div>
-         }
-         <button class="dd-menu-item" type="button" (click)="prefs.panelOpen$.set(true); close()">
-            <dd-icon name="tune" />Customize toolbar…
-         </button>
-      </div>
-   </ng-template>
+            <button class="dd-menu-item" type="button" (click)="prefs.panelOpen$.set(true); close()">
+               <dd-icon name="tune" />Customize toolbar…
+            </button>
+         </div>
+      </ng-template>
+   }
 </div>
 
 <!-- Bottom-left status / zoom bar (undo/redo + export now live in the top nav) -->
@@ -445,18 +452,20 @@
          <button class="dd-menu-item" type="button" (click)="resetView.emit(); close()">
             <dd-icon name="home" />Go to home view<span class="kbd">Home</span>
          </button>
-         <div class="dd-menu-sep"></div>
-         <button class="dd-menu-item" type="button" [disabled]="!canSetHome$()" (click)="setHome.emit(); close()">
-            <dd-icon name="home" />Set home view to this
-         </button>
-         <button
-            class="dd-menu-item"
-            type="button"
-            [disabled]="!canSetHome$() || !hasHome$()"
-            (click)="clearHome.emit(); close()"
-         >
-            <dd-icon name="close" />Clear home view
-         </button>
+         @if (!viewOnly$()) {
+            <div class="dd-menu-sep"></div>
+            <button class="dd-menu-item" type="button" [disabled]="!canSetHome$()" (click)="setHome.emit(); close()">
+               <dd-icon name="home" />Set home view to this
+            </button>
+            <button
+               class="dd-menu-item"
+               type="button"
+               [disabled]="!canSetHome$() || !hasHome$()"
+               (click)="clearHome.emit(); close()"
+            >
+               <dd-icon name="close" />Clear home view
+            </button>
+         }
       </div>
    </ng-template>
 
@@ -472,26 +481,28 @@
       Home view
    </button>
    <span class="sep"></span>
-   <button
-      class="sbtn"
-      type="button"
-      matTooltip="Snap to grid"
-      aria-label="Snap to grid"
-      [class.on]="gridSnap$()"
-      (click)="toggleGrid.emit()"
-   >
-      <dd-icon name="grid_4x4" />
-   </button>
-   <button
-      class="sbtn"
-      type="button"
-      matTooltip="Smart guides: snap to nearby items and spacing"
-      aria-label="Smart guides: snap to nearby items and spacing"
-      [class.on]="smartGuides$()"
-      (click)="toggleSmartGuides.emit()"
-   >
-      <dd-icon name="smart_guides" />
-   </button>
+   @if (!viewOnly$()) {
+      <button
+         class="sbtn"
+         type="button"
+         matTooltip="Snap to grid"
+         aria-label="Snap to grid"
+         [class.on]="gridSnap$()"
+         (click)="toggleGrid.emit()"
+      >
+         <dd-icon name="grid_4x4" />
+      </button>
+      <button
+         class="sbtn"
+         type="button"
+         matTooltip="Smart guides: snap to nearby items and spacing"
+         aria-label="Smart guides: snap to nearby items and spacing"
+         [class.on]="smartGuides$()"
+         (click)="toggleSmartGuides.emit()"
+      >
+         <dd-icon name="smart_guides" />
+      </button>
+   }
 
    <button
       class="sbtn"

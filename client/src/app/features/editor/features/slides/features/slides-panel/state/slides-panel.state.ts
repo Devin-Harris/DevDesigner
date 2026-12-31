@@ -107,6 +107,7 @@ export class SlidesPanelState {
    readonly morphByOptions = MORPH_BY_SELECT;
 
    readonly canEdit$ = this.store.canEdit;
+   readonly viewOnly$ = this.store.viewOnly;
    /** Slides of this presentation, in order (skipped ones included). */
    readonly frames$ = computed(() => presentationSlides(this.store.slideFrames(), this.presentation$()));
 

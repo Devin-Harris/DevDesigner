@@ -15,7 +15,9 @@ function sources() {
       following: signal<string | null>(null),
       projectId: signal<string | null>('p1'),
       accessMode: signal<AccessLevel>('OWNER'),
+      canShare: signal(true),
       canEdit: signal(true),
+      viewOnly: signal(false),
       canUndo: signal(true),
       canRedo: signal(false),
    } satisfies EditorStateSources;
@@ -46,6 +48,7 @@ describe('EditorActionsService', () => {
       expect(actions.following$()).toBe('p2');
       expect(actions.projectId()).toBe('p1');
       expect(actions.accessMode$()).toBe('OWNER');
+      expect(actions.canShare$()).toBe(true);
       expect([actions.canEdit$(), actions.canUndo$(), actions.canRedo$()]).toEqual([true, true, false]);
    });
 
@@ -72,5 +75,6 @@ describe('EditorActionsService', () => {
       expect(actions.decks$()).toEqual([]);
       expect(actions.presentationName$()).toBeNull();
       expect(actions.accessMode$()).toBe('VIEW');
+      expect(actions.canShare$()).toBe(false);
    });
 });

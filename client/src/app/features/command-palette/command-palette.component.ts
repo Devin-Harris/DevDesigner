@@ -1,4 +1,3 @@
-import { runtimeConfig } from '../../core/config/runtime-config';
 import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, inject, output, signal, viewChild } from '@angular/core';
 import { IconComponent } from '../../shared/ui/components/icon/icon.component';
 import { ThemeService } from '../../core/theme/theme.service';
@@ -131,7 +130,7 @@ export class CommandPaletteComponent {
          cmd('photo', 'Export image (PNG)', () => this.actions.exportImage('png'));
          cmd('image', 'Export image (SVG)', () => this.actions.exportImage('svg'));
          cmd('picture_as_pdf', 'Export image (PDF)', () => this.actions.exportImage('pdf'));
-         if (this.actions.accessMode$() === 'OWNER' && !runtimeConfig.desktop)
+         if (this.actions.canShare$())
             cmd('share', 'Share…', () => this.actions.share());
          cmd('home', 'Back to the home page', () => this.projects.select(null));
       }

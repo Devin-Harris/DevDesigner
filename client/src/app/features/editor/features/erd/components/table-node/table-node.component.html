@@ -70,7 +70,7 @@
 }
 
 @if (table$().columns.length === 0) {
-   <div class="empty">No columns yet — use +</div>
+   <div class="empty">{{ editable$() ? 'No columns yet — use +' : 'No columns yet' }}</div>
 } @else {
    @for (column of table$().columns; track column.id) {
       <div class="row" [style.height.px]="rowH" [class.uq-peer]="(uniqueHighlight$() | has: column.id)">
@@ -128,6 +128,7 @@
                type="button"
                title="Primary key"
                [class.on]="column.isPrimaryKey"
+               [disabled]="!editable$()"
                (pointerdown)="$event.stopPropagation()"
                (click)="togglePk(column)"
             >
@@ -138,6 +139,7 @@
                type="button"
                title="Not null"
                [class.on]="!column.isNullable"
+               [disabled]="!editable$()"
                (pointerdown)="$event.stopPropagation()"
                (click)="toggleNotNull(column)"
             >
@@ -193,6 +195,7 @@
                type="button"
                title="Auto increment"
                [class.on]="column.isAutoIncrement"
+               [disabled]="!editable$()"
                (pointerdown)="$event.stopPropagation()"
                (click)="toggleAuto(column)"
             >
@@ -204,6 +207,7 @@
                   type="button"
                   title="Unsigned"
                   [class.on]="!!column.isUnsigned"
+                  [disabled]="!editable$()"
                   (pointerdown)="$event.stopPropagation()"
                   (click)="toggleUnsigned(column)"
                >
@@ -217,6 +221,7 @@
             type="button"
             placement="below-end"
             title="Change type"
+            [disabled]="!editable$()"
             [ddPopoverTrigger]="typeMenu"
             (pointerdown)="$event.stopPropagation()"
          >
@@ -244,6 +249,7 @@
                type="number"
                min="1"
                title="Length"
+               [disabled]="!editable$()"
                [value]="column.dataType.length ?? 255"
                (pointerdown)="$event.stopPropagation()"
                (change)="setLength(column, $event)"

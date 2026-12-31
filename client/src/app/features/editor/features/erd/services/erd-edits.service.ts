@@ -16,6 +16,7 @@ export class ErdEdits {
    readonly addColumn = storeMember(this.store, 'addColumn');
    readonly addIndex = storeMember(this.store, 'addIndex');
    readonly canEdit$ = storeMember(this.store, 'canEdit');
+   readonly viewOnly$ = storeMember(this.store, 'viewOnly');
    readonly deleteColumn = storeMember(this.store, 'deleteColumn');
    readonly deleteIndex = storeMember(this.store, 'deleteIndex');
    readonly deleteRelationship = storeMember(this.store, 'deleteRelationship');

@@ -100,4 +100,6 @@ export interface Side {
    items: Map<string, SVGGElement>;
    /** Content that isn't a tagged table/element (connectors, sequence diagrams). */
    rest: Element[];
+   /** Place of each table, element and sequence diagram in the slide's paint order. */
+   order: Map<string, number>;
 }

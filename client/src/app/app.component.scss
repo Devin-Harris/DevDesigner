@@ -218,6 +218,14 @@
    color: var(--dd-text-muted);
 }
 
+// In place of undo/redo when the open project can only be looked at.
+.view-only-badge {
+   padding: 0 10px 0 6px;
+   font-size: 12px;
+   color: var(--dd-text-muted);
+   white-space: nowrap;
+}
+
 // ---- Presentations menu ----
 .decks-menu {
    min-width: 300px;

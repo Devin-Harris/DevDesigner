@@ -43,7 +43,7 @@
                <button
                   class="crumb-name"
                   type="button"
-                  matTooltip="Switch project · double-click to rename"
+                  [matTooltip]="'Switch project' + (editorActions.accessMode$() === 'OWNER' ? ' · double-click to rename' : '')"
                   (click)="onNameClick($event)"
                   (dblclick)="onNameDblClick()"
                >
@@ -52,26 +52,32 @@
             }
          }
          <span class="v-sep"></span>
-         <button
-            class="nav-icon"
-            type="button"
-            matTooltip="Undo (Ctrl+Z)"
-            aria-label="Undo"
-            [disabled]="!editorActions.canUndo$()"
-            (click)="undo()"
-         >
-            <dd-icon name="undo" />
-         </button>
-         <button
-            class="nav-icon"
-            type="button"
-            matTooltip="Redo (Ctrl+Shift+Z)"
-            aria-label="Redo"
-            [disabled]="!editorActions.canRedo$()"
-            (click)="redo()"
-         >
-            <dd-icon name="redo" />
-         </button>
+         @if (editorActions.viewOnly$()) {
+            <span class="view-only-badge" title="You can look around, present, copy and export, but not change this project"
+               >View only</span
+            >
+         } @else {
+            <button
+               class="nav-icon"
+               type="button"
+               matTooltip="Undo (Ctrl+Z)"
+               aria-label="Undo"
+               [disabled]="!editorActions.canUndo$()"
+               (click)="undo()"
+            >
+               <dd-icon name="undo" />
+            </button>
+            <button
+               class="nav-icon"
+               type="button"
+               matTooltip="Redo (Ctrl+Shift+Z)"
+               aria-label="Redo"
+               [disabled]="!editorActions.canRedo$()"
+               (click)="redo()"
+            >
+               <dd-icon name="redo" />
+            </button>
+         }
       </div>
 
       <div class="island right">
@@ -142,7 +148,7 @@
                <span class="count">{{ editorActions.decks$().length }}</span>
             }
          </button>
-         @if (editorActions.accessMode$() === 'OWNER' && !desktop) {
+         @if (editorActions.canShare$()) {
             <button class="nav-btn primary" type="button" (click)="share()">
                <dd-icon name="share" />
                Share
@@ -208,7 +214,7 @@
             <button class="dd-menu-item" type="button" placement="right-start" [ddPopoverTrigger]="exportMenu">
                <dd-icon name="download" />Export<span class="kbd">SQL · PNG · SVG · PDF · JSON ›</span>
             </button>
-            @if (editorActions.accessMode$() === 'OWNER' && !desktop) {
+            @if (editorActions.canShare$()) {
                <button class="dd-menu-item" type="button" (click)="share(); close()">
                   <dd-icon name="share" />Share &amp; link access
                </button>
@@ -233,7 +239,7 @@
                </button>
             </span>
          </div>
-         @if (editorActions.active$()) {
+         @if (editorActions.active$() && !editorActions.viewOnly$()) {
             <button class="dd-menu-item" type="button" (click)="toolbarPrefs.panelOpen$.set(true); close()">
                <dd-icon name="tune" />Customize toolbar…
             </button>
@@ -336,7 +342,7 @@
                <button
                   class="deck-act"
                   type="button"
-                  [title]="'Edit ' + d.name + ' on its own'"
+                  [title]="(editorActions.viewOnly$() ? 'See ' : 'Edit ') + d.name + ' on its own'"
                   (click)="editorActions.enterDeckFocus(d.name); close()"
                >
                   <dd-icon name="open_in_full" />Focus

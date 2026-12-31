@@ -551,3 +551,36 @@
 :host(.selected) .handle {
    opacity: 1;
 }
+
+// Someone who can only look: the card reads as a schema, with nothing on it to press.
+:host-context(.view-only) {
+   cursor: default;
+
+   .title,
+   .col-name {
+      cursor: default;
+   }
+
+   .chip:not(.on),
+   .handle,
+   .icon-btn.tiny,
+   .type .chev {
+      display: none;
+   }
+
+   .icon-btn.color,
+   .chip,
+   .type,
+   .title,
+   .col-name,
+   .len {
+      opacity: 1;
+      pointer-events: none;
+   }
+
+   .type,
+   .len {
+      border-color: transparent;
+      background: transparent;
+   }
+}

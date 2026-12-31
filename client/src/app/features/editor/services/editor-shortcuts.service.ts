@@ -163,7 +163,7 @@ export class EditorShortcutsService {
          }
          return;
       }
-      if (mod && event.shiftKey && !event.altKey && event.code === 'KeyE') {
+      if (mod && !event.altKey && event.code === 'KeyE') {
          // Choose an export format for the selection (or the whole project when nothing is selected).
          event.preventDefault();
          // Looked up lazily: the menu service depends on this one.

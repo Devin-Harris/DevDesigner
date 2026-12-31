@@ -48,12 +48,16 @@
 <div class="top">
    @if (s.frames$().length === 0) {
       <p class="empty">
-         No slides yet. Press <b>New slide</b> to add a blank slide, or select a frame and add it here. Only one slide
-         is shown on the canvas at a time; everything inside its frame is part of it.
+         @if (s.viewOnly$()) {
+            No slides yet.
+         } @else {
+            No slides yet. Press <b>New slide</b> to add a blank slide, or select a frame and add it here. Only one
+            slide is shown on the canvas at a time; everything inside its frame is part of it.
+         }
       </p>
    }
 
-   @if (s.frames$().length > 1) {
+   @if (s.frames$().length > 1 && !s.viewOnly$()) {
       <div class="listbar">
          <span class="muted">{{ s.selectedCount$() }} selected</span>
          <button class="link" type="button" (click)="s.slideCardDrag.selectAll()">Select all</button>
@@ -72,8 +76,8 @@
       @for (f of s.shown$(); track f.id; let i = $index) {
          <li
             class="card"
-            title="Drag to reorder · Alt-drag to duplicate"
             tabindex="-1"
+            [title]="s.viewOnly$() ? '' : 'Drag to reorder · Alt-drag to duplicate'"
             [class.on]="s.activeSlideIds$() | has: f.id"
             [class.current]="f.id === (s.shownLayout$() ? s.lastSlide$() : s.active_$())"
             [class.hidden]="!!f.slide?.hidden"

@@ -1,6 +1,7 @@
 import { computed } from '@angular/core';
 import { signalStoreFeature, type, withComputed } from '@ngrx/signals';
 import { resolveThemedElements, type SchemaModel, type SlideTheme } from '@devdesigner/shared';
+import { isSandboxId } from '../../../../../core/sandbox/sandbox-backend.service';
 import { sameItems, sameMap, sameSet } from '../../../../../shared/helpers/equality';
 import type { GroupMembers, ProjectState } from '../models/project-state.model';
 
@@ -34,6 +35,7 @@ export function withProjectDerived() {
       { state: type<ProjectState>() },
       withComputed(
          ({
+            projectId,
             schema,
             selectedTableIds,
             selectedRelationshipIds,
@@ -130,6 +132,12 @@ export function withProjectDerived() {
                groupByItem: computed(() => groupIndex().byItem),
                /** Off while a cached copy is on screen: it is never the base for a write (RP4.2). */
                canEdit: computed(() => accessMode() !== 'VIEW' && !stale()),
+               /**
+                * Someone looking at a project they can't change: editing controls are left out, not
+                * just disabled. Not while a project loads (`canEdit` is off then too), and not for
+                * the home page's showcase, which pictures the editor as its owner sees it.
+                */
+               viewOnly: computed(() => !!schema() && accessMode() === 'VIEW' && !isSandboxId(projectId() ?? '')),
                canUndo: computed(() => undoDepth() > 0),
                canRedo: computed(() => redoDepth() > 0),
             };

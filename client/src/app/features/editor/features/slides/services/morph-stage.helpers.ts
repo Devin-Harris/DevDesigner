@@ -17,9 +17,12 @@ export function parse(slide: RenderedSlide, gridId: string): Side {
    const main = root.querySelector(':scope > g') as SVGGElement | null;
    const items = new Map<string, SVGGElement>();
    const rest: Element[] = [];
+   const order = new Map<string, number>();
    if (main) {
-      for (const child of Array.from(main.children)) {
+      for (const [at, child] of Array.from(main.children).entries()) {
          const id = child.getAttribute('data-eid') ?? child.getAttribute('data-tid');
+         const tagged = id ?? child.getAttribute('data-seq');
+         if (tagged) order.set(tagged, at);
          if (id && child instanceof SVGGElement) {
             items.set(id, child);
          } else {
@@ -32,5 +35,6 @@ export function parse(slide: RenderedSlide, gridId: string): Side {
       main: main ?? (doc.createElementNS(SVG_NS, 'g') as SVGGElement),
       items,
       rest,
+      order,
    };
 }

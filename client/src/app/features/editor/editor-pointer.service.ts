@@ -192,6 +192,20 @@ export class EditorPointerService {
       this.gesture.mode = 'marquee';
    }
 
+   /**
+    * Focus mode: a press beside the slide. The canvas under it stays locked, but it still
+    * counts as clicking away: an open editor is committed and the selection is dropped.
+    */
+   onFocusDimDown(event: PointerEvent): void {
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.button !== 0) return;
+      // The press is swallowed, so the focused editor wouldn't blur (and save) on its own.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      if (this.grids.editingCell()) this.grids.endEdit();
+      if (!PointerGestureService.additive(event)) this.store.clearSelection();
+   }
+
    // --- global pointer + keyboard ---
 
    /**

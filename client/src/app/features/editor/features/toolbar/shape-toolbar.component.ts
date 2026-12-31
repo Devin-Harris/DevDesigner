@@ -12,7 +12,7 @@ import {
    output,
    signal,
 } from '@angular/core';
-import { DEFAULT_FRAME_PRESET, FRAME_PRESETS } from '../../shared/constants/frame-presets';
+import { DEFAULT_FRAME_PRESET, FRAME_PRESETS, framePreset } from '../../shared/constants/frame-presets';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { IconComponent } from '../../../../shared/ui/components/icon/icon.component';
 import { PopoverTriggerDirective } from '../../../../shared/ui/directives/popover-trigger.directive';
@@ -21,6 +21,9 @@ import { EditorToolService } from '../../services/editor-tool.service';
 import type { EditorTool } from '../../models/editor-tool.model';
 import { DockToolId, ToolbarPrefsService } from '../../services/toolbar-prefs.service';
 import type { AlignAction, ExportImageFormat } from '../../models/toolbar-actions';
+
+/** What the dock offers someone who can only look (besides Select). */
+const VIEWER_TOOLS: readonly DockToolId[] = ['hand', 'laser'];
 
 /** Default corner radius (px) applied when the rounded-rectangle variant is picked. */
 const ROUNDED_RADIUS = 12;
@@ -120,6 +123,8 @@ export class ShapeToolbarComponent {
 
    readonly tool$ = input.required<EditorTool>({ alias: 'tool' });
    readonly disabled$ = input<boolean>(false, { alias: 'disabled' });
+   /** Someone looking at a project they can't edit: only the tools for looking around show. */
+   readonly viewOnly$ = input<boolean>(false, { alias: 'viewOnly' });
    readonly zoomLabel$ = input<string>('100%', { alias: 'zoomLabel' });
    readonly saveLabel$ = input<string>('', { alias: 'saveLabel' });
    readonly gridSnap$ = input<boolean>(false, { alias: 'gridSnap' });
@@ -141,7 +146,11 @@ export class ShapeToolbarComponent {
 
    /** The aspect-ratio preset new frames are drawn with (two-way bound to the editor). */
    readonly framePreset$ = model<string>(DEFAULT_FRAME_PRESET, { alias: 'framePreset' });
-   protected readonly framePresets = FRAME_PRESETS;
+   /** The default (free-form) first, then the page sizes. */
+   protected readonly framePresets = [
+      framePreset(DEFAULT_FRAME_PRESET),
+      ...FRAME_PRESETS.filter((p) => p.id !== DEFAULT_FRAME_PRESET),
+   ];
 
    readonly toolChange = output<EditorTool>();
    readonly undo = output<void>();
@@ -182,7 +191,9 @@ export class ShapeToolbarComponent {
 
    /** Dock customization (which tools show, in what order). */
    protected readonly prefs = inject(ToolbarPrefsService);
-   protected readonly dockTools$ = this.prefs.visibleTools;
+   protected readonly dockTools$ = computed<readonly DockToolId[]>(() =>
+      this.viewOnly$() ? VIEWER_TOOLS : this.prefs.visibleTools()
+   );
 
    /**
     * Which rectangle variant was last chosen — sharp (0) or rounded (>0) — so the

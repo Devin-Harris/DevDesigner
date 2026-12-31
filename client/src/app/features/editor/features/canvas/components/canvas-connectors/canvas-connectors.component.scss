@@ -89,3 +89,8 @@
    stroke-dasharray: 5 4;
    pointer-events: none;
 }
+
+// Someone who can only look: a selected line is highlighted, with no grips to drag.
+:host-context(.view-only) :is(.seg, .endpoint) {
+   display: none;
+}

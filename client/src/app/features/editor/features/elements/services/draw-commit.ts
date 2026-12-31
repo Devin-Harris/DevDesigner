@@ -103,10 +103,14 @@ export class DrawCommit {
       }
       if (draft.type === 'frame') {
          const preset = framePreset(this.host.tools.drawFramePreset());
-         if (width < 40 || height < 40) {
+         // Only a click (or a tiny slip of the pointer) places the stock size: a thin drag is kept.
+         const zoom = this.host.store.viewport().zoom;
+         if (width * zoom <= 8 && height * zoom <= 8) {
             width = preset.width;
             height = preset.height;
          }
+         width = Math.max(width, 8);
+         height = Math.max(height, 8);
          const count = this.host.store.elements().filter((e) => e.type === 'frame').length;
          scrollable = this.host.tools.scrollFrame() || undefined;
          text = text || `${scrollable ? 'Scrollable' : 'Frame'} ${count + 1}`;
@@ -127,7 +131,6 @@ export class DrawCommit {
          opacity: draft.opacity,
          strokeOpacity: draft.strokeOpacity,
          fillOpacity: draft.fillOpacity,
-         zIndex: draft.zIndex,
          cornerRadius: draft.cornerRadius,
          points,
          text,

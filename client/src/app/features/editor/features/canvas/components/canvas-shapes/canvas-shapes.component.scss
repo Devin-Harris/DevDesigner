@@ -240,3 +240,14 @@
 .corner-radius-grip:hover {
    fill: var(--dd-primary);
 }
+
+// Someone who can only look: a selection is outlined, with no grips to drag.
+:host-context(.view-only) .selection {
+   .handle,
+   .edge,
+   .bend,
+   .rotate,
+   .rotate-stem {
+      display: none;
+   }
+}

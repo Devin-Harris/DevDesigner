@@ -24,6 +24,11 @@ export class DeckPanelsService {
       this.host = host;
    }
 
+   /** Width of the settings panel; 0 for someone who can only look (it has nothing but controls). */
+   private readonly settingsWidth$ = computed(() =>
+      this.store.viewOnly() ? 0 : this.deckFocus.settingsFolded$() ? PANEL_FOLDED_W : PANEL_SETTINGS_W
+   );
+
    /**
     * The panels are part of the frame's world: laid out in world units (width fixed,
     * height = the frame's) and scaled by the zoom with a CSS transform, so they keep
@@ -42,7 +47,7 @@ export class DeckPanelsService {
       const pad = Math.max(PANEL_PAD, PANEL_MIN_PAD_PX / zoom);
       const frames = this.store.slideFrames();
       const shown = this.store.shownByPresentation();
-      const settingsW = this.deckFocus.settingsFolded$() ? PANEL_FOLDED_W : PANEL_SETTINGS_W;
+      const settingsW = this.settingsWidth$();
       return this.store.presentations().flatMap((name) => {
          const f = frames.find((fr) => fr.id === shown.get(name));
          if (!f) return [];
@@ -54,7 +59,7 @@ export class DeckPanelsService {
                box: {
                   x0: f.x - gap - PANEL_LIST_W - pad,
                   y0: y0 - pad,
-                  x1: f.x + f.width + gap + settingsW + pad,
+                  x1: f.x + f.width + (settingsW ? gap + settingsW : 0) + pad,
                   y1: y1 + pad,
                },
             },
@@ -67,7 +72,7 @@ export class DeckPanelsService {
       const gap = PANEL_GAP;
       const frames = this.store.slideFrames();
       const shown = this.store.shownByPresentation();
-      const folded = this.deckFocus.settingsFolded$();
+      const settingsW = this.settingsWidth$();
       return this.store.presentations().flatMap((name) => {
          const frame = frames.find((f) => f.id === shown.get(name));
          if (!frame) {
@@ -83,9 +88,9 @@ export class DeckPanelsService {
             scale: v.zoom,
          };
          const settings = {
-            left: (frame.x + frame.width + gap) * v.zoom + v.x,
+            left: (frame.x + frame.width + (settingsW ? gap : 0)) * v.zoom + v.x,
             top,
-            width: folded ? PANEL_FOLDED_W : PANEL_SETTINGS_W,
+            width: settingsW,
             height,
             scale: v.zoom,
          };

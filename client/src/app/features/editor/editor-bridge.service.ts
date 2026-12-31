@@ -7,12 +7,14 @@ import { FollowService } from './features/collaboration/services/follow.service'
 import { EditorViewportService } from './services/editor-viewport.service';
 import { EditorExportService } from './features/export/services/editor-export.service';
 import { EditorShortcutsService } from './services/editor-shortcuts.service';
-import { DestroyRef, computed, inject, Injectable, effect } from '@angular/core';
+import { DestroyRef, computed, inject, Injectable, effect, untracked } from '@angular/core';
+import { Router } from '@angular/router';
 import type { CanvasItemRef } from '../../core/editor-bridge/editor-actions.service';
 import { MatDialog } from '@angular/material/dialog';
 import { presentationOf, presentationSlides } from '@devdesigner/shared';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { type DeckSummary, EditorActionsService } from '../../core/editor-bridge/editor-actions.service';
+import { SyncService } from '../../core/sync/sync.service';
 import { ProjectStore } from './state/project/project.store';
 import type { EditorTool } from './models/editor-tool.model';
 /**
@@ -35,6 +37,18 @@ export class EditorBridgeService {
    private readonly deckFocus = inject(DeckFocusService);
    private readonly follow = inject(FollowService);
    private readonly tools = inject(EditorToolService);
+   private readonly sync = inject(SyncService);
+   private readonly router = inject(Router);
+
+   /**
+    * Share links live on the server that hosts the project, and only a signed-in browser may
+    * manage them (not the API token the desktop app syncs with). So on desktop only a project
+    * on a server can be shared, from its page there.
+    */
+   private readonly sharePage$ = computed(() => this.sync.webUrls$().get(this.store.projectId() ?? '') ?? null);
+   readonly canShare$ = computed(
+      () => this.store.accessMode() === 'OWNER' && (!this.sync.enabled || this.sharePage$() !== null)
+   );
 
    constructor() {
       // Join / re-join the realtime room whenever the loaded project changes.
@@ -53,6 +67,17 @@ export class EditorBridgeService {
          const relationshipIds = this.store.selectedRelationshipIds();
          this.realtime.sendSelection(tableIds, relationshipIds);
       });
+      // `?share=1` (the desktop app's Share) opens the project with its share dialog, once.
+      effect(() => {
+         if (!this.store.projectId() || !this.canShare$()) return;
+         untracked(() => {
+            const url = this.router.parseUrl(this.router.url);
+            if (!url.queryParamMap.has('share')) return;
+            delete url.queryParams['share'];
+            void this.router.navigateByUrl(url, { replaceUrl: true });
+            void this.openShare();
+         });
+      });
       this.realtime.setMutationSink(this.store);
       this.destroyRef.onDestroy(() => {
          this.realtime.disconnect();
@@ -64,7 +89,7 @@ export class EditorBridgeService {
          exportSql: () => void this.exporter.openSqlExport(),
          exportImage: (format) => void this.exporter.onExportImage(format),
          exportFramesPdf: () => void this.exporter.exportAllFramesPdf(),
-         exportSlidesPdf: () => void this.exporter.exportAllSlidesPdf(),
+         exportSlidesPdf: (name) => void this.exporter.exportAllSlidesPdf(name),
          exportSelectionFile: () => void this.exporter.exportSelectionFile(),
          importFile: (file) => this.placement.importProjectFile(file),
          deleteSelection: () => this.shortcuts.deleteSelection(),
@@ -98,7 +123,9 @@ export class EditorBridgeService {
          following: this.follow.followingId,
          projectId: this.store.projectId,
          accessMode: this.store.accessMode,
+         canShare: this.canShare$,
          canEdit: this.store.canEdit,
+         viewOnly: this.store.viewOnly,
          canUndo: this.store.canUndo,
          canRedo: this.store.canRedo,
       });
@@ -108,7 +135,12 @@ export class EditorBridgeService {
    /** Open the owner share dialog (create/list/revoke VIEW/EDIT links). */
    async openShare(): Promise<void> {
       const projectId = this.store.projectId();
-      if (!projectId || this.store.accessMode() !== 'OWNER') {
+      if (!projectId || !this.canShare$()) {
+         return;
+      }
+      if (this.sync.enabled) {
+         // Opens in the default browser (the desktop window hands outside pages over).
+         window.open(`${this.sharePage$()}?share=1`, '_blank', 'noopener');
          return;
       }
       const { ShareDialogComponent } = await import('./features/share-dialog/share-dialog.component');
@@ -195,7 +227,7 @@ export class EditorBridgeService {
    /** The export menu offers plain frames apart from the selected presentation's slides. */
    private readonly hasPlainFrames$ = computed(() => this.store.elements().some((e) => e.type === 'frame' && !e.slide));
 
-   private readonly hasSelection$ = computed(
+   readonly hasSelection$ = computed(
       () =>
          this.store.selectedTableIds().length > 0 ||
          this.store.selectedElementIds().length > 0 ||

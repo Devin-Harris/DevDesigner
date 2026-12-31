@@ -95,7 +95,9 @@ export class AlignService {
    readonly canDistribute$ = computed(() => this.store.canEdit() && this.canvasView.alignUnitCount() >= 3);
 
    /** True when an align action would target the surrounding container. */
-   readonly alignToContainer$ = computed(() => this.canvasView.alignUnitCount() === 1 && !!this.alignContainer());
+   readonly alignToContainer$ = computed(
+      () => !this.store.viewOnly() && this.canvasView.alignUnitCount() === 1 && !!this.alignContainer()
+   );
 
    // --- alignment ---
 

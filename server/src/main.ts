@@ -11,6 +11,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import { guestCookieMiddleware } from './identity/auth/guest-id';
 import { REQUEST_ID_HEADER } from './platform/http/request-context';
+import { appPageRedirect } from './platform/http/app-page-redirect';
 import { desktopClientMiddleware } from './platform/http/desktop-client';
 import { configureDesktopHosts, desktopHostMiddleware } from './platform/http/desktop-host';
 import { DB_ADMIN_PATH, dbAdminProxy } from './platform/http/db-admin-proxy';
@@ -87,6 +88,8 @@ async function bootstrap(): Promise<void> {
   if (clientDir) {
     app.use(compressResponses());
     app.use(desktopClientMiddleware(clientDir));
+  } else {
+    app.use(appPageRedirect(config.get<string>('PUBLIC_APP_URL', 'http://localhost:4242')));
   }
   // Security headers (security S4.1). The API only serves JSON and media, so its CSP
   // denies everything and forbids framing. Media is embedded by the client from

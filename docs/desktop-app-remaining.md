@@ -39,7 +39,7 @@ Status as of 2026-11-18. Phases 0–4 and remote-backed sync (3b) are merged to 
 - **Open Recent:** not tested end to end, only the route's 404 check.
 - **Client bundle:** about 8 kB over the 1.1 MB warning budget (the error limit is 1.2 MB). Lazy-load the sync/compare UI, which is desktop-only.
 - **Offline help:** guides are hidden on desktop. They could come back as a bundled Help → Guides item.
-- **Share links:** hidden on desktop. For remote-backed projects, offer "Open on server / copy share link".
+- **Share links:** Share opens a synced project on its server in the browser, with the share dialog open. Making links inside the app would need an API token permission for it (the server refuses share links to tokens on purpose).
 - **Tray icon:** not added and not needed so far.
 - **Settings page:** there's nowhere for desktop preferences (update behaviour such as "ask" vs "install on quit", the data folder, backups to keep). Today these are menu items or hard-coded.
 - **Crash reports:** dumps stay local. An opt-in "send report" isn't built, which matches the telemetry-off decision.

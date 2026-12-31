@@ -34,6 +34,7 @@ import { type RotatedBox, elementBox, tableBox } from '../../../helpers/element-
 import type { RenderedSlide, SlideItem } from './slide-render.service';
 import { type Walk, outlineAngle } from '../helpers/morph/morph-geometry.helper';
 import { type CharMove } from '../helpers/morph/morph-text.helper';
+import type { StackedPair, StackedSingle } from '../helpers/morph/morph-stack.helper';
 import { GRID_ID, parse } from './morph-stage.helpers';
 import { MorphStageBlend } from './morph-stage-blend';
 import { MorphStageFrame } from './morph-stage-frame';
@@ -79,14 +80,19 @@ export class MorphStage {
    /** What the code and grid morph builders read from this stage (live: set in the constructor). */
    readonly ctx = this.context();
    readonly liveRels: RelationshipModel[] = [];
+   /** What each morphing object covers and is covered by on its two slides (by slide-B id). */
+   readonly stackedPairs: StackedPair[] = [];
    /**
-    * Objects on only one slide, with their slide's stacking order: each frame they are
+    * Objects on only one slide, with their place in its paint order: each frame they are
     * slotted into the live layer between the morphing objects, so an object on top
     * on its slide stays on top during the transition (not under every morphing one).
     */
-   readonly stackZ = new Map<SVGGElement, { side: 'a' | 'b'; z: number }>();
+   readonly stackedSingles: Array<StackedSingle<SVGGElement>> = [];
    readonly outgoing: SVGGElement[] = [];
    readonly incoming: SVGGElement[] = [];
+   /** Sequence diagrams on only one slide: they fade like the rest of their slide. */
+   readonly seqOut: SVGGElement[] = [];
+   readonly seqIn: SVGGElement[] = [];
    /** Unpaired objects set to "no transition": they switch instantly instead of fading. */
    readonly cutOut = new Set<SVGGElement>();
    readonly cutIn = new Set<SVGGElement>();
@@ -97,7 +103,8 @@ export class MorphStage {
    /** Text pairs drawn glyph by glyph (by slide-B id) instead of through the live scene. */
    readonly glyphIds = new Set<string>();
    readonly chars: CharMove[] = [];
-   charLayer: SVGGElement | null = null;
+   /** The glyphs of each morphing object (by slide-B id), stacked right above it. */
+   readonly glyphLayers = new Map<string, SVGGElement>();
    /** Hidden static copies of changed text, kept only so their glyphs can be measured. */
    measure: SVGGElement | null = null;
    lastT = 0;
@@ -374,6 +381,17 @@ export class MorphStage {
          }
          return g;
       };
+      /** An object on one slide only, drawn where it is and stacked as on its slide. */
+      const oneSlide = (side: Side, id: string, el: Element, into: SVGGElement[]): SVGGElement => {
+         // An extra group around the shell takes the slide-level motion (slide / zoom).
+         const inner = shell(side);
+         inner.appendChild(document.importNode(el, true));
+         const g = document.createElementNS(SVG_NS, 'g') as SVGGElement;
+         g.appendChild(inner);
+         into.push(g);
+         this.stackedSingles.push({ node: g, side: side === a ? 'a' : 'b', at: side.order.get(id) ?? 0 });
+         return g;
+      };
       const buildRest = (side: Side, live: Set<string>, liveSeq: Set<string>, target: SVGGElement): void => {
          const s = shell(side);
          for (const el of side.rest) {
@@ -382,7 +400,8 @@ export class MorphStage {
                continue;
             }
             const sid = el.getAttribute('data-seq');
-            if (sid && liveSeq.has(sid)) {
+            if (sid) {
+               if (!liveSeq.has(sid)) oneSlide(side, sid, el, side === a ? this.seqOut : this.seqIn);
                continue;
             }
             s.appendChild(document.importNode(el, true));
@@ -404,17 +423,7 @@ export class MorphStage {
             if (matchedIds.has(item.id)) {
                continue;
             }
-            // An extra group around the shell takes the slide-level motion (slide / zoom).
-            const inner = shell(side);
-            inner.appendChild(document.importNode(side.items.get(item.id)!, true));
-            const g = document.createElementNS(SVG_NS, 'g') as SVGGElement;
-            g.appendChild(inner);
-            svg.appendChild(g);
-            into.push(g);
-            // Arrows and lines too: one pointing into a morphing grid/table must stay above it.
-            if (item.element && item.element.type !== 'frame') {
-               this.stackZ.set(g, { side: into === this.outgoing ? 'a' : 'b', z: item.element.zIndex });
-            }
+            const g = oneSlide(side, item.id, side.items.get(item.id)!, into);
             // The earlier slide's "out" tag (its "in" tag when playing backwards) says cut.
             const early = into === this.outgoing ? !this.reversed : this.reversed;
             const key = early ? item.element?.morphOut : item.element?.morphIn;
@@ -423,6 +432,13 @@ export class MorphStage {
       };
       onlyHere(a, fromItems, matchedA, this.outgoing);
       onlyHere(b, toItems, matchedB, this.incoming);
+      for (const p of [...this.elementPairs, ...this.tablePairs, ...this.seqPairs]) {
+         this.stackedPairs.push({
+            key: p.b.id,
+            a: a.order.get(p.a.id) ?? 0,
+            b: b.order.get(p.b.id) ?? 0,
+         });
+      }
 
       // Changed text keeps hidden static copies so its glyph positions can be measured.
       const textPairs = this.textPairs();
@@ -529,7 +545,6 @@ export class MorphStage {
    }
 
    dispose(): void {
-      this.charLayer?.remove();
       this.svg.remove();
    }
 

@@ -475,3 +475,8 @@
    pointer-events: none;
    z-index: 7;
 }
+
+// Someone who can only look: parts can be selected, not moved or renamed.
+:host-context(.view-only) :is(.seq-title, .seq-box, .ll-head, .msg-label, .break-label) {
+   cursor: default;
+}

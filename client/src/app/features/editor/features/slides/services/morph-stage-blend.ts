@@ -8,6 +8,7 @@ import {
 import { type SequenceBox, sequenceBounds } from '../../../helpers/diagram-svg.helper';
 import { TRAVEL, fadeIn, fadeOut, isStockHeader, lerp, mixOptionalColor } from '../helpers/morph/morph-geometry.helper';
 import { type Glyph, matchGlyphs, readGlyphs } from '../helpers/morph/morph-text.helper';
+import { stackMorph } from '../helpers/morph/morph-stack.helper';
 import { MAX_CHAR_MORPH } from './morph-stage.helpers';
 import type { MorphStage } from './morph-stage';
 
@@ -81,7 +82,12 @@ export class MorphStageBlend {
       } catch {
          /* measure with whatever font is available */
       }
-      const layer = document.createElementNS(SVG_NS, 'g') as SVGGElement;
+      /** Where the glyphs of the object with this slide-B id go. */
+      const layerOf = (id: string): SVGGElement => {
+         const layer = this.host.glyphLayers.get(id) ?? (document.createElementNS(SVG_NS, 'g') as SVGGElement);
+         this.host.glyphLayers.set(id, layer);
+         return layer;
+      };
       const read = (find: () => [SVGTextElement | null, SVGTextElement | null]): [Glyph[], Glyph[]] | null => {
          let ga: Glyph[] | null = null;
          let gb: Glyph[] | null = null;
@@ -104,7 +110,7 @@ export class MorphStageBlend {
             return [find('a', p.a.id), find('b', p.b.id)];
          });
          if (glyphs) {
-            this.addGlyphMoves(layer, glyphs[0], glyphs[1], this.host.byFor(p));
+            this.addGlyphMoves(layerOf(p.b.id), glyphs[0], glyphs[1], this.host.byFor(p));
             this.host.glyphIds.add(p.b.id);
          }
       }
@@ -115,7 +121,7 @@ export class MorphStageBlend {
             if (!glyphs) {
                continue; // stays a cross-fade
             }
-            this.addGlyphMoves(layer, glyphs[0], glyphs[1], this.host.byFor(gm.pair));
+            this.addGlyphMoves(layerOf(gm.pair.b.id), glyphs[0], glyphs[1], this.host.byFor(gm.pair));
             c.a.remove();
             c.b.remove();
          }
@@ -133,7 +139,7 @@ export class MorphStageBlend {
          if (!glyphs) {
             continue;
          }
-         this.addGlyphMoves(layer, glyphs[0], glyphs[1]);
+         this.addGlyphMoves(layerOf(job.pair.b.id), glyphs[0], glyphs[1]);
          (job.kind === 'title'
             ? this.host.hideTitle
             : job.kind === 'lifeline'
@@ -143,63 +149,31 @@ export class MorphStageBlend {
       }
       measure?.remove();
       this.host.measure = null;
-      if (this.host.chars.length) {
-         this.host.svg.appendChild(layer);
-         this.host.charLayer = layer;
-      }
       this.host.update(this.host.lastT);
    }
 
    /**
-    * Slot one-slide objects and code/grid line layers into the live layer by stacking
-    * order (the incoming slide's, with outgoing objects placed just above the morphing
-    * object that sat under them on their slide).
+    * Put the live layer in stacking order: each morphing object with the layers drawn on
+    * it (code lines, cell text, glyphs), and the one-slide objects slotted in between.
     */
    restack(): void {
-      const pairs = this.host.elementPairs.filter((p) => p.a.element && p.b.element);
-      if (!pairs.length) return;
-      const zB = new Map<string, number>();
-      for (const p of pairs) {
-         zB.set(p.a.id, p.b.element!.zIndex);
-         zB.set(p.b.id, p.b.element!.zIndex);
+      const { live, stackedPairs, stackedSingles, codes, grids, glyphLayers } = this.host;
+      const nodes = new Map<string, Element[]>(stackedPairs.map((p) => [p.key, []]));
+      const ungrouped: Element[] = [];
+      for (const ch of Array.from(live.children)) {
+         const id = ch.getAttribute('data-eid') ?? ch.getAttribute('data-tid') ?? ch.getAttribute('data-seq');
+         // A grid can be drawn as several pieces, with ids that start with its own.
+         const key = id && (nodes.has(id) ? id : grids.find((g) => id.startsWith(g.pair.b.id))?.pair.b.id);
+         // Relationship lines have no place of their own: they run under everything.
+         (key ? nodes.get(key)! : ungrouped).push(ch);
       }
-      const byA = pairs.map((p) => ({ a: p.a.element!.zIndex, b: p.b.element!.zIndex })).sort((x, y) => x.a - y.a);
-      const toB = (z: number): number => {
-         let out = -Infinity;
-         for (const q of byA) if (q.a < z) out = q.b + 0.25;
-         return out;
-      };
-      const extra: Array<{ node: SVGGElement; z: number }> = [];
-      for (const [node, st] of this.host.stackZ) extra.push({ node, z: st.side === 'b' ? st.z : toB(st.z) });
-      for (const c of [...this.host.codes, ...this.host.grids]) {
-         extra.push({ node: c.layer, z: c.pair.b.element!.zIndex + 0.5 });
-      }
-      if (!extra.length) return;
-      const slots = Array.from(this.host.live.children).flatMap((ch) => {
-         const id = ch.getAttribute('data-eid');
-         const z = id ? zB.get(id) : undefined;
-         return z === undefined ? [] : [{ ch, z }];
-      });
-      extra.sort((x, y) => x.z - y.z);
-      if (!slots.length) {
-         // Nothing live to slot between (e.g. every pair is glyph-morphed text): the extras
-         // were detached when the live layer was rebuilt, so put them back above it in
-         // stacking order, or they'd vanish mid-morph and pop in at the end.
-         let prev: Element = this.host.live;
-         for (const e of extra) {
-            prev.after(e.node);
-            prev = e.node;
-         }
-         return;
-      }
-      for (const e of extra) {
-         const next = slots.find((sl) => sl.z > e.z);
-         if (next) next.ch.before(e.node);
-         else slots[slots.length - 1].ch.after(e.node);
-         // Later extras with the same z go above this one.
-         slots.push({ ch: e.node, z: e.z });
-         slots.sort((x, y) => x.z - y.z);
-      }
+      for (const c of [...codes, ...grids]) nodes.get(c.pair.b.id)?.push(c.layer);
+      for (const [key, layer] of glyphLayers) nodes.get(key)?.push(layer);
+      const layers = stackMorph(stackedPairs, stackedSingles, this.host.lastT, this.host.reversed);
+      live.replaceChildren(
+         ...ungrouped,
+         ...layers.flatMap((l): Element[] => ('pair' in l ? nodes.get(l.pair)! : [l.node]))
+      );
    }
 
    /**
@@ -210,8 +184,18 @@ export class MorphStageBlend {
       const W = this.host.to.width;
       const H = this.host.to.height;
       const forward = !this.host.reversed;
-      const sideA: SVGGElement[] = [this.host.bgA as SVGGElement, this.host.restA, ...this.host.outgoing];
-      const sideB: SVGGElement[] = [this.host.bgB as SVGGElement, this.host.restB, ...this.host.incoming];
+      const sideA: SVGGElement[] = [
+         this.host.bgA as SVGGElement,
+         this.host.restA,
+         ...this.host.seqOut,
+         ...this.host.outgoing,
+      ];
+      const sideB: SVGGElement[] = [
+         this.host.bgB as SVGGElement,
+         this.host.restB,
+         ...this.host.seqIn,
+         ...this.host.incoming,
+      ];
       const set = (els: SVGGElement[], opacity: (g: SVGGElement) => number, transform: string | null): void => {
          for (const g of els) {
             g.setAttribute('opacity', String(opacity(g)));
@@ -242,8 +226,8 @@ export class MorphStageBlend {
       // fade (and morph)
       set([this.host.bgA as SVGGElement], () => 1, null);
       set([this.host.bgB as SVGGElement], () => fadeIn(t), null);
-      set([this.host.restA], () => fadeOut(t), null);
-      set([this.host.restB], () => fadeIn(t), null);
+      set([this.host.restA, ...this.host.seqOut], () => fadeOut(t), null);
+      set([this.host.restB, ...this.host.seqIn], () => fadeIn(t), null);
       set(this.host.outgoing, (g) => (this.host.cutOut.has(g) ? (t > 0 ? 0 : 1) : 1 - t), null);
       set(this.host.incoming, (g) => (this.host.cutIn.has(g) ? (t > 0 ? 1 : 0) : t), null);
    }

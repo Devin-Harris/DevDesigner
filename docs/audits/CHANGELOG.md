@@ -748,3 +748,15 @@ Numbers and checks are in [09-desktop-and-canvas-performance.md](09-desktop-and-
 ### Not done
 - RD7: a new desktop release.
 - `perf/canvas-overview` stays unmerged. The audit says when to pick it up again.
+
+---
+
+## Bug fixes: slides, frames and sharing (2026-12-30)
+
+- **Ctrl+E on a presentation** now offers "All slides (PDF pages)" first. It appears when a slide, or something on one, is selected, and when nothing is.
+- **Drawing a frame follows the drag.** The Frame tool started on A4 landscape, which forced its proportions on every drag. It now starts free-form, and page sizes are still in the tool's menu. A small frame also keeps the size it was drawn at.
+- **Morph stacking is the same in both directions.** Objects that share a layer number swapped places when going back a slide. The order now comes from how each slide is painted (`morph-stack.helper.ts`), and going back is the exact mirror of going forward. New shapes also no longer reuse a layer number that is taken.
+- **Focus mode:** clicking outside the slide clears the selection.
+- **Sharing a synced project from the desktop app** opens the project on its server in the browser, with the share dialog open (`?share=1`). The app syncs with an API token, and the server refuses to manage share links with one (RS1.4), so it can't be done inside the app. Projects that are only on this computer show no Share button.
+  - The app only knows the server's API address. Where the web app has an address of its own, the API server now sends `/projects/<id>` on to `PUBLIC_APP_URL` (`app-page-redirect.ts`). This also fixes the "open on server" link. The server has to be deployed for both.
+- **View-only links show no editing controls** (`store.viewOnly`). Viewers keep Select, Hand, Laser, zoom, minimap, presenting, export, copying code, and a table's indexes, SQL and details. A "View only" label replaces undo and redo.

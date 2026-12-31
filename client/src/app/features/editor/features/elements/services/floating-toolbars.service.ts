@@ -33,7 +33,8 @@ export class FloatingToolbarsService {
       }
       const idSet = new Set(ids);
       const els = this.store.elements().filter((e) => idSet.has(e.id));
-      if (!els.length) {
+      // It styles things; a viewer only gets the one thing it offers them, copying code.
+      if (!els.length || (this.store.viewOnly() && (els.length > 1 || els[0].type !== 'code'))) {
          return null;
       }
       let minX = Infinity;
@@ -138,7 +139,7 @@ export class FloatingToolbarsService {
    /** Placement for the floating contextual bar over the selected sequence message. */
    readonly sequenceMessageToolbar$ = computed(() => {
       const m = this.store.selectedMessage();
-      if (!m) {
+      if (!m || this.store.viewOnly()) {
          return null;
       }
       const d = this.store.sequenceDiagrams().find((x) => x.id === m.diagramId);
@@ -168,7 +169,7 @@ export class FloatingToolbarsService {
    /** Placement for the floating participant (lifeline) toolbar, above its header. */
    readonly sequenceParticipantToolbar$ = computed(() => {
       const l = this.store.selectedLifeline();
-      if (!l) {
+      if (!l || this.store.viewOnly()) {
          return null;
       }
       const d = this.store.sequenceDiagrams().find((x) => x.id === l.diagramId);
@@ -182,7 +183,7 @@ export class FloatingToolbarsService {
    /** Screen anchor (top-center of the box) for the selected sequence diagram's toolbar. */
    readonly sequenceDiagramToolbar$ = computed(() => {
       const d = this.store.selectedDiagram();
-      if (!d || this.store.selectedLifeline() || this.store.selectedMessage()) {
+      if (!d || this.store.viewOnly() || this.store.selectedLifeline() || this.store.selectedMessage()) {
          return null;
       }
       const r = sequenceDiagramRect(d, this.store.lifelines(), this.store.sequenceMessages());
