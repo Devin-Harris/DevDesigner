@@ -11,14 +11,11 @@ import {
    planAnimations,
    slideAnimations,
    slideMorphKey,
-   type AnimationPlan,
    type CanvasElementModel,
-   type MorphItem,
    type LifelineModel,
    type RelationshipModel,
    type SequenceDiagramModel,
    type SequenceMessageModel,
-   type SlideTransition,
    type TableModel,
    layoutOf,
    masterOf,
@@ -40,10 +37,26 @@ import { FramePictureIndex } from '../../../helpers/frame-picture.helper';
 import { buildDiagramSvg } from '../../../helpers/diagram-svg.helper';
 import { frameScrollExtents, overflows } from '../../../helpers/render';
 import { imageView } from '../../../helpers/render';
-import type { ImageView } from '../../../models/shape-view.model';
 import { embedFonts } from '../../../helpers/font-embed.helper';
 import { cssAttr } from '../helpers/css-attr';
 import { frameName, pictureOnly } from './slide-picture';
+import type {
+   RenderedSlide,
+   SlideDrawing,
+   SlideItem,
+   SlideMedia,
+   SlideRenderOptions,
+   SlideScroll,
+} from '../models/rendered-slide.model';
+
+export type {
+   RenderedSlide,
+   SlideDrawing,
+   SlideItem,
+   SlideMedia,
+   SlideRenderOptions,
+   SlideScroll,
+} from '../models/rendered-slide.model';
 
 /** A grid's cell text in reading order, for morph matching (its `text` is JSON). */
 function gridCellsText(text: string | undefined): string {
@@ -109,107 +122,15 @@ export function hideParagraphs(svg: string, hidden: ReadonlySet<string>): string
    return new XMLSerializer().serializeToString(doc.documentElement);
 }
 
-/** An element or table that appears on a slide, in slide-local coordinates. */
-export interface SlideItem extends MorphItem {
-   /** Matches the `data-eid` / `data-tid` tag on the item's group in the slide SVG. */
-   id: string;
-   /** Rotation in radians (0 for tables). */
-   angle: number;
-   /** The source model (world coordinates), used to re-draw the item mid-morph. */
-   element?: CanvasElementModel;
-   table?: TableModel;
-}
-
-/** One slide, rendered to a self-contained vector image plus what a morph needs. */
-export interface RenderedSlide {
-   /** The frame this slide shows. */
-   id: string;
-   name: string;
-   width: number;
-   height: number;
-   /** Top-left of the frame in canvas world coordinates (for mapping lasers). */
-   originX: number;
-   originY: number;
-   /** The slide with every object shown (thumbnails, export). */
-   svg: string;
-   /**
-    * Animation groups on the slide (0 = none). Step 0 is the slide before anything has
-    * played, step k the state after the k-th group; when the first group has no click it
-    * plays by itself as soon as the slide appears.
-    */
-   maxStep: number;
-   /** One SVG per step 0..maxStep; empty when there are no animations. */
-   stepSvgs: string[];
-   /**
-    * `mixSvgs[k]` (k >= 1) shows everything visible before OR after group k, the picture
-    * the changing objects are animated on while moving from step k-1 to k.
-    */
-   mixSvgs: string[];
-   /** Ids hidden at each step (index = step). */
-   hiddenByStep: ReadonlyArray<ReadonlySet<string>>;
-   plan: AnimationPlan;
-   /** relationship id -> its two tables, so connectors follow their tables' animations. */
-   relationshipEnds: ReadonlyMap<string, [string, string]>;
-   background: string;
-   /** The slide's own fill (what its items' colors are kept readable against). */
-   pageColor?: string;
-   notes: string;
-   /** The transition into this slide. */
-   transition: SlideTransition;
-   /** GIFs and videos on the slide, played live over the slide picture while presenting. */
-   media: SlideMedia[];
-   /** Scrollable frames whose content overflows, scrolled live over the slide picture while presenting. */
-   scrolls: SlideScroll[];
-   /** The slide without those frames' content: the fixed backdrop each scroll box shows behind its content. */
-   scrollUnder?: string;
-   items: SlideItem[];
-   /** Relationships and image data the slide draws with (for live morph rendering). */
+/** One slide to draw, with what the slides of its drawing share. */
+interface SlideJob {
+   frame: CanvasElementModel;
+   at: number;
+   content: ReturnType<FramePictureIndex['contentFor']>;
+   index: FramePictureIndex;
    relationships: readonly RelationshipModel[];
-   /** Sequence diagrams that overlap the slide (world coordinates). */
-   sequences: {
-      diagrams: SequenceDiagramModel[];
-      lifelines: LifelineModel[];
-      messages: SequenceMessageModel[];
-   };
    imageData: ReadonlyMap<string, string>;
-}
-
-/** A scrollable frame on a slide: its whole content as one picture, placed in percent of the slide. */
-export interface SlideScroll {
-   id: string;
-   /** Elements the frame holds (the layer hides while an animation step hides any of them). */
-   members: string[];
-   left: number;
-   top: number;
-   width: number;
-   height: number;
-   /** The content's size as a multiple of the frame's (>= 1 each). */
-   contentRatio: number;
-   contentRatioX: number;
-   /** Behind the picture: the frame's own fill is in it, this covers the clipped slide copy. */
-   background: string;
-   svg: string;
-}
-
-/** A GIF or video on a slide, placed in percent of the slide (so it scales with it). */
-export interface SlideMedia {
-   id: string;
-   kind: 'gif' | 'video' | 'embed';
-   /** The media file ('' for a live frame). */
-   fileId: string;
-   /** Live frames: the page's URL. */
-   url?: string;
-   /** Live frames: corner rounding as a CSS border-radius in % of the box (`x% / y%`). */
-   radius?: string;
-   left: number;
-   top: number;
-   width: number;
-   height: number;
-   /** Rotation in degrees about the box centre. */
-   angle: number;
-   opacity: number;
-   /** The picture in its own box (crop, clip, playback). */
-   view: ImageView;
+   all: Parameters<typeof slideAnimationSource>[1];
 }
 
 /**
@@ -223,198 +144,230 @@ export class SlideRenderService {
    private readonly store = inject(ProjectStore);
    private readonly images = inject(ElementImagesService);
 
-   /**
-    * Render the given frames in order. `fonts` embeds web fonts (needed for display);
-    * `ghosts` draws empty placeholders faded, as the editor shows them (thumbnails).
-    * `picture`: only `svg` is wanted, so the animation steps and scroll layers are skipped.
-    */
+   /** Render the given frames in order. */
    async render(
       frames: readonly CanvasElementModel[],
-      /** `liveEmbeds`: presenting — live frames draw their plain card (the page loads over
-       *  it), never a snapshot, which may not line up with what the page shows now. */
-      options: { fonts: boolean; ghosts?: boolean; liveEmbeds?: boolean; picture?: boolean } = { fonts: true }
+      options: SlideRenderOptions = { fonts: true }
    ): Promise<RenderedSlide[]> {
+      const drawing = this.open(frames, options);
+      // Pictures first and all at once, so slides need not wait for each other's.
+      await drawing.loadPictures();
+      const out: RenderedSlide[] = [];
+      for (let at = 0; at < frames.length; at += 1) out.push(await drawing.slide(at));
+      return out;
+   }
+
+   /**
+    * The given frames as the project has them now, to be drawn one at a time and in any order.
+    * What the slides share is worked out once, here.
+    */
+   open(frames: readonly CanvasElementModel[], options: SlideRenderOptions): SlideDrawing {
+      const stored = this.store.elements();
       const allElements = options.liveEmbeds
-         ? this.store.elements().map((e) => (e.type === 'embed' && e.fileId ? { ...e, fileId: undefined } : e))
-         : this.store.elements();
+         ? stored.map((e) => (e.type === 'embed' && e.fileId ? { ...e, fileId: undefined } : e))
+         : stored;
       const relationships = this.store.relationships();
       const slideFrames = this.store.slideFrames();
+      const diagrams = this.store.sequenceDiagrams();
+      const messages = this.store.sequenceMessages();
       const index = new FramePictureIndex({
          elements: allElements,
          tables: this.store.tables(),
          relationships,
-         diagrams: this.store.sequenceDiagrams(),
+         diagrams,
          lifelines: this.store.lifelines(),
-         messages: this.store.sequenceMessages(),
+         messages,
       });
-      const contents = frames.map((frame) =>
-         index.contentFor(frame, layoutOf(frame, slideFrames)?.id, masterOf(frame, slideFrames)?.id)
-      );
-      // Only the pictures on the frames being rendered (shared by all of them, so a morph
-      // between two of them can draw either side's images).
-      const imageData = await this.imageData(contents.flatMap((c) => c.elements));
-      const out: RenderedSlide[] = [];
-      const slot = (id: string): CanvasElementModel | undefined => index.element(id);
-      for (const [at, frame] of frames.entries()) {
-         const mine = contents[at];
-         const themed = resolveThemedElements(
-            options.ghosts
-               ? [...mine.elements, ...placeholderGhosts(frame.id, index.ownedBy(frame.id), slot).ghosts]
-               : mine.elements,
-            index.frames
-         );
-         // Fields ({{slide}}, {{date}}, ...) fill in on slides; layouts keep the tokens.
-         const ctx = frame.slide && !frame.slide.layout ? this.fieldsFor(frame) : null;
-         const elements = ctx ? themed.map((e) => resolveFields(e, ctx)) : themed;
-         const tables = mine.tables;
-         const sequences = resolveThemedSequences(
-            { diagrams: mine.diagrams, lifelines: mine.lifelines, messages: mine.messages },
-            index.frames
-         );
-         const crop = {
-            x: frame.x,
-            y: frame.y,
-            width: frame.width,
-            height: frame.height,
-            frameId: frame.id,
-            trim: true,
-         };
-         const built = buildDiagramSvg(tables, relationships, elements, sequences, crop, imageData);
-         const svg = options.fonts ? await embedFonts(built.svg) : built.svg;
-         if (options.picture) {
-            out.push({
-               ...pictureOnly(frame, at),
-               width: built.width,
-               height: built.height,
-               svg,
-               background: built.background,
-               pageColor: built.pageColor,
-               imageData,
-            });
-            continue;
+      const contents = new Map<string, ReturnType<FramePictureIndex['contentFor']>>();
+      const contentOf = (frame: CanvasElementModel): ReturnType<FramePictureIndex['contentFor']> => {
+         let found = contents.get(frame.id);
+         if (!found) {
+            found = index.contentFor(frame, layoutOf(frame, slideFrames)?.id, masterOf(frame, slideFrames)?.id);
+            contents.set(frame.id, found);
          }
-         const items = this.itemsWithin(frame, elements, tables, slot);
+         return found;
+      };
+      // Shared by all the slides, so a morph between two of them can draw either side's images.
+      const imageData = new Map<string, string>();
+      const loadPictures = async (elements: readonly CanvasElementModel[]): Promise<void> => {
+         for (const [id, url] of await this.imageData(elements.filter((e) => e.fileId && !imageData.has(e.fileId)))) {
+            imageData.set(id, url);
+         }
+      };
+      const all = { elements: stored, diagrams, messages, slideFrames };
+      return {
+         size: frames.length,
+         loadPictures: () => loadPictures(frames.flatMap((f) => contentOf(f).elements)),
+         pending: (at) => ({
+            ...pictureOnly(frames[at], at),
+            pending: true,
+            width: frames[at].width,
+            height: frames[at].height,
+            svg: '',
+            background: '',
+            imageData,
+         }),
+         slide: async (at) => {
+            const content = contentOf(frames[at]);
+            await loadPictures(content.elements);
+            return this.draw({ frame: frames[at], at, content, index, relationships, imageData, all }, options);
+         },
+      };
+   }
 
-         // Animations: one picture per state (after each click group) plus, for each group, a
-         // "mix" picture holding everything visible before OR after it, which the player
-         // animates the changing objects on top of.
-         // Only the slide's own objects get pieces and automatic animations (never free
-         // canvas content or layout / master items).
-         const animSource = slideAnimationSource(frame, {
-            elements: this.store.elements(),
-            diagrams: this.store.sequenceDiagrams(),
-            messages: this.store.sequenceMessages(),
-            slideFrames: this.store.slideFrames(),
-         });
-         const animations = slideAnimations(
-            frame.slide,
-            elements.filter((e) => e.type !== 'frame'),
-            frame.slide && !frame.slide.layout ? animSource : undefined
-         ).filter(
-            // A diff reveal only means something while the code block shows a diff.
-            (a) =>
-               !isDiffAnimation(a) ||
-               elements.some((e) => e.id === a.target && !!e.diffText && !!e.diffView && e.diffView !== 'off')
-         );
-         const targets = new Set<string>([
-            ...elements.filter((e) => e.type !== 'frame').map((e) => e.id),
-            ...tables.map((t) => t.id),
-            ...sequences.diagrams.map((d) => d.id),
-         ]);
-         let plan = planAnimations(animations, targets, animationParts(animSource));
-         let maxStep = plan.groups.length;
-         let hiddenByStep: Array<ReadonlySet<string>> = [];
-         let stepSvgs: string[] = [];
-         let mixSvgs: string[] = [''];
-         // A slide whose animations can't be drawn still shows, without them (CL-6).
-         try {
-            if (maxStep > 0) {
-               const cache = new Map<string, string>();
-               const picture = async (hidden: ReadonlySet<string>): Promise<string> => {
-                  const key = [...hidden].sort().join('|');
-                  const hit = cache.get(key);
-                  if (hit !== undefined) {
-                     return hit;
-                  }
-                  const shown = partsApplied(elements, sequences.messages, hidden);
-                  const v = buildDiagramSvg(
-                     tables.filter((t) => !hidden.has(t.id)),
-                     relationships,
-                     shown.elements.filter((e) => !hidden.has(e.id)),
-                     {
-                        diagrams: sequences.diagrams.filter((d) => !hidden.has(d.id)),
-                        lifelines: sequences.lifelines.filter((l) => !hidden.has(l.diagramId)),
-                        // Messages not played yet stay in the layout (hidden below), so the
-                        // diagram's size never changes while its messages animate in.
-                        messages: sequences.messages.filter((m) => !hidden.has(m.diagramId)),
-                     },
-                     crop,
-                     imageData
-                  );
-                  const plain = hideParagraphs(v.svg, hidden);
-                  const markup = options.fonts ? await embedFonts(plain) : plain;
-                  cache.set(key, markup);
-                  return markup;
-               };
-               for (let k = 0; k <= maxStep; k += 1) {
-                  hiddenByStep.push(hiddenAtStep(plan, k));
-                  stepSvgs.push(await picture(hiddenByStep[k]));
-               }
-               for (let k = 1; k <= maxStep; k += 1) {
-                  const both = new Set([...hiddenByStep[k - 1]].filter((id) => hiddenByStep[k].has(id)));
-                  mixSvgs.push(await picture(both));
-               }
-            }
-         } catch (err) {
-            console.error(`Slide ${at + 1}: animations skipped`, err);
-            plan = planAnimations([], targets, animationParts(animSource));
-            maxStep = 0;
-            hiddenByStep = [];
-            stepSvgs = [];
-            mixSvgs = [''];
-         }
-         out.push({
-            originX: frame.x,
-            originY: frame.y,
-            maxStep,
-            stepSvgs,
-            mixSvgs,
-            hiddenByStep,
-            plan,
-            relationshipEnds: this.relationshipEnds(relationships, tables),
-            id: frame.id,
-            name: frameName(frame, at),
+   private async draw(job: SlideJob, options: SlideRenderOptions): Promise<RenderedSlide> {
+      const { frame, at, content: mine, index, relationships, imageData, all } = job;
+      const slot = (id: string): CanvasElementModel | undefined => index.element(id);
+      const themed = resolveThemedElements(
+         options.ghosts
+            ? [...mine.elements, ...placeholderGhosts(frame.id, index.ownedBy(frame.id), slot).ghosts]
+            : mine.elements,
+         index.frames
+      );
+      // Fields ({{slide}}, {{date}}, ...) fill in on slides; layouts keep the tokens.
+      const ctx = frame.slide && !frame.slide.layout ? this.fieldsFor(frame) : null;
+      const elements = ctx ? themed.map((e) => resolveFields(e, ctx)) : themed;
+      const tables = mine.tables;
+      const sequences = resolveThemedSequences(
+         { diagrams: mine.diagrams, lifelines: mine.lifelines, messages: mine.messages },
+         index.frames
+      );
+      const crop = {
+         x: frame.x,
+         y: frame.y,
+         width: frame.width,
+         height: frame.height,
+         frameId: frame.id,
+         trim: true,
+      };
+      const built = buildDiagramSvg(tables, relationships, elements, sequences, crop, imageData);
+      const svg = options.fonts ? await embedFonts(built.svg) : built.svg;
+      if (options.picture) {
+         return {
+            ...pictureOnly(frame, at),
             width: built.width,
             height: built.height,
             svg,
             background: built.background,
             pageColor: built.pageColor,
-            notes: frame.slide?.notes ?? '',
-            transition: effectiveTransition(frame.slide),
-            items,
-            relationships,
-            sequences: this.sequencesWithin(frame, sequences),
             imageData,
-            media: this.mediaWithin(frame, elements),
-            ...(await this.scrollsWithin(
-               frame,
-               elements,
-               built.pageColor ?? built.background,
-               imageData,
-               options.fonts,
-               (hidden) =>
-                  buildDiagramSvg(
-                     tables,
-                     relationships,
-                     elements.filter((e) => !hidden.has(e.id)),
-                     sequences,
-                     crop,
-                     imageData
-                  ).svg
-            )),
-         });
+         };
       }
-      return out;
+      const items = this.itemsWithin(frame, elements, tables, slot);
+
+      // Animations: one picture per state (after each click group) plus, for each group, a
+      // "mix" picture holding everything visible before OR after it, which the player
+      // animates the changing objects on top of.
+      // Only the slide's own objects get pieces and automatic animations (never free
+      // canvas content or layout / master items).
+      const animSource = slideAnimationSource(frame, all);
+      const animations = slideAnimations(
+         frame.slide,
+         elements.filter((e) => e.type !== 'frame'),
+         frame.slide && !frame.slide.layout ? animSource : undefined
+      ).filter(
+         // A diff reveal only means something while the code block shows a diff.
+         (a) =>
+            !isDiffAnimation(a) ||
+            elements.some((e) => e.id === a.target && !!e.diffText && !!e.diffView && e.diffView !== 'off')
+      );
+      const targets = new Set<string>([
+         ...elements.filter((e) => e.type !== 'frame').map((e) => e.id),
+         ...tables.map((t) => t.id),
+         ...sequences.diagrams.map((d) => d.id),
+      ]);
+      let plan = planAnimations(animations, targets, animationParts(animSource));
+      let maxStep = plan.groups.length;
+      let hiddenByStep: Array<ReadonlySet<string>> = [];
+      let stepSvgs: string[] = [];
+      let mixSvgs: string[] = [''];
+      // A slide whose animations can't be drawn still shows, without them (CL-6).
+      try {
+         if (maxStep > 0) {
+            const cache = new Map<string, string>();
+            const picture = async (hidden: ReadonlySet<string>): Promise<string> => {
+               const key = [...hidden].sort().join('|');
+               const hit = cache.get(key);
+               if (hit !== undefined) {
+                  return hit;
+               }
+               const shown = partsApplied(elements, sequences.messages, hidden);
+               const v = buildDiagramSvg(
+                  tables.filter((t) => !hidden.has(t.id)),
+                  relationships,
+                  shown.elements.filter((e) => !hidden.has(e.id)),
+                  {
+                     diagrams: sequences.diagrams.filter((d) => !hidden.has(d.id)),
+                     lifelines: sequences.lifelines.filter((l) => !hidden.has(l.diagramId)),
+                     // Messages not played yet stay in the layout (hidden below), so the
+                     // diagram's size never changes while its messages animate in.
+                     messages: sequences.messages.filter((m) => !hidden.has(m.diagramId)),
+                  },
+                  crop,
+                  imageData
+               );
+               const plain = hideParagraphs(v.svg, hidden);
+               const markup = options.fonts ? await embedFonts(plain) : plain;
+               cache.set(key, markup);
+               return markup;
+            };
+            for (let k = 0; k <= maxStep; k += 1) {
+               hiddenByStep.push(hiddenAtStep(plan, k));
+               stepSvgs.push(await picture(hiddenByStep[k]));
+            }
+            for (let k = 1; k <= maxStep; k += 1) {
+               const both = new Set([...hiddenByStep[k - 1]].filter((id) => hiddenByStep[k].has(id)));
+               mixSvgs.push(await picture(both));
+            }
+         }
+      } catch (err) {
+         console.error(`Slide ${at + 1}: animations skipped`, err);
+         plan = planAnimations([], targets, animationParts(animSource));
+         maxStep = 0;
+         hiddenByStep = [];
+         stepSvgs = [];
+         mixSvgs = [''];
+      }
+      return {
+         originX: frame.x,
+         originY: frame.y,
+         maxStep,
+         stepSvgs,
+         mixSvgs,
+         hiddenByStep,
+         plan,
+         relationshipEnds: this.relationshipEnds(relationships, tables),
+         id: frame.id,
+         name: frameName(frame, at),
+         width: built.width,
+         height: built.height,
+         svg,
+         background: built.background,
+         pageColor: built.pageColor,
+         notes: frame.slide?.notes ?? '',
+         transition: effectiveTransition(frame.slide),
+         items,
+         relationships,
+         sequences: this.sequencesWithin(frame, sequences),
+         imageData,
+         media: this.mediaWithin(frame, elements),
+         ...(await this.scrollsWithin(
+            frame,
+            elements,
+            built.pageColor ?? built.background,
+            imageData,
+            options.fonts,
+            (hidden) =>
+               buildDiagramSvg(
+                  tables,
+                  relationships,
+                  elements.filter((e) => !hidden.has(e.id)),
+                  sequences,
+                  crop,
+                  imageData
+               ).svg
+         )),
+      };
    }
 
    /** A `data:` URL for an SVG string (used for <img> thumbnails and slides). */

@@ -172,6 +172,9 @@ export const ICON_PATHS: Record<string, string> = {
    visibility_off:
       '<path d="M3 3l18 18M10.6 5.2A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.4 6.5C3.8 8.3 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
    slideshow: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8M10.5 8.5l3.5 1.5-3.5 1.5z"/>',
+   presenter_window: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16M14 11h7M6 8h5M6 12h5"/>',
+   pause: '<path d="M8 5v14M16 5v14"/>',
+   restart: '<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5"/>',
    fullscreen: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
    notes: '<path d="M5 4h14v16H5zM8.5 9h7M8.5 13h7M8.5 17h4"/>',
    edit_note: '<path d="M4 6h11M4 11h7M4 16h5M14 20l6-6-2.5-2.5-6 6V20z"/>',
@@ -185,12 +188,16 @@ export const ICON_PATHS: Record<string, string> = {
       '<path d="M8 20h12M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8l-3.5-3.5z"/><path d="M9 11l5 5"/>',
    keyboard: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>',
    // ---- context menu ----
-   content_paste: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
-   library_add: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4"/><path d="M14.5 11.5v6M11.5 14.5h6"/>',
+   content_paste:
+      '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+   library_add:
+      '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16a2 2 0 0 1-1-1.7V5a2 2 0 0 1 2-2h9.3A2 2 0 0 1 16 4"/><path d="M14.5 11.5v6M11.5 14.5h6"/>',
    unfold_more: '<path d="M7 15l5 5 5-5"/><path d="M7 9l5-5 5 5"/>',
    unfold_less: '<path d="M7 20l5-5 5 5"/><path d="M7 4l5 5 5-5"/>',
-   crop_free: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>',
-   group_work: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><rect x="7" y="7" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/>',
+   crop_free:
+      '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>',
+   group_work:
+      '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><rect x="7" y="7" width="5" height="5" rx="1"/><rect x="12" y="12" width="5" height="5" rx="1"/>',
    workspaces: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
    grid_on: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
    straighten: '<path d="M12 2v20"/><path d="M4 7h4M4 12h6M4 17h4M16 7h4M14 12h6M16 17h4"/>',

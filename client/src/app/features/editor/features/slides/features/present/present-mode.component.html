@@ -4,25 +4,21 @@
    class="present"
    tabindex="-1"
    [class.idle]="!cursorVisible$()"
-   (click)="next()"
+   (click)="onClick($event)"
+   (pointerdown)="onPointerDown($event)"
    (pointermove)="onPresentMove($event)"
+   (pointerup)="onPointerUp($event)"
 >
    <div #stage class="stage">
-      <!-- The current slide and its neighbours stay in the DOM (decoded), so stepping is a
-       visibility flip with no load or decode gap; slides further away are unmounted so a
-       long deck doesn't hold every decoded picture (perf round 2, PR-7). A jump from the
-       grid decodes its slide once. -->
-      @for (per of urlList$(); track $index; let si = $index) {
-         @if (si >= index$() - 1 && si <= index$() + 1) {
-            @for (u of per; track $index; let k = $index) {
-               <img class="slide" alt="" draggable="false" [class.hidden]="busy$() || shownKey$() !== si + ':' + k" [src]="u" />
-            }
-         }
+      <!-- Slides further away are not in the page, so a long deck doesn't hold every decoded
+       picture (perf round 2, PR-7). A jump from the grid decodes its slide once. -->
+      @for (p of near$(); track p.key) {
+         <img class="slide" alt="" draggable="false" [class.hidden]="busy$() || shownKey$() !== p.key" [src]="p.url" />
       }
       <div #overlay class="overlay"></div>
       <!-- Live frames load when their slide is reached: the frame shows its loading
            spinner, then fades to the live page (no stale snapshot in between). -->
-      @for (sl of slides$(); track $index; let si = $index) {
+      @for (sl of slides$(); track sl.id; let si = $index) {
          @if ((embedsOf | call: sl).length && si === index$()) {
             <dd-slide-media-layer
                class="embed-layer"
@@ -62,21 +58,39 @@
       [layoutTick]="resized$()"
    ></dd-laser-overlay>
 
+   @if (blank$(); as b) {
+      <div class="blank" [class.white]="b === 'white'"></div>
+   }
+
+   @if (typed$(); as n) {
+      <div class="typed" aria-live="polite">Go to slide {{ n }}</div>
+   }
+
+   @if (offerFullscreen$()) {
+      <button class="to-full" type="button" title="Full screen (F)" (click)="$event.stopPropagation(); goFullscreen()">
+         <dd-icon name="fullscreen" />Full screen
+      </button>
+   }
+
    @if (following$(); as who) {
       <div class="follow" ddStopClicks>Following {{ who }} · Esc to leave</div>
    }
 
    @if (showGrid$()) {
       <div
-      class="slide-grid"
-      tabindex="-1"
-      (click)="$event.stopPropagation(); showGrid$.set(false)"
-      (keydown.escape)="showGrid$.set(false)"
-   >
+         class="slide-grid"
+         tabindex="-1"
+         (click)="$event.stopPropagation(); showGrid$.set(false)"
+         (keydown.escape)="showGrid$.set(false)"
+      >
          <div class="sg-list" ddStopClicks>
-            @for (u of gridThumbs$(); track $index) {
+            @for (t of gridThumbs$(); track t.id) {
                <button class="sg-item" type="button" [class.on]="$index === index$()" (click)="jumpTo($index)">
-                  <img alt="" draggable="false" [src]="u" />
+                  @if (t.url) {
+                     <img alt="" draggable="false" [src]="t.url" />
+                  } @else {
+                     <span class="sg-wait" [style.aspect-ratio]="t.ratio"></span>
+                  }
                   <span class="sg-n">{{ $index + 1 }}</span>
                </button>
             }
@@ -104,17 +118,19 @@
       [clickStep]="clickStep$()"
       [name]="current$().name"
       [clock]="clock$()"
-      [canPrev]="!(index$() === 0 && step$() <= firstStepOfFirst$())"
-      [canNext]="!(index$() === slides$().length - 1 && step$() >= current$().maxStep)"
+      [canPrev]="!atStart$()"
+      [canNext]="!atEnd$()"
       [following]="!!following$()"
       [laserOn]="laserOn$()"
       [notesOn]="showNotes$()"
       [gridOn]="showGrid$()"
+      [presenterOn]="presenterOn$()"
       (prev)="prev()"
       (next)="next()"
       (toggleLaser)="toggleLaser()"
       (toggleNotes)="toggleNotes()"
       (toggleGrid)="toggleGrid()"
+      (togglePresenter)="togglePresenterWindow()"
       (exit)="exit()"
    ></dd-presenter-controls>
 </div>

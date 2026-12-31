@@ -6,7 +6,8 @@ import type { CanvasElementModel } from '@devdesigner/shared';
 import { RealtimeService } from '../../../../../core/realtime/realtime.service';
 import { TelemetryService } from '../../../../../core/telemetry/telemetry.service';
 import { ProjectStore } from '../../../state/project/project.store';
-import { SlideRenderService, type RenderedSlide } from './slide-render.service';
+import { SlideRenderService } from './slide-render.service';
+import { SlideShow } from './slide-show';
 /**
  * Presenting (the presenter overlay, transition previews, following a presenter) and which
  * slide each deck shows.
@@ -24,7 +25,7 @@ export class SlideshowService {
 
    /** The running presentation (or a one-transition preview), or null when not presenting. */
    readonly presentation$ = signal<{
-      slides: RenderedSlide[];
+      show: SlideShow;
       start: number;
       preview: boolean;
       /** Participant id being followed, when watching someone else's presentation. */
@@ -56,7 +57,6 @@ export class SlideshowService {
       },
    });
 
-
    /** Watch another participant's presentation, staying on their slide and step. */
    async followPresenter(participantId: string): Promise<void> {
       const p = this.realtime.participants$().find((x) => x.id === participantId);
@@ -72,8 +72,7 @@ export class SlideshowService {
          0,
          slides.findIndex((f) => f.id === p?.presenting?.frameId)
       );
-      const rendered = await this.slideRender.render(slides, { fonts: true, liveEmbeds: true });
-      this.presentation$.set({ slides: rendered, start, preview: false, follow: participantId });
+      this.presentation$.set({ show: await this.open(slides, start), start, preview: false, follow: participantId });
    }
 
    /**
@@ -88,15 +87,23 @@ export class SlideshowService {
       this.store.setSelection([], [], [id]);
    }
 
+   /** The show of these slides, ready to open on slide `start`; the others are drawn while it runs. */
+   private async open(slides: readonly CanvasElementModel[], start: number): Promise<SlideShow> {
+      const show = new SlideShow(this.slideRender.open(slides, { fonts: true, liveEmbeds: true }));
+      await show.ready(start);
+      return show;
+   }
+
    /** Leave the presenter, selecting the slide it was on (not for one-transition previews). */
    onPresentationClosed(frameId: string | null): void {
       const shown = this.presentation$();
       const preview = shown?.preview;
+      shown?.show.stop();
       this.presentation$.set(null);
       if (this.presentStartedAt !== null) {
          this.telemetry.track('client.present', {
             action: 'end',
-            slides: shown?.slides.length ?? 0,
+            slides: shown?.show.slides().length ?? 0,
             durationMs: Date.now() - this.presentStartedAt,
          });
          this.presentStartedAt = null;
@@ -179,12 +186,11 @@ export class SlideshowService {
          );
       }
       try {
-         const rendered = await this.slideRender.render(slides, { fonts: true, liveEmbeds: true });
-         this.presentation$.set({ slides: rendered, start, preview: false, follow: null });
+         this.presentation$.set({ show: await this.open(slides, start), start, preview: false, follow: null });
          this.presentStartedAt = Date.now();
          this.telemetry.track('client.present', {
             action: 'start',
-            slides: rendered.length,
+            slides: slides.length,
             solo: this.realtime.participants$().length <= 1,
          });
       } catch (err) {
@@ -206,7 +212,8 @@ export class SlideshowService {
          });
          return;
       }
-      const rendered = await this.slideRender.render([frames[i - 1], frames[i]]);
-      this.presentation$.set({ slides: rendered, start: 0, preview: true, follow: null });
+      const show = new SlideShow(this.slideRender.open([frames[i - 1], frames[i]], { fonts: true }));
+      await Promise.all([show.ready(0), show.ready(1)]);
+      this.presentation$.set({ show, start: 0, preview: true, follow: null });
    }
 }

@@ -1,0 +1,110 @@
+<header>
+   <span class="count">
+      Slide {{ position$() }} of {{ count$() }}
+      @if (clicks$() > 0) {
+         <small>· {{ clickStep$() }}/{{ clicks$() }} steps</small>
+      }
+   </span>
+   <span class="clock">
+      <span class="elapsed" [class.paused]="!running$()">{{ elapsed$() }}</span>
+      <button
+         class="btn"
+         type="button"
+         [attr.aria-label]="running$() ? 'Pause timer' : 'Start timer'"
+         [title]="running$() ? 'Pause timer' : 'Start timer'"
+         (click)="toggleClock.emit()"
+      >
+         <dd-icon [name]="running$() ? 'pause' : 'play_arrow'" />
+      </button>
+      <button class="btn" type="button" aria-label="Restart timer" title="Restart timer" (click)="resetClock.emit()">
+         <dd-icon name="restart" />
+      </button>
+   </span>
+   <span class="time">{{ time$() }}</span>
+</header>
+
+<main>
+   <section class="now" aria-label="On screen">
+      <div class="pic">
+         @if (current$()) {
+            <img alt="The slide on screen" draggable="false" [src]="current$()" />
+         }
+         @if (blank$(); as b) {
+            <div class="blank" [class.white]="b === 'white'">The audience sees a {{ b }} screen</div>
+         }
+      </div>
+   </section>
+   <section class="next" aria-label="Next">
+      <h2>Next</h2>
+      <div class="pic">
+         @if (upNext$()) {
+            <img alt="What comes next" draggable="false" [src]="upNext$()" />
+         } @else if (atEnd$()) {
+            <span class="end">End of presentation</span>
+         }
+      </div>
+   </section>
+   <section class="notes" aria-label="Speaker notes">
+      <h2>
+         Notes
+         <span class="sizes">
+            <button
+               class="btn"
+               type="button"
+               aria-label="Smaller notes"
+               title="Smaller notes"
+               [disabled]="!canShrink$()"
+               (click)="resizeNotes(-1)"
+            >
+               A-
+            </button>
+            <button
+               class="btn"
+               type="button"
+               aria-label="Larger notes"
+               title="Larger notes"
+               [disabled]="!canGrow$()"
+               (click)="resizeNotes(1)"
+            >
+               A+
+            </button>
+         </span>
+      </h2>
+      <div class="text" tabindex="0" role="region" aria-label="Notes text" [style.font-size.px]="noteSize$()">
+         @if (notes$()) {
+            {{ notes$() }}
+         } @else {
+            <span class="none">No notes for this slide.</span>
+         }
+      </div>
+   </section>
+</main>
+
+<footer>
+   <button class="wide" type="button" [disabled]="!canPrev$()" (click)="prev.emit()">
+      <dd-icon name="chevron_left" />Previous
+   </button>
+   <button class="wide main" type="button" [disabled]="atEnd$()" (click)="next.emit()">
+      Next<dd-icon name="chevron_right" />
+   </button>
+   <span class="fill"></span>
+   <button
+      class="wide"
+      type="button"
+      title="Black screen (B)"
+      [class.on]="blank$() === 'black'"
+      (click)="blankTo.emit('black')"
+   >
+      Black
+   </button>
+   <button
+      class="wide"
+      type="button"
+      title="White screen (W)"
+      [class.on]="blank$() === 'white'"
+      (click)="blankTo.emit('white')"
+   >
+      White
+   </button>
+   <button class="wide" type="button" title="End the presentation (Esc)" (click)="exit.emit()">End show</button>
+</footer>

@@ -162,6 +162,14 @@ export const PRESENTATION_TOOLS: GuideTool[] = [
       options: [
          { title: 'Laser while presenting', body: 'Press K and drag; everyone watching sees it.' },
          {
+            title: 'Presenter window',
+            body: 'Press P for a window of your own with the notes, a timer and the next slide. Keep it on your screen and the slides on the other one.',
+         },
+         {
+            title: 'Phones and tablets',
+            body: 'Swipe left or right to step, and tap the bottom edge to bring up the controls.',
+         },
+         {
             title: 'Follow the presenter',
             body: 'Collaborators can follow your presentation live from their own screens.',
          },
@@ -177,6 +185,9 @@ export const PRESENTATION_TOOLS: GuideTool[] = [
          { keys: 'G', action: 'All slides' },
          { keys: 'N', action: 'Speaker notes' },
          { keys: 'K', action: 'Laser pointer' },
+         { keys: 'P', action: 'Presenter window' },
+         { keys: 'B / W', action: 'Black / white screen' },
+         { keys: '1–9 Enter', action: 'Go to that slide' },
          { keys: 'Esc', action: 'Stop presenting' },
       ],
       tips: [

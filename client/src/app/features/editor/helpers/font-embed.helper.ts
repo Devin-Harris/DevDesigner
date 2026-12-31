@@ -62,17 +62,29 @@ function loadFaces(): Promise<FontFace[]> {
    return facesPromise;
 }
 
+// Same text shaping as inline SVG (styles.scss): an <img> slide picture gets none of the page
+// CSS, so its titles kerned/hinted differently and visibly shifted the moment a morph
+// (inline, glyph by glyph) took over.
+const SHAPING = '<style>text{text-rendering:geometricPrecision;font-kerning:normal}';
+
 /** Return the SVG with the @font-face rules for the fonts it uses embedded. */
 export async function embedFonts(svg: string): Promise<string> {
    try {
       const faces = (await loadFaces()).filter((f) => svg.includes(f.family));
-      // Same text shaping as inline SVG (styles.scss): an <img> slide picture gets none of
-      // the page CSS, so its titles kerned/hinted differently and visibly shifted the
-      // moment a morph (inline, glyph by glyph) took over.
-      const shaping = 'text{text-rendering:geometricPrecision;font-kerning:normal}';
-      const style = `<style>${shaping}\n${faces.map((f) => f.css).join('\n')}</style>`;
+      const style = `${SHAPING}\n${faces.map((f) => f.css).join('\n')}</style>`;
       return svg.replace('<defs>', `<defs>${style}`);
    } catch {
       return svg;
    }
+}
+
+/**
+ * The SVG without the fonts `embedFonts` put in it. A picture placed in the page itself has the
+ * page's own; its embedded copies would be loaded as new ones, and every text measured on the
+ * canvas so far thrown away each time.
+ */
+export function withoutEmbeddedFonts(svg: string): string {
+   const at = svg.indexOf(SHAPING);
+   const end = at < 0 ? -1 : svg.indexOf('</style>', at);
+   return end < 0 ? svg : svg.slice(0, at + SHAPING.length) + svg.slice(end);
 }

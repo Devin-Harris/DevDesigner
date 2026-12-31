@@ -1,4 +1,5 @@
 import { isDiffAnimation } from '@devdesigner/shared';
+import { withoutEmbeddedFonts } from '../../../../../helpers/font-embed.helper';
 import { slideAtStep, type RenderedSlide } from '../../../services/slide-render.service';
 import { playGroup, undoGroup } from './step-animator';
 import type { TransitionRunner } from './transition-runner';
@@ -6,7 +7,7 @@ import type { TransitionRunner } from './transition-runner';
 const TAGS = ['data-eid', 'data-tid', 'data-seq'];
 
 function parseSvg(markup: string): Document | null {
-   const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
+   const doc = new DOMParser().parseFromString(withoutEmbeddedFonts(markup), 'image/svg+xml');
    return doc.querySelector('parsererror') ? null : doc;
 }
 
@@ -38,9 +39,7 @@ function onlyTargets(markup: string, ids: ReadonlySet<string>): string {
       for (const child of Array.from(node.children)) {
          const tag = child.tagName.toLowerCase();
          if (tag === 'defs' || tag === 'style' || isTarget(child, ids)) continue;
-         const holds = TAGS.some((t) =>
-            Array.from(child.querySelectorAll(`[${t}]`)).some((d) => isTarget(d, ids))
-         );
+         const holds = TAGS.some((t) => Array.from(child.querySelectorAll(`[${t}]`)).some((d) => isTarget(d, ids)));
          if (holds) prune(child);
          else child.remove();
       }
@@ -83,15 +82,10 @@ export async function playSlideStep(
             group.entries.filter((e) => e.animation.effect === 'draw').map((e) => e.animation.target)
          );
          const others = mix
-            ? group.entries.filter(
-                 (e) => !isDiffAnimation(e.animation) && (forward || drawn.has(e.animation.target))
-              )
+            ? group.entries.filter((e) => !isDiffAnimation(e.animation) && (forward || drawn.has(e.animation.target)))
             : [];
          const ids = new Set(others.map((e) => e.animation.target));
-         const diffEnd = Math.max(
-            0,
-            ...group.entries.filter((e) => isDiffAnimation(e.animation)).map((e) => e.end)
-         );
+         const diffEnd = Math.max(0, ...group.entries.filter((e) => isDiffAnimation(e.animation)).map((e) => e.end));
          const fromSlide = slideAtStep(slide, from);
          const toSlide = slideAtStep(slide, to);
          const own = { ...group, entries: others };

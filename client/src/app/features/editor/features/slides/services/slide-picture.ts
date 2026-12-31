@@ -1,5 +1,5 @@
 import { effectiveTransition, planAnimations, type CanvasElementModel } from '@devdesigner/shared';
-import type { RenderedSlide } from './slide-render.service';
+import type { RenderedSlide } from '../models/rendered-slide.model';
 
 /** Slides are named by their place in the sequence. */
 export function frameName(frame: CanvasElementModel, at: number): string {

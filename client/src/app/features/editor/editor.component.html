@@ -851,7 +851,7 @@
       @if (slideshow.presentation$(); as p) {
          @defer (on immediate) {
             <dd-present-mode
-               [slides]="p.slides"
+               [show]="p.show"
                [startIndex]="p.start"
                [autoplay]="p.preview"
                [follow]="p.follow"

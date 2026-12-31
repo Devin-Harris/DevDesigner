@@ -9,8 +9,10 @@ import {
   ipcMain,
   Menu,
   safeStorage,
+  screen,
   session,
   shell,
+  type BrowserWindowConstructorOptions,
   type MenuItemConstructorOptions,
 } from 'electron';
 import {
@@ -595,6 +597,33 @@ const SPLASH_URL =
 /** Height of the app's own title bar (client: core/desktop/title-bar); the OS buttons match it. */
 const TITLE_BAR_HEIGHT = 36;
 
+/** The name the client opens the presenter's window under. */
+const PRESENTER_WINDOW = 'dd-presenter';
+
+/** On another screen than the slides when there is one: they stay on the screen they are on. */
+function presenterWindowOptions(slides: BrowserWindow): BrowserWindowConstructorOptions {
+  const here = screen.getDisplayMatching(slides.getBounds());
+  const other = screen.getAllDisplays().find((d) => d.id !== here.id);
+  const width = 1200;
+  const height = 760;
+  return {
+    width,
+    height,
+    ...(other
+      ? {
+          x: Math.round(other.workArea.x + Math.max(0, (other.workArea.width - width) / 2)),
+          y: Math.round(other.workArea.y + Math.max(0, (other.workArea.height - height) / 2)),
+        }
+      : {}),
+    title: 'Presenter view',
+    ...(existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
+    backgroundColor: '#12141a',
+    autoHideMenuBar: true,
+    // The app's bridge to the system is for its main window only.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  };
+}
+
 function createWindow(url: string): void {
   const state = readWindowState();
   const isMac = process.platform === 'darwin';
@@ -642,7 +671,11 @@ function createWindow(url: string): void {
   // and only right after the user clicked or typed (security round 2, AU-15).
   const gesture = new UserGestureGate();
   win.webContents.on('input-event', (_event, input) => gesture.note(input.type));
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // The presenter's own window: an empty page the app draws into (client: PresenterWindowService).
+    if (url === 'about:blank' && frameName === PRESENTER_WINDOW) {
+      return { action: 'allow', overrideBrowserWindowOptions: presenterWindowOptions(win) };
+    }
     if (/^https?:\/\//.test(url) && !isAppUrl(url, origin) && gesture.recent()) void shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -650,6 +683,12 @@ function createWindow(url: string): void {
     if (isAppUrl(url, origin)) return;
     event.preventDefault();
     if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+  });
+  // It stays that page: it opens nothing and goes nowhere.
+  win.webContents.on('did-create-window', (child) => {
+    child.removeMenu();
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    child.webContents.on('will-navigate', (event) => event.preventDefault());
   });
   // No camera/mic/notifications/etc. for the app page.
   win.webContents.session.setPermissionRequestHandler((_wc, permission, callback) =>

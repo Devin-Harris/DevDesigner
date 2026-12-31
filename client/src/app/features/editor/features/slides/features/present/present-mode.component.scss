@@ -20,6 +20,42 @@
 .stage {
    position: absolute;
    inset: 0;
+   // Swipes step through the slides; the browser must not take them for its own.
+   touch-action: none;
+}
+.blank {
+   position: absolute;
+   inset: 0;
+   background: var(--dd-black);
+}
+.blank.white {
+   background: var(--dd-white);
+}
+.typed,
+.to-full {
+   position: absolute;
+   left: 50%;
+   transform: translateX(-50%);
+   border-radius: 999px;
+   background: rgba(18, 20, 26, 0.88);
+   border: 1px solid rgba(255, 255, 255, 0.14);
+   color: var(--dd-white);
+}
+.typed {
+   bottom: 76px;
+   padding: 8px 16px;
+   font-size: 15px;
+   font-variant-numeric: tabular-nums;
+}
+.to-full {
+   top: 14px;
+   display: inline-flex;
+   align-items: center;
+   gap: 8px;
+   padding: 8px 16px;
+   font: inherit;
+   font-size: 13px;
+   cursor: pointer;
 }
 .slide,
 .overlay {
@@ -137,6 +173,10 @@ frame (for morph entrances/exits) never show in the letterbox bars. */
 .sg-item img {
    width: 100%;
    height: auto;
+}
+.sg-wait {
+   display: block;
+   background: var(--dd-gray-300, rgb(200 204 212));
 }
 .sg-n {
    position: absolute;
