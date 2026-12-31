@@ -69,6 +69,8 @@ function resolveTypeName(word: string): string | undefined {
 
 /** On-screen scale below which a card's chips are unreadable specks (under 5px tall). */
 const FAR_ZOOM = 0.45;
+/** Below this nobody can aim at a single control: pressing anywhere takes hold of the card itself. */
+const TINY_ZOOM = 0.3;
 /** How long the pointer has to rest on a zoomed-out card before its controls appear. */
 const FAR_HOVER_MS = 90;
 
@@ -145,14 +147,15 @@ export class TableNodeComponent {
    protected readonly menuOpen$ = signal(false);
    private hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
+   private readonly tiny$ = computed(() => this.edits.viewport().zoom * this.scale() < TINY_ZOOM);
+
    /** The card being worked on: only its rows carry buttons, menus and connection points. */
    protected readonly hot$ = computed(
       () =>
          this.editable$() &&
-         (this.hovered$() ||
-            this.menuOpen$() ||
+         (this.menuOpen$() ||
             this.editingColumnId$() !== null ||
-            (this.selected$() && this.edits.selectedTableIds().length === 1))
+            (!this.tiny$() && (this.hovered$() || (this.selected$() && this.edits.selectedTableIds().length === 1))))
    );
 
    /** Too small on screen to read the chips: just the names, types and keys. */
