@@ -1,4 +1,14 @@
-import { DestroyRef, type ElementRef, computed, inject, signal, Injectable, type Signal } from '@angular/core';
+import {
+   DestroyRef,
+   type ElementRef,
+   computed,
+   effect,
+   inject,
+   signal,
+   untracked,
+   Injectable,
+   type Signal,
+} from '@angular/core';
 import { presentationOf, type CanvasElementModel, type SequenceDiagramModel } from '@devdesigner/shared';
 import { clampSlidePan, inBlock, slideZoomFloor, type SlideView, toInner } from '../helpers/slide-zoom.helper';
 import { notifySignal } from '../../../shared/helpers/signals';
@@ -7,6 +17,9 @@ import { FrameScrollService } from './frame-scroll.service';
 import { MAX_ZOOM, MIN_ZOOM } from '../shared/constants/canvas.constants';
 import { elementBox, tableBox } from '../helpers/element-geometry.helper';
 import type { Box, Rect } from '../models/geometry.model';
+/** How long the view has to hold still before the canvas is drawn sharp again. */
+const SETTLE_MS = 160;
+
 /** What the viewport reads from the rest of the editor; the editor entry wires it with `connect`. */
 export interface ViewportHost {
    readonly canvasRef: Signal<ElementRef<HTMLElement>>;
@@ -45,6 +58,23 @@ export class EditorViewportService {
       const v = this.store.viewport();
       return `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`;
    });
+
+   /**
+    * The view is being panned or zoomed. Meanwhile the canvas is one layer the graphics card
+    * moves and scales, instead of a page the browser paints again for every frame; it is drawn
+    * sharp at its new scale as soon as the movement stops.
+    */
+   readonly moving$ = signal(false);
+   private readonly watchMovement = effect((onCleanup) => {
+      const now = this.store.viewport();
+      const was = this.lastViewport;
+      this.lastViewport = now;
+      if (!was || was === now) return;
+      untracked(() => this.moving$.set(true));
+      const timer = setTimeout(() => this.moving$.set(false), SETTLE_MS);
+      onCleanup(() => clearTimeout(timer));
+   });
+   private lastViewport: { x: number; y: number; zoom: number } | null = null;
 
    readonly zoomLabel$ = computed(() => `${Math.round(this.store.viewport().zoom * 100)}%`);
 
@@ -204,8 +234,7 @@ export class EditorViewportService {
    private isTrackpadScroll(event: WheelEvent): boolean {
       const now = performance.now();
       if (event.deltaMode !== 0) return false;
-      const looksPad =
-         event.deltaX !== 0 || !Number.isInteger(event.deltaY) || Math.abs(event.deltaY) < 40;
+      const looksPad = event.deltaX !== 0 || !Number.isInteger(event.deltaY) || Math.abs(event.deltaY) < 40;
       if (looksPad || now < this.trackpadUntil) {
          this.trackpadUntil = now + 200;
          return true;
@@ -233,14 +262,23 @@ export class EditorViewportService {
       const name = presentationOf(frame);
       const scale = this.store.slideZoom()[name] ?? 1;
       const pan = this.store.slidePan()[name] ?? { x: 0, y: 0 };
-      this.store.setSlidePan(name, clampSlidePan(frame, scale, { x: pan.x + dx, y: pan.y + dy }, this.zoomFloor(frame)));
+      this.store.setSlidePan(
+         name,
+         clampSlidePan(frame, scale, { x: pan.x + dx, y: pan.y + dy }, this.zoomFloor(frame))
+      );
    }
 
    /** How far a slide may zoom out: further when its own content reaches past the usual limit. */
    private zoomFloor(frame: CanvasElementModel): number {
       const boxes = [
-         ...this.store.elements().filter((e) => e.slideId === frame.id && e.type !== 'frame').map(elementBox),
-         ...this.store.tables().filter((t) => t.slideId === frame.id).map(tableBox),
+         ...this.store
+            .elements()
+            .filter((e) => e.slideId === frame.id && e.type !== 'frame')
+            .map(elementBox),
+         ...this.store
+            .tables()
+            .filter((t) => t.slideId === frame.id)
+            .map(tableBox),
       ];
       return slideZoomFloor(frame, boxes);
    }

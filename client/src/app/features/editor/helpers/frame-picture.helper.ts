@@ -98,6 +98,26 @@ function grouped<T>(rows: readonly T[], keyOf: (row: T) => string | undefined): 
 }
 
 /**
+ * The table lists worked out from one version of a project's tables. Relationship lines are
+ * routed once per list (see `sharedConnectors`), so every index built from the same tables has
+ * to hand out the same arrays: thumbnails are drawn a few at a time, each batch with an index of
+ * its own, and used to route every line of the project again for each batch.
+ */
+interface TableLists {
+   bySlide: Map<string, TableModel[]>;
+   /** Per slide with tables of its own: those plus the ones on no slide. */
+   withOwn: Map<string, readonly TableModel[]>;
+}
+
+const tableLists = new WeakMap<readonly TableModel[], TableLists>();
+
+function tableListsOf(tables: readonly TableModel[]): TableLists {
+   let lists = tableLists.get(tables);
+   if (!lists) tableLists.set(tables, (lists = { bySlide: grouped(tables, (t) => t.slideId), withOwn: new Map() }));
+   return lists;
+}
+
+/**
  * Finds what belongs in the pictures of many frames of one project (thumbnails, slides
  * being presented, exports) without going over the whole canvas for each of them.
  *
@@ -116,7 +136,7 @@ export class FramePictureIndex {
    private readonly order = new Map<CanvasElementModel, number>();
    /** Elements by the slide they are on ('' = none); frames that are on no slide are left out. */
    private readonly bySlide: Map<string, CanvasElementModel[]>;
-   private readonly tablesBySlide: Map<string, TableModel[]>;
+   private readonly tables: TableLists;
    private readonly diagramsBySlide: Map<string, SequenceDiagramModel[]>;
    private readonly lifelinesOf: Map<string, LifelineModel[]>;
    private readonly messagesOf: Map<string, SequenceMessageModel[]>;
@@ -137,7 +157,7 @@ export class FramePictureIndex {
          all.elements.filter((e) => e.type !== 'frame' || !!e.slideId),
          (e) => e.slideId
       );
-      this.tablesBySlide = grouped(all.tables, (t) => t.slideId);
+      this.tables = tableListsOf(all.tables);
       this.diagramsBySlide = grouped(all.diagrams, (d) => d.slideId);
       this.lifelinesOf = grouped(all.lifelines, (l) => l.diagramId);
       this.messagesOf = grouped(all.messages, (m) => m.diagramId);
@@ -268,7 +288,7 @@ export class FramePictureIndex {
       bound: ReadonlySet<string>
    ): readonly TableModel[] {
       if (!this.all.tables.length) return NO_TABLES;
-      const own = frame.slide ? (this.tablesBySlide.get(frame.id) ?? NO_TABLES) : NO_TABLES;
+      const own = frame.slide ? (this.tables.bySlide.get(frame.id) ?? NO_TABLES) : NO_TABLES;
       // Slides without tables of their own share one answer (and one array, which lets the
       // connector routes be worked out once for all of them).
       const key = `${frame.slide ? 'slide' : 'any'}|${own.length ? frame.id : ''}|${areaKey}`;
@@ -277,8 +297,8 @@ export class FramePictureIndex {
          const mayShow = !frame.slide
             ? this.all.tables
             : own.length
-              ? this.all.tables.filter((t) => !t.slideId || t.slideId === frame.id)
-              : (this.tablesBySlide.get('') ?? NO_TABLES);
+              ? this.withOwn(frame.id)
+              : (this.tables.bySlide.get('') ?? NO_TABLES);
          near = this.reaches(mayShow, own, area) ? mayShow : null;
          this.tablesNear.set(key, near);
       }
@@ -287,6 +307,15 @@ export class FramePictureIndex {
       return this.all.tables.filter(
          (t) => own.includes(t) || (bound.has(t.id) && (!frame.slide || !t.slideId || t.slideId === frame.id))
       );
+   }
+
+   private withOwn(slideId: string): readonly TableModel[] {
+      let list = this.tables.withOwn.get(slideId);
+      if (!list) {
+         list = this.all.tables.filter((t) => !t.slideId || t.slideId === slideId);
+         this.tables.withOwn.set(slideId, list);
+      }
+      return list;
    }
 
    /** Whether any of `tables` other than `own`, or a relationship line to one, comes near `area`. */

@@ -46,8 +46,10 @@ import {
    type SlideLayerParts,
    boxesOverlap,
    cullArea,
+   LAYER_LIMIT,
    drawnDiagramBox,
    shapeChunks,
+   totalDrawCost,
 } from './canvas-view.helpers';
 import { CanvasViewMinimap } from './canvas-view-minimap';
 import { CanvasViewShapes } from './canvas-view-shapes';
@@ -254,10 +256,9 @@ export class CanvasViewService {
       return { minX: p.x, minY: p.y, maxX: q.x, maxY: q.y };
    }
 
-   /** Tables drawn on the canvas itself (not inside a zoomed slide). */
    /** Whether the canvas is big enough to draw only what is near the view. */
    private readonly culling = computed(
-      () => this.store.elements().length + this.store.tables().length > CULL_THRESHOLD
+      () => totalDrawCost(this.store.elements(), this.store.tables()) > CULL_THRESHOLD
    );
 
    /**
@@ -276,14 +277,11 @@ export class CanvasViewService {
             const prevArea = (prev.x1 - prev.x0) * (prev.y1 - prev.y0);
             if (inside && w * h * 16 > prevArea) return prev;
          }
-         return untracked(() => cullArea(view, (area) => this.itemsIn(area)));
+         return untracked(() =>
+            cullArea(view, (area) => totalDrawCost(this.store.elements(), this.store.tables(), area))
+         );
       },
    });
-
-   private itemsIn(area: Box): number {
-      const els = this.store.elements().filter((e) => boxesOverlap(elementBox(e), area));
-      return els.length + this.store.tables().filter((t) => boxesOverlap(tableBox(t), area)).length;
-   }
 
    /** Items always drawn, wherever they are: the selection, the inline edit and the draft. */
    private readonly neverCulled = computed(
@@ -518,6 +516,9 @@ export class CanvasViewService {
       () => this.shapeViews().map((v) => (v.code || v.grid ? HEAVY_MARK + v.id : v.id)),
       { equal: sameItems }
    );
+
+   /** So much is drawn that the canvas pans faster without its own layer. */
+   readonly crowded$ = computed(() => this.outerShapeViews$().length + this.outerTables$().length > LAYER_LIMIT);
 
    /**
     * Which run of neighbours each element is drawn with (see ShapeChunkComponent). Worked out

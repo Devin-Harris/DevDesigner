@@ -14,7 +14,11 @@
       (dragleave)="mediaDrop.onCanvasDragLeave($event)"
       (drop)="mediaDrop.onCanvasDrop($event)"
    >
-      <div class="world" [style.transform]="viewport.worldTransform$()">
+      <div
+         class="world"
+         [class.moving]="viewport.moving$() && !canvasView.crowded$()"
+         [style.transform]="viewport.worldTransform$()"
+      >
          @if (align.croppingElement$(); as ce) {
             <dd-image-crop-overlay [element]="ce"></dd-image-crop-overlay>
          }
@@ -40,7 +44,7 @@
             (rotateDown)="elementGestures.onElementRotateDown($event)"
             (endpointDown)="elementGestures.onElementEndpointDown($event)"
             (bendDown)="elementGestures.onElementBendDown($event)"
-               (bendReset)="elementGestures.onElementBendReset($event)"
+            (bendReset)="elementGestures.onElementBendReset($event)"
          ></dd-canvas-shapes>
 
          <!-- Slides zoomed out inside their block (Ctrl + scroll): the slide's frame and
@@ -68,7 +72,7 @@
                      (rotateDown)="elementGestures.onElementRotateDown($event)"
                      (endpointDown)="elementGestures.onElementEndpointDown($event)"
                      (bendDown)="elementGestures.onElementBendDown($event)"
-               (bendReset)="elementGestures.onElementBendReset($event)"
+                     (bendReset)="elementGestures.onElementBendReset($event)"
                   ></dd-canvas-shapes>
                   <dd-canvas-connectors
                      [connectors]="z.connectors"
@@ -96,13 +100,13 @@
                         (rotateDown)="elementGestures.onElementRotateDown($event)"
                         (endpointDown)="elementGestures.onElementEndpointDown($event)"
                         (bendDown)="elementGestures.onElementBendDown($event)"
-               (bendReset)="elementGestures.onElementBendReset($event)"
+                        (bendReset)="elementGestures.onElementBendReset($event)"
                      ></dd-canvas-shapes>
                   }
                   @for (table of z.tables; track table.id) {
                      <dd-table-node
                         [table]="table"
-                        [selected]="(selectedTableIdSet$() | has: table.id)"
+                        [selected]="selectedTableIdSet$() | has: table.id"
                         [editable]="canEdit$()"
                         [fkColumnIds]="foreignKeyColumnIds$()"
                         [snap]="snap.snapWorld"
@@ -136,7 +140,7 @@
                      (rotateDown)="elementGestures.onElementRotateDown($event)"
                      (endpointDown)="elementGestures.onElementEndpointDown($event)"
                      (bendDown)="elementGestures.onElementBendDown($event)"
-               (bendReset)="elementGestures.onElementBendReset($event)"
+                     (bendReset)="elementGestures.onElementBendReset($event)"
                   ></dd-canvas-shapes>
                </div>
             </div>
@@ -180,7 +184,7 @@
          @for (table of canvasView.outerTables$(); track table.id) {
             <dd-table-node
                [table]="table"
-               [selected]="(selectedTableIdSet$() | has: table.id)"
+               [selected]="selectedTableIdSet$() | has: table.id"
                [editable]="canEdit$()"
                [fkColumnIds]="foreignKeyColumnIds$()"
                [snap]="snap.snapWorld"
@@ -219,7 +223,7 @@
             (rotateDown)="elementGestures.onElementRotateDown($event)"
             (endpointDown)="elementGestures.onElementEndpointDown($event)"
             (bendDown)="elementGestures.onElementBendDown($event)"
-               (bendReset)="elementGestures.onElementBendReset($event)"
+            (bendReset)="elementGestures.onElementBendReset($event)"
          ></dd-canvas-shapes>
 
          @for (g of canvasView.groupOutlines$(); track g.id) {
@@ -387,7 +391,7 @@
             <!-- Deck header: sits just above the deck (left list + slide + settings), scaled with the canvas. -->
             <div
                class="deck-header"
-               [class.selected]="(deckPanels.selectedSlideSets$() | has: set.name)"
+               [class.selected]="deckPanels.selectedSlideSets$() | has: set.name"
                [style.left.px]="set.outline.left"
                [style.top.px]="set.outline.top - 36 - 10 * set.list.scale"
                [style.transform]="'scale(' + set.list.scale + ')'"
@@ -397,8 +401,8 @@
                <dd-icon name="slideshow" class="dh-ico" />
                <span class="dh-name">{{ set.name }}</span>
                <span class="dh-count"
-                  >Slide {{ ((deckFocus.slideIndexes$() | at: set.frameId) ?? 0) }} of
-                  {{ ((deckFocus.deckSlideCounts$() | at: set.name) ?? 0) }}</span
+                  >Slide {{ (deckFocus.slideIndexes$() | at: set.frameId) ?? 0 }} of
+                  {{ (deckFocus.deckSlideCounts$() | at: set.name) ?? 0 }}</span
                >
                <span class="dh-sep"></span>
                <button
@@ -426,7 +430,7 @@
                [style.height.px]="set.outline.height"
                [style.border-radius.px]="set.outline.radius"
                [class.grabbable]="tools.shapesInteractive$()"
-               [class.selected]="(deckPanels.selectedSlideSets$() | has: set.name)"
+               [class.selected]="deckPanels.selectedSlideSets$() | has: set.name"
             >
                <!-- Grab the outer border to select / move the whole presentation (Delete removes it). -->
                <span
@@ -456,7 +460,7 @@
                [style.transform]="'scale(' + set.list.scale + ')'"
                [presentation]="set.name"
                [active]="set.frameId"
-               [lastSlide]="((slideshow.lastSlides$() | at: set.name) ?? null)"
+               [lastSlide]="(slideshow.lastSlides$() | at: set.name) ?? null"
                (pointerdown)="deckPanels.selectSlideSet(set.name); $event.stopPropagation()"
                (wheel)="$event.stopPropagation()"
                (command)="onSlidesCommand($event, set.name)"
@@ -474,7 +478,7 @@
                   [style.height.px]="set.settings.height"
                   [style.transform]="'scale(' + set.settings.scale + ')'"
                   [active]="set.frameId"
-                  [lastSlide]="((slideshow.lastSlides$() | at: set.name) ?? null)"
+                  [lastSlide]="(slideshow.lastSlides$() | at: set.name) ?? null"
                   (pointerdown)="deckPanels.selectSlideSet(set.name); $event.stopPropagation()"
                   (wheel)="$event.stopPropagation()"
                   (command)="onSlidesCommand($event, set.name)"
@@ -516,12 +520,12 @@
                   </button>
                   <span class="fb-sep"></span>
                   <span class="fb-name">{{ fd }}</span>
-                  <span class="fb-count">{{ ((deckFocus.deckSlideCounts$() | at: fd) ?? 0) }} slides</span>
+                  <span class="fb-count">{{ (deckFocus.deckSlideCounts$() | at: fd) ?? 0 }} slides</span>
                </div>
                <div class="focus-bar center" (pointerdown)="$event.stopPropagation()">
                   @if (!viewOnly$()) {
                      <button class="fb-btn" type="button" placement="below-start" [ddPopoverTrigger]="themeMenu">
-                        Theme: {{ ((deckFocus.deckThemeNames$() | at: fframe) ?? 'Default') }} ▾
+                        Theme: {{ (deckFocus.deckThemeNames$() | at: fframe) ?? 'Default' }} ▾
                      </button>
                      <ng-template #themeMenu>
                         <dd-slides-panel
@@ -554,7 +558,7 @@
                         [ddPopoverTrigger]="sizeMenu"
                         [disabled]="!canEdit$()"
                      >
-                        {{ ((deckFocus.deckRatioLabels$() | at: fframe) ?? 'Size') }} ▾
+                        {{ (deckFocus.deckRatioLabels$() | at: fframe) ?? 'Size' }} ▾
                      </button>
                      <ng-template #sizeMenu let-close>
                         <dd-slides-panel
@@ -588,7 +592,7 @@
                   [class.above-align]="align.alignToContainer$() || !!align.croppingElement$()"
                   [presentation]="fd"
                   [active]="fframe"
-                  [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
+                  [lastSlide]="(slideshow.lastSlides$() | at: fd) ?? null"
                   (pointerdown)="$event.stopPropagation()"
                   (wheel)="$event.stopPropagation()"
                   (command)="deckFocus.onFocusCommand($event, fd)"
@@ -599,7 +603,7 @@
                      part="focus-settings"
                      [presentation]="fd"
                      [active]="fframe"
-                     [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
+                     [lastSlide]="(slideshow.lastSlides$() | at: fd) ?? null"
                      (pointerdown)="$event.stopPropagation()"
                      (wheel)="$event.stopPropagation()"
                      (command)="deckFocus.onFocusCommand($event, fd)"
@@ -636,7 +640,7 @@
                   [class.above-align]="align.alignToContainer$() || !!align.croppingElement$()"
                   [presentation]="fd"
                   [active]="fframe"
-                  [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
+                  [lastSlide]="(slideshow.lastSlides$() | at: fd) ?? null"
                   (pointerdown)="$event.stopPropagation()"
                   (wheel)="$event.stopPropagation()"
                   (command)="deckFocus.onFocusCommand($event, fd)"
@@ -646,7 +650,7 @@
                   part="design-theme"
                   [presentation]="fd"
                   [active]="fframe"
-                  [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
+                  [lastSlide]="(slideshow.lastSlides$() | at: fd) ?? null"
                   (pointerdown)="$event.stopPropagation()"
                   (wheel)="$event.stopPropagation()"
                   (command)="deckFocus.onFocusCommand($event, fd)"
@@ -684,7 +688,7 @@
                         </button>
                         <ng-template #pickTransition let-close>
                            <div class="tr-pick" role="menu">
-                              @for (n of ((deckFocus.transitionNumbers$() | at: fd) ?? []); track n) {
+                              @for (n of (deckFocus.transitionNumbers$() | at: fd) ?? []; track n) {
                                  <button
                                     role="menuitem"
                                     type="button"
@@ -713,7 +717,11 @@
                            type="button"
                            [class.on]="compareUi.view$() === 'map' && !cutTransition$()"
                            [disabled]="cutTransition$()"
-                           [title]="cutTransition$() ? 'The transition into this slide is None (a cut): nothing morphs, so there is nothing to pair. Pick Auto, Fade, Slide or Zoom.' : 'See what morphs into what, and change it'"
+                           [title]="
+                              cutTransition$()
+                                 ? 'The transition into this slide is None (a cut): nothing morphs, so there is nothing to pair. Pick Auto, Fade, Slide or Zoom.'
+                                 : 'See what morphs into what, and change it'
+                           "
                            (click)="compareUi.view$.set('map')"
                         >
                            Map pairs
@@ -753,7 +761,7 @@
                      part="focus-transition"
                      [presentation]="fd"
                      [active]="fframe"
-                     [lastSlide]="((slideshow.lastSlides$() | at: fd) ?? null)"
+                     [lastSlide]="(slideshow.lastSlides$() | at: fd) ?? null"
                      (command)="deckFocus.onFocusCommand($event, fd)"
                   />
                   @if (fslide && fslide.prev) {
@@ -810,7 +818,11 @@
                            role="tab"
                            aria-selected="false"
                            [disabled]="(fslide?.index ?? 1) <= 1"
-                           [title]="(fslide?.index ?? 1) <= 1 ? 'The first slide has no transition into it' : 'The transition into this slide'"
+                           [title]="
+                              (fslide?.index ?? 1) <= 1
+                                 ? 'The first slide has no transition into it'
+                                 : 'The transition into this slide'
+                           "
                            (click)="deckFocus.focusScreen$.set('morph')"
                         >
                            Transition in
@@ -819,11 +831,7 @@
                      </div>
                      @if (fslide) {
                         @defer (on immediate) {
-                           <dd-animation-pane
-                              [slide]="fslide.frame"
-                              [refine]="true"
-                              [highlight]="animStepRows$()"
-                           />
+                           <dd-animation-pane [slide]="fslide.frame" [refine]="true" [highlight]="animStepRows$()" />
                         }
                      }
                   </div>
