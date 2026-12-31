@@ -10,6 +10,7 @@ import type { CanvasElementModel } from '@devdesigner/shared';
 import { MediaActionsService, isClipShape } from '../../../services/media-actions.service';
 import { elementBox } from '../../../helpers/element-geometry.helper';
 import { ElementGestureService } from './element-gesture.service';
+import { isSqlFile, SqlImportService } from '../../../../../shared/services/sql-import.service';
 /** What media drops reach in the rest of the editor; the editor entry wires it with `connect`. */
 export interface MediaDropHost {
    importProjectFile(file: unknown, at?: { x: number; y: number }): Promise<number>;
@@ -23,6 +24,7 @@ export class MediaDropService {
    private readonly viewport = inject(EditorViewportService);
    private readonly canvasView = inject(CanvasViewService);
    private readonly snap = inject(CanvasSnapService);
+   private readonly sqlImport = inject(SqlImportService);
    private readonly mediaActions = inject(MediaActionsService);
    private readonly elementGestures = inject(ElementGestureService);
    private host!: MediaDropHost;
@@ -114,7 +116,13 @@ export class MediaDropService {
 
    onCanvasDrop(event: DragEvent): void {
       const all = Array.from(event.dataTransfer?.files ?? []);
-      const json = all.filter((f) => f.type === 'application/json' || /\.json$/i.test(f.name));
+      const sql = all.find((f) => isSqlFile(f));
+      if (sql) {
+         event.preventDefault();
+         if (this.store.canEdit()) void this.sqlImport.openFile(sql);
+         return;
+      }
+      const json = all.filter((f) => f.type === 'application/json' || /\.(json|devdesigner)$/i.test(f.name));
       if (json.length) {
          event.preventDefault();
          if (this.store.canEdit()) {

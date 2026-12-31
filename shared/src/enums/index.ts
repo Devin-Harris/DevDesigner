@@ -28,7 +28,7 @@ export const RELATIONSHIP_TYPES: readonly RelationshipType[] = [
 /** Referential action for a foreign key's ON DELETE / ON UPDATE clause. */
 export type ReferentialAction = 'CASCADE' | 'RESTRICT' | 'SET NULL' | 'NO ACTION' | 'SET DEFAULT';
 
-/** Known base data-type names supported by the MySQL generator (section 9). */
+/** Known base data-type names offered for a column. */
 export type DataTypeName =
   | 'INT'
   | 'BIGINT'
@@ -58,8 +58,9 @@ export const DATA_TYPE_NAMES: readonly DataTypeName[] = [
   'ENUM',
 ] as const;
 
-/** SQL dialects the generator is designed to grow into (only MySQL now). */
+/** Databases a schema can be written for as SQL. */
 export type SqlDialect = 'mysql' | 'postgres' | 'sqlite';
+export const SQL_DIALECTS = ['mysql', 'postgres', 'sqlite'] as const satisfies readonly SqlDialect[];
 
 /**
  * Kinds of free-form drawing element on the canvas (the excalidraw-style layer

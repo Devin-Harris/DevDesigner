@@ -360,15 +360,15 @@ export class EditorViewportService {
       this.viewAnim = requestAnimationFrame(step);
    }
 
-   /** Animate the view so a world box fills the canvas (with a margin), capped at 200%. */
-   private zoomToBox(b: Box | null): void {
+   /** Animate the view so a world box fills the canvas (with a margin), at most at `maxZoom`. */
+   private zoomToBox(b: Box | null, maxZoom = 2): void {
       if (this.host.focusedDeck()) return;
       if (!b || !Number.isFinite(b.x0)) return;
       const rect = this.canvasRect();
       const margin = 80;
       const w = Math.max(b.x1 - b.x0, 1);
       const h = Math.max(b.y1 - b.y0, 1);
-      const zoom = Math.max(0.05, Math.min((rect.width - margin * 2) / w, (rect.height - margin * 2) / h, 2));
+      const zoom = Math.max(0.05, Math.min((rect.width - margin * 2) / w, (rect.height - margin * 2) / h, maxZoom));
       this.animateViewport(
          rect.width / 2 - ((b.x0 + b.x1) / 2) * zoom,
          rect.height / 2 - ((b.y0 + b.y1) / 2) * zoom,
@@ -376,8 +376,8 @@ export class EditorViewportService {
       );
    }
 
-   /** Zoom so everything on the canvas is in view (Shift+1). */
-   zoomToFit(): void {
+   /** The box around everything on the canvas. */
+   private contentBox(): Box | null {
       let x0 = Infinity,
          y0 = Infinity,
          x1 = -Infinity,
@@ -388,22 +388,34 @@ export class EditorViewportService {
          x1 = Math.max(x1, it.x1);
          y1 = Math.max(y1, it.y1);
       }
-      this.zoomToBox(Number.isFinite(x0) ? { x0, y0, x1, y1 } : null);
+      return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
    }
 
-   /** Center all content without animating, at most 100%, leaving room for the left tool dock. */
+   /** Zoom so everything on the canvas is in view (Shift+1). */
+   zoomToFit(): void {
+      this.zoomToBox(this.contentBox());
+   }
+
+   /** Center all content, at most 100%, leaving room for the left tool dock. */
    fitContent(): void {
-      let x0 = Infinity,
-         y0 = Infinity,
-         x1 = -Infinity,
-         y1 = -Infinity;
-      for (const it of this.host.minimapItems()) {
-         x0 = Math.min(x0, it.x0);
-         y0 = Math.min(y0, it.y0);
-         x1 = Math.max(x1, it.x1);
-         y1 = Math.max(y1, it.y1);
-      }
-      if (!Number.isFinite(x0)) return;
+      const v = this.fittedView();
+      if (v) this.animateViewport(v.x, v.y, v.zoom);
+   }
+
+   /** What a project opens on here for the first time: its home view, else 100% at the origin, or all of it. */
+   showFirstView(): void {
+      const rect = this.canvasRect();
+      const box = this.contentBox();
+      const inView = !box || (box.x0 >= 0 && box.y0 >= 0 && box.x1 <= rect.width && box.y1 <= rect.height);
+      const v = this.store.home() ?? (inView || !rect.width ? null : this.fittedView()) ?? { x: 0, y: 0, zoom: 1 };
+      this.store.setViewport(v.x, v.y, v.zoom);
+   }
+
+   private fittedView(): { x: number; y: number; zoom: number } | null {
+      const box = this.contentBox();
+      if (!box) return null;
+      let { x0, x1 } = box;
+      const { y0, y1 } = box;
       // Decks draw their slide list and settings panels beside the slide: leave room for them.
       if (this.store.elements().some((e) => e.type === 'frame' && e.slide)) {
          x0 -= 300;
@@ -415,21 +427,34 @@ export class EditorViewportService {
       const availW = rect.width - dock - margin * 2;
       const availH = rect.height - margin * 2 - 56; // bottom view bar
       const zoom = Math.max(0.1, Math.min(availW / Math.max(x1 - x0, 1), availH / Math.max(y1 - y0, 1), 1));
-      this.animateViewport(
-         dock + margin + availW / 2 - ((x0 + x1) / 2) * zoom,
-         margin + availH / 2 - ((y0 + y1) / 2) * zoom,
-         zoom
-      );
+      return {
+         x: dock + margin + availW / 2 - ((x0 + x1) / 2) * zoom,
+         y: margin + availH / 2 - ((y0 + y1) / 2) * zoom,
+         zoom,
+      };
    }
 
    /** Zoom so the selection fills the view (Shift+2). */
    zoomToSelection(): void {
+      this.zoomToBox(this.selectionBox());
+   }
+
+   /** Zoom to the selection unless all of it is in view already. */
+   revealSelection(): void {
+      const box = this.selectionBox();
+      const seen = this.minimapView$();
+      if (box && (box.x0 < seen.x0 || box.y0 < seen.y0 || box.x1 > seen.x1 || box.y1 > seen.y1)) {
+         this.zoomToBox(box, Math.min(1, this.store.viewport().zoom));
+      }
+   }
+
+   private selectionBox(): Box | null {
       const selected = new Set([
          ...this.store.selectedTableIds(),
          ...this.store.selectedElementIds(),
          ...this.store.selectedDiagramIds(),
       ]);
-      if (!selected.size) return;
+      if (!selected.size) return null;
       let x0 = Infinity,
          y0 = Infinity,
          x1 = -Infinity,
@@ -446,7 +471,7 @@ export class EditorViewportService {
          const b = selected.has(d.id) ? this.host.diagramBox(d) : null;
          if (b) grow({ x0: b.minX, y0: b.minY, x1: b.maxX, y1: b.maxY });
       }
-      this.zoomToBox(Number.isFinite(x0) ? { x0, y0, x1, y1 } : null);
+      return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
    }
 
    private applyZoom(factor: number, centerX: number, centerY: number): void {

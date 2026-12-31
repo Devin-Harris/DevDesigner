@@ -5,8 +5,7 @@ import { type DeckSummary, EditorActionsService, type EditorStateSources } from 
 
 function sources() {
    return {
-      canExportSql: signal(false),
-      hasTableSelection: signal(true),
+      hasTables: signal(true),
       hasSelection: signal(true),
       presentationName: signal<string | null>('Deck'),
       hasPlainFrames: signal(true),
@@ -26,7 +25,7 @@ function sources() {
 describe('EditorActionsService', () => {
    it('shows defaults while no editor is mounted', () => {
       const actions = TestBed.inject(EditorActionsService);
-      expect(actions.canExportSql$()).toBe(true);
+      expect(actions.hasTables$()).toBe(false);
       expect(actions.hasSelection$()).toBe(false);
       expect(actions.decks$()).toEqual([]);
       expect(actions.focusedDeck$()).toBeNull();
@@ -39,7 +38,7 @@ describe('EditorActionsService', () => {
       const actions = TestBed.inject(EditorActionsService);
       const s = sources();
       actions.registerState(s);
-      expect(actions.canExportSql$()).toBe(false);
+      expect(actions.hasTables$()).toBe(true);
       expect(actions.presentationName$()).toBe('Deck');
       expect(actions.decks$().map((d) => d.name)).toEqual(['Deck']);
       s.focusedDeck.set('Deck');
@@ -71,7 +70,7 @@ describe('EditorActionsService', () => {
       actions.clear();
       expect(actions.active$()).toBe(false);
       expect(actions.hasSelection$()).toBe(false);
-      expect(actions.canExportSql$()).toBe(true);
+      expect(actions.hasTables$()).toBe(false);
       expect(actions.decks$()).toEqual([]);
       expect(actions.presentationName$()).toBeNull();
       expect(actions.accessMode$()).toBe('VIEW');

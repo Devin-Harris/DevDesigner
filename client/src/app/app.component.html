@@ -212,6 +212,9 @@
                <button class="dd-menu-item" type="button" (click)="importInput.click(); close()">
                   <dd-icon name="upload" />Import<span class="kbd">.json</span>
                </button>
+               <button class="dd-menu-item" type="button" (click)="sqlImport.open(); close()">
+                  <dd-icon name="data_object" />Import SQL…
+               </button>
             }
             <button class="dd-menu-item" type="button" placement="right-start" [ddPopoverTrigger]="exportMenu">
                <dd-icon name="download" />Export<span class="kbd">SQL · PNG · SVG · PDF · JSON ›</span>
@@ -270,19 +273,9 @@
 
    <ng-template #exportMenu let-close>
       <div class="dd-menu">
-         @if (editorActions.hasTableSelection$()) {
-            <button
-               class="dd-menu-item"
-               type="button"
-               [disabled]="!editorActions.canExportSql$()"
-               [title]="
-                  editorActions.canExportSql$()
-                     ? ''
-                     : 'Selected tables share a name. Table names must be unique to export SQL.'
-               "
-               (click)="exportSql(); close()"
-            >
-               <dd-icon [name]="editorActions.canExportSql$() ? 'data_object' : 'warning'" />SQL…
+         @if (editorActions.hasTables$()) {
+            <button class="dd-menu-item" type="button" (click)="exportSql(); close()">
+               <dd-icon name="data_object" />SQL…
             </button>
          }
          <button class="dd-menu-item" type="button" (click)="exportImage('png'); close()">
@@ -405,7 +398,7 @@
    <input
       #importInput
       type="file"
-      accept=".json,.devdesigner,application/json"
+      accept=".json,.devdesigner,.sql,application/json"
       hidden
       (change)="importProjectFile($event)"
    />

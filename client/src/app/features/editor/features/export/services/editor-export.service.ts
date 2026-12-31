@@ -4,7 +4,6 @@ import { firstValueFrom } from 'rxjs';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import type { CanvasElementModel, RelationshipModel, TableModel } from '@devdesigner/shared';
 import {
-   generateSql,
    PROJECT_EXPORT_FORMAT,
    PROJECT_EXPORT_VERSION,
    presentationOf,
@@ -33,6 +32,8 @@ import {
    type DiagramImage,
    type ImageFormat,
 } from '../helpers/image-export.helper';
+import type { ExportDialogData } from '../components/export-dialog/export-dialog.component';
+import { checkTables, SchemaCheckService } from '../../../services/schema-check.service';
 /** What export reads from the rest of the editor; the editor entry wires it with `connect`. */
 export interface ExportHost {
    /** Presentations selected as a whole (their every slide is in scope). */
@@ -52,6 +53,7 @@ export class EditorExportService {
    private readonly projectsStore = inject(ProjectsStore);
    private readonly projectFile = inject(ProjectFileService);
    private readonly telemetry = inject(TelemetryService);
+   private readonly schemaCheck = inject(SchemaCheckService);
    private host!: ExportHost;
 
    connect(host: ExportHost): void {
@@ -233,27 +235,17 @@ export class EditorExportService {
       const scope = this.exportScope();
       const { relationships, selectionOnly } = scope;
       const tables = selectionOnly ? scope.tables : schemaTables(scope.tables);
-      const sql = generateSql(
-         // Elements are decorative and are ignored by the SQL generator.
-         {
-            tables,
-            relationships,
-            notes: [],
-            elements: [],
-            sequenceDiagrams: [],
-            lifelines: [],
-            sequenceMessages: [],
-            viewport: this.store.viewport(),
-         },
-         { dialect: 'mysql' }
-      );
-      // Loaded on first use: the dialog (and the SQL formatter it pulls in) stays out of the editor chunk.
+      // Loaded on first use: the dialog (and the SQL generator it pulls in) stays out of the editor chunk.
       const { ExportDialogComponent } = await import('../components/export-dialog/export-dialog.component');
-      this.dialog.open(ExportDialogComponent, {
-         width: '720px',
-         maxWidth: '92vw',
-         data: { sql, baseName: this.exportBaseName(selectionOnly), selectionOnly },
-      });
+      const data: ExportDialogData = {
+         tables,
+         relationships,
+         baseName: this.exportBaseName(selectionOnly),
+         selectionOnly,
+         issues: checkTables(tables, relationships),
+         reveal: (issue) => this.schemaCheck.reveal(issue),
+      };
+      this.dialog.open(ExportDialogComponent, { width: '760px', maxWidth: '92vw', autoFocus: 'dialog', data });
    }
 
    /** Export the current scope as an image, matching the live theme and layout. */

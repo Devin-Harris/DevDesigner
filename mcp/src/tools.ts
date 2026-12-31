@@ -13,6 +13,7 @@ import {
   findFreeSpot,
   fitWithin,
   generateSql,
+  SQL_DIALECTS,
   layoutGraph,
   morphIdForTag,
   soloMorphId,
@@ -350,10 +351,10 @@ export function registerTools(server: McpServer, api: DevDesignerApi, journal: J
 
   tool(
     'generate_sql',
-    'Generate SQL DDL (CREATE TABLE ... with keys and foreign keys) for the project\'s schema diagram. Currently MySQL.',
-    { projectId },
+    'Generate SQL DDL (CREATE TABLE ... with keys, foreign keys and indexes) for the project\'s schema diagram.',
+    { projectId, dialect: z.enum(SQL_DIALECTS).default('mysql').describe('The database to write for.') },
     { readOnly: true },
-    async ({ projectId: id }) => generateSql((await graph(id)).schema, { dialect: 'mysql' }),
+    async ({ projectId: id, dialect }) => generateSql((await graph(id)).schema, { dialect }),
   );
 
   // ---- Bulk -------------------------------------------------------------------

@@ -17,7 +17,7 @@ import { ProjectStore } from '../../../state/project/project.store';
 import { fillFromLayout } from '../../../helpers/layout-placeholders';
 import { frameContents, sequenceDiagramBox } from '../../../helpers/frame-contents.helper';
 import { framePreset } from '../../../shared/constants/frame-presets';
-import { freeSpot } from '../../../helpers/free-spot.helper';
+import { freeSpot, freeSpotForContent } from '../../../helpers/free-spot.helper';
 import { elementBox, tableBox } from '../../../helpers/element-geometry.helper';
 import type { Box } from '../../../models/geometry.model';
 import { DEFAULT_ELEMENT_STROKE } from '../../../shared/constants/canvas.constants';
@@ -639,15 +639,20 @@ export class SlidePlacementService {
       }
    }
 
-   /** Merge a project file into this project, landing in the visible part of the canvas (or at `at`). */
+   /**
+    * Merge a project file into this project, landing in the visible part of the canvas (or at `at`),
+    * beside what is already there.
+    */
    async importProjectFile(file: unknown, at?: { x: number; y: number }): Promise<number> {
       const rect = this.viewport.canvasRect();
       const v = this.store.viewport();
       // Top-left of the content goes a little in from the canvas's top-left corner.
-      const anchor = at ?? {
-         x: Math.round((rect.width * 0.1 - v.x) / v.zoom),
-         y: Math.round((rect.height * 0.15 - v.y) / v.zoom),
-      };
+      const anchor =
+         at ??
+         freeSpotForContent(file, this.store.schema(), {
+            x: Math.round((rect.width * 0.1 - v.x) / v.zoom),
+            y: Math.round((rect.height * 0.15 - v.y) / v.zoom),
+         });
       const before = new Set(this.store.slideFrames().map((f) => f.id));
       // Keep the slide migrations from treating the new slides as legacy ones (and
       // claiming whatever canvas content they landed on) until they are in place.
@@ -663,6 +668,8 @@ export class SlidePlacementService {
          if (added) {
             this.slideshow.focusFrame(added.id);
             this.viewport.panToWorld({ x: added.x + added.width / 2, y: added.y + added.height / 2 });
+         } else if (!at) {
+            this.viewport.revealSelection();
          }
          return count;
       } finally {

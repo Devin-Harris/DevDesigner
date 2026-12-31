@@ -349,7 +349,7 @@ export class CanvasContextMenuService {
             ? { label: 'JSON (selection)', icon: 'download', run: () => this.editorActions.exportSelectionFile() }
             : { label: 'JSON (project file)', icon: 'download', run: () => this.downloadProject() },
       ];
-      if (this.store.tables().length > 0 && this.editorActions.canExportSql$()) {
+      if (this.store.tables().length > 0) {
          items.push({ label: 'SQL', icon: 'description', run: () => this.editorActions.exportSql() });
       }
       return items;

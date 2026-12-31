@@ -114,8 +114,7 @@ export class EditorBridgeService {
       });
       // The app chrome (top bar, Presentations menu, palette) reads this editor's state.
       this.editorActions.registerState({
-         canExportSql: this.canExportSql$,
-         hasTableSelection: this.hasTableSelection$,
+         hasTables: computed(() => this.store.tables().length > 0),
          hasSelection: this.hasSelection$,
          presentationName: this.store.presentation,
          hasPlainFrames: this.hasPlainFrames$,
@@ -225,17 +224,6 @@ export class EditorBridgeService {
             presenter: p ? { id: p.id, name: p.name, color: p.color } : null,
          };
       });
-   });
-
-   private readonly hasTableSelection$ = computed(() => this.store.selectedTableIds().length > 0);
-
-   /** SQL needs unique table names within the exported scope (selection or whole diagram). */
-   private readonly canExportSql$ = computed(() => {
-      const selected = this.store.selectedTableIds();
-      const tables = this.store.tables();
-      const scope = selected.length ? tables.filter((t) => selected.includes(t.id)) : tables;
-      const names = scope.map((t) => t.name.trim().toLowerCase());
-      return new Set(names).size === names.length;
    });
 
    /** The export menu offers plain frames apart from the selected presentation's slides. */

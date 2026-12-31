@@ -175,11 +175,14 @@ export interface LayoutOptions {
   gapX?: number;
   /** Vertical gap between nodes in a layer (px). */
   gapY?: number;
-  /** Wrap unrelated groups onto a new row past this width (px). */
+  /** Wrap unrelated groups onto a new row past this width (px); wider for many nodes. */
   maxWidth?: number;
-  /** Most nodes stacked in one column before it splits into another. */
+  /** Most nodes stacked in one column before it splits into another; more for many nodes. */
   maxPerColumn?: number;
 }
+
+/** Width to height a large layout aims for. */
+const SCREEN_ASPECT = 1.6;
 
 /**
  * Layered layout for a relationship graph. Connected groups are laid out
@@ -195,8 +198,11 @@ export function layoutGraph(
 ): Map<string, { x: number; y: number }> {
   const gapX = options.gapX ?? 120;
   const gapY = options.gapY ?? 56;
-  const maxWidth = options.maxWidth ?? 2000;
-  const maxPerColumn = options.maxPerColumn ?? 5;
+  // Many nodes keep the shape of a screen instead of becoming one long strip.
+  const area = nodes.reduce((sum, n) => sum + (n.w + gapX) * (n.h + gapY), 0);
+  const rowHeight = nodes.reduce((sum, n) => sum + n.h + gapY, 0) / Math.max(nodes.length, 1);
+  const maxWidth = options.maxWidth ?? Math.max(2000, Math.round(Math.sqrt(area * SCREEN_ASPECT)));
+  const maxPerColumn = options.maxPerColumn ?? Math.max(5, Math.round(Math.sqrt(area / SCREEN_ASPECT) / rowHeight));
 
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const adj = new Map<string, Set<string>>();
@@ -345,6 +351,8 @@ export interface SpecTable {
   color?: string;
   note?: string;
   columns: SpecColumn[];
+  /** Indexes besides the primary key and single unique columns. */
+  indexes?: Array<{ name: string; columns: string[]; unique?: boolean }>;
 }
 
 export interface SpecRelationship {
@@ -503,6 +511,14 @@ export function buildSpecFile(
       ...(color ? { color } : {}),
       note: t.note,
     };
+    const columnId = new Map(columns.map((c) => [c.name.toLowerCase(), c.id]));
+    const indexes = (t.indexes ?? []).map((x) => ({
+      id: id('i'),
+      name: x.name,
+      columnIds: x.columns.map((n) => columnId.get(n.toLowerCase())).filter((c): c is string => !!c),
+      isUnique: x.unique ?? false,
+    }));
+    if (indexes.length) table.indexes = indexes;
     tables.push(table);
     tableByName.set(key, table);
   }

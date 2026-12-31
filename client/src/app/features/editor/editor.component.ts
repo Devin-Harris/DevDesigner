@@ -407,17 +407,14 @@ export class EditorComponent {
          });
       });
       // Opening (or refreshing) a project returns to this browser's last view of it, else its
-      // home view, else origin/100%.
+      // home view, else origin/100%, else (when that would miss something) all of the content.
       effect(() => {
          const id = this.store.projectId();
          if (this.fitOnLoad() || !id || this.store.loading() || !this.store.schema()) return;
          if (this.homeAppliedFor === id) return;
          this.homeAppliedFor = id;
          if (!isSandboxId(id) && readSavedViewport(id)) return; // the store already restored it
-         untracked(() => {
-            const home = this.store.home() ?? { x: 0, y: 0, zoom: 1 };
-            this.store.setViewport(home.x, home.y, home.zoom);
-         });
+         untracked(() => this.viewport.showFirstView());
       });
       effect(() => {
          const id = this.store.projectId();

@@ -6,6 +6,7 @@ describe('parseDataType', () => {
     expect(parseDataType('VARCHAR')).toEqual({ name: 'VARCHAR', length: 255 });
     expect(parseDataType('DECIMAL(10, 2)')).toEqual({ name: 'DECIMAL', args: ['10', '2'] });
     expect(parseDataType("ENUM('a','b')")).toEqual({ name: 'ENUM', args: ['a', 'b'] });
+    expect(parseDataType("ENUM('it''s', 'a, b')")).toEqual({ name: 'ENUM', args: ["it's", 'a, b'] });
     expect(parseDataType('int')).toEqual({ name: 'INT' });
     expect(parseDataType(undefined)).toEqual({ name: 'VARCHAR', length: 255 });
   });

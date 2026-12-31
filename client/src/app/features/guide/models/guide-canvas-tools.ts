@@ -78,8 +78,8 @@ export const CANVAS_TOOLS: GuideTool[] = [
             body: 'Drag from a column handle to the column it references. One-to-one, one-to-many and many-to-many are supported.',
          },
          {
-            title: 'SQL out',
-            body: 'Export the model as SQL DDL (Main menu → Export → SQL). AI assistants connected over MCP can also read CREATE TABLE statements and apply them.',
+            title: 'SQL in and out',
+            body: 'Main menu → Import SQL turns CREATE TABLE statements or a whole dump (MySQL, PostgreSQL, SQLite, SQL Server) into tables. Export → SQL writes the model for MySQL, PostgreSQL or SQLite and lists what would stop it from running.',
          },
       ],
       options: [

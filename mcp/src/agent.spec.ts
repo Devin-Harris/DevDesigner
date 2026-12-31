@@ -3,7 +3,7 @@ import { Batch } from './batch';
 import { planUndo, schemaChanged } from './journal';
 import { renderSvg } from './render';
 import { diffSchema } from './schema-diff';
-import { parseSqlDdl } from './sql-import';
+import { parseSqlDdl } from '@devdesigner/shared';
 
 const col = (id: string, name: string, extra: Partial<TableModel['columns'][number]> = {}) => ({
   id,
@@ -71,7 +71,8 @@ describe('parseSqlDdl', () => {
     expect(users.columns[2]).toMatchObject({ name: 'created_at', type: 'TIMESTAMP', default: 'now()' });
     expect(spec.tables[1].columns[0]).toMatchObject({ primaryKey: true, autoIncrement: true });
     expect(spec.relationships).toEqual([{ from: 'users.id', to: 'posts.user_id', type: 'ONE_TO_MANY', onDelete: 'CASCADE' }]);
-    expect(skipped).toEqual(['CREATE INDEX']);
+    expect(skipped).toEqual([]);
+    expect(spec.tables[1].indexes).toEqual([{ name: 'posts_user', columns: ['user_id'], unique: false }]);
   });
 
   it('reads MySQL backticks, table-level FKs and ALTER TABLE ADD', () => {

@@ -26,7 +26,10 @@ export const PROJECT_TOOLS: GuideTool[] = [
             title: 'Decks',
             body: 'All slides (PDF pages) exports the current presentation, one slide per page; All frames exports plain frames the same way.',
          },
-         { title: 'SQL', body: 'Generates CREATE TABLE DDL for the ERD tables (table names must be unique).' },
+         {
+            title: 'SQL',
+            body: 'Generates CREATE TABLE statements for the ERD tables, for MySQL, PostgreSQL or SQLite.',
+         },
          {
             title: 'Project files',
             body: 'Project file (.json) saves everything: tables, drawings, images, sequence diagrams, decks and themes. Selection only (.json) saves just what is selected.',

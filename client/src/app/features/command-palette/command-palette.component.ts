@@ -16,6 +16,7 @@ import { ProjectsStore } from '../../shared/state/projects/projects.store';
 // Deep import on purpose: the palette is eager (app shell) and the editor barrel would pull the whole
 // editor into the initial bundle. Pass 3 moves this onto core/editor-bridge (§4.1 #1).
 import { ProjectsOverlayService } from '../../shared/features/projects-overlay/projects-overlay.service';
+import { SqlImportService } from '../../shared/services/sql-import.service';
 
 interface PaletteEntry {
    group: 'Projects' | 'Presentations' | 'On this canvas' | 'Commands';
@@ -71,6 +72,7 @@ export class CommandPaletteComponent {
    private readonly actions = inject(EditorActionsService);
    private readonly projects = inject(ProjectsStore);
    private readonly overlay = inject(ProjectsOverlayService);
+   private readonly sqlImport = inject(SqlImportService);
 
    private readonly input = viewChild.required<ElementRef<HTMLInputElement>>('search');
    private readonly list = viewChild<ElementRef<HTMLElement>>('list');
@@ -132,17 +134,20 @@ export class CommandPaletteComponent {
          if (canEdit) {
             cmd('center_focus_strong', 'Set current view as home', () => this.actions.setHome());
             cmd('history', 'Version history…', () => this.actions.versions());
+            cmd('data_object', 'Import SQL…', () => void this.sqlImport.open());
             cmd('slideshow', 'New presentation', () => this.actions.newDeck(), 'S');
             for (const t of TOOL_COMMANDS) cmd(t.icon, t.label, () => this.actions.setTool(t.tool), t.key);
          } else {
             cmd('cursor', 'Laser pointer', () => this.actions.setTool('laser'), 'K');
          }
-         cmd('data_object', 'Export SQL…', () => this.actions.exportSql());
+         if (this.actions.hasTables$()) cmd('data_object', 'Export SQL…', () => this.actions.exportSql());
          cmd('photo', 'Export image (PNG)', () => this.actions.exportImage('png'));
          cmd('image', 'Export image (SVG)', () => this.actions.exportImage('svg'));
          cmd('picture_as_pdf', 'Export image (PDF)', () => this.actions.exportImage('pdf'));
          if (this.actions.canShare$()) cmd('share', 'Share…', () => this.actions.share());
          cmd('home', 'Back to the home page', () => this.projects.select(null));
+      } else {
+         cmd('data_object', 'New project from SQL…', () => void this.sqlImport.open());
       }
       return out;
    });

@@ -54,8 +54,7 @@ export interface DeckSummary {
 
 /** The editor-owned signals the app chrome reads through `EditorActionsService`. */
 export interface EditorStateSources {
-   canExportSql: Signal<boolean>;
-   hasTableSelection: Signal<boolean>;
+   hasTables: Signal<boolean>;
    hasSelection: Signal<boolean>;
    presentationName: Signal<string | null>;
    hasPlainFrames: Signal<boolean>;
@@ -82,10 +81,8 @@ export interface EditorStateSources {
 export class EditorActionsService {
    /** True while an editor is mounted with a project loaded. */
    readonly active$ = signal(false);
-   /** False when the tables in the export scope share a name (SQL would be invalid). */
-   readonly canExportSql$ = proxySignal(true);
-   /** True when at least one table is selected (SQL export is offered only then). */
-   readonly hasTableSelection$ = proxySignal(false);
+   /** True when the project has database tables (SQL export is offered only then). */
+   readonly hasTables$ = proxySignal(false);
    /** True when anything (table, shape, sequence part) is selected. */
    readonly hasSelection$ = proxySignal(false);
    /** The selected presentation's name, or null when the project has no slides. */
@@ -118,8 +115,7 @@ export class EditorActionsService {
 
    /** Point the chrome's state signals at the mounted editor's (until `clear()`). */
    registerState(state: EditorStateSources): void {
-      this.canExportSql$.register(state.canExportSql);
-      this.hasTableSelection$.register(state.hasTableSelection);
+      this.hasTables$.register(state.hasTables);
       this.hasSelection$.register(state.hasSelection);
       this.presentationName$.register(state.presentationName);
       this.hasPlainFrames$.register(state.hasPlainFrames);
@@ -137,8 +133,7 @@ export class EditorActionsService {
 
    clear(): void {
       this.handlers = null;
-      this.canExportSql$.reset();
-      this.hasTableSelection$.reset();
+      this.hasTables$.reset();
       this.hasSelection$.reset();
       this.presentationName$.reset();
       this.hasPlainFrames$.reset();

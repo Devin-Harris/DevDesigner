@@ -37,6 +37,7 @@ import { SyncPanelComponent } from './components/sync-panel/sync-panel.component
 import { TrashPanelComponent } from './components/trash-panel/trash-panel.component';
 import { AtPipe, HasPipe, CallPipe } from '../../../shared/ui/pipes/collection.pipes';
 import { EditedAgoPipe, ThumbStatePipe } from './projects-overlay.pipes';
+import { isSqlFile, SqlImportService } from '../../services/sql-import.service';
 
 type OverlayView = 'projects' | 'sync' | 'trash';
 
@@ -76,6 +77,7 @@ export class ProjectsOverlayComponent {
    private readonly dialogRef = inject(MatDialogRef<ProjectsOverlayComponent>);
    private readonly snackBar = inject(MatSnackBar);
    private readonly projectFile = inject(ProjectFileService);
+   private readonly sqlImport = inject(SqlImportService);
    /** Desktop sync (inert on the web). */
    protected readonly sync = inject(SyncService);
    // Store signals the template reads.
@@ -243,6 +245,10 @@ export class ProjectsOverlayComponent {
       const file = input.files?.[0];
       input.value = ''; // allow re-selecting the same file
       if (!file || this.busy$()) return;
+      if (isSqlFile(file)) {
+         this.dialogRef.close();
+         return this.sqlImport.openFile(file);
+      }
       this.busy$.set(true);
       try {
          let parsed: unknown;

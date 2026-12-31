@@ -1,18 +1,55 @@
-// A forgiving SQL DDL reader: CREATE TABLE / ALTER TABLE ... ADD (column | FOREIGN KEY)
-// from PostgreSQL, MySQL, SQLite or SQL Server dumps, turned into a DiagramSpec. It
-// only needs to understand structure (tables, columns, keys, references), so anything
-// else (indexes, views, CHECKs, storage options) is skipped and counted.
+// A forgiving SQL DDL reader: CREATE TABLE / INDEX / TYPE ... AS ENUM, ALTER TABLE ... ADD
+// (column | key | FOREIGN KEY) and COMMENT ON from PostgreSQL, MySQL, SQLite or SQL Server
+// dumps, turned into a DiagramSpec. It only needs to understand structure (tables, columns,
+// keys, indexes, references), so anything else (data, views, CHECKs, storage options) is
+// skipped and counted. Used by the app's Import SQL and by the MCP server.
 
-import type { DiagramSpec, SpecColumn, SpecRelationship, SpecTable } from '@devdesigner/shared';
+import type { DiagramSpec, SpecColumn, SpecRelationship, SpecTable } from '../diagram-spec';
 
 export interface ParsedSql {
   spec: Required<Pick<DiagramSpec, 'tables' | 'relationships'>>;
-  /** Statements that were not CREATE TABLE / ALTER TABLE ADD (first words). */
+  /** Statements that do not describe tables (first words). */
   skipped: string[];
   warnings: string[];
 }
 
 type Tok = { t: 'word' | 'ident' | 'str' | 'num' | 'sym'; v: string };
+
+/**
+ * Take out what is not DDL and would confuse the reader, line by line: the rows of PostgreSQL's
+ * COPY, MySQL routines between DELIMITER lines, function bodies ($$ ... $$). SQL Server's GO ends
+ * a statement, and MySQL's \\' becomes the '' every dialect knows.
+ */
+function onlyStatements(sql: string): string {
+  let src = sql;
+  if (src.includes('\\') && /`|\bENGINE\s*=|\bAUTO_INCREMENT\b/i.test(src)) {
+    src = src.replace(/\\([\s\S])/g, (_m, c: string) => (c === "'" ? "''" : c === '"' ? '' : c));
+  }
+  const kept: string[] = [];
+  let until: ((line: string) => boolean) | null = null;
+  for (const line of src.split('\n')) {
+    if (until) {
+      if (until(line)) until = null;
+      continue;
+    }
+    if (/^\s*COPY\s.*\sFROM\s+stdin\b/i.test(line)) until = (l) => l.trimEnd() === '\\.' || l.trimEnd() === '.';
+    else if (/^\s*DELIMITER\s+(?!;\s*$)\S/i.test(line)) until = (l) => /^\s*DELIMITER\s+;\s*$/i.test(l);
+    else kept.push(/^\s*GO(\s+\d+)?\s*$/i.test(line) ? ';' : line);
+  }
+  const text = kept.join('\n');
+  // $$ ... $$ and $tag$ ... $tag$
+  const open = /\$[A-Za-z_]*\$/g;
+  let out = '';
+  let from = 0;
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    const close = text.indexOf(m[0], m.index + m[0].length);
+    if (close < 0) break;
+    out += `${text.slice(from, m.index)}''`;
+    from = close + m[0].length;
+    open.lastIndex = from;
+  }
+  return out + text.slice(from);
+}
 
 const isSpace = (c: string): boolean => /\s/.test(c);
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
@@ -28,7 +65,7 @@ const isWordChar = (c: string | undefined): boolean => c !== undefined && /[A-Za
  * for every later start, so each kind of closer is searched for at most once past the
  * last one found. The tokens are the same as the regex's (a spec fuzzes both).
  */
-export function tokenize(sql: string): Tok[] {
+export function tokenizeSql(sql: string): Tok[] {
   const out: Tok[] = [];
   const n = sql.length;
   /** Closers with no occurrence at or after this index: never search past it again. */
@@ -196,19 +233,69 @@ const CONSTRAINT_WORDS = new Set([
   'AUTOINCREMENT', 'IDENTITY', 'GENERATED', 'COMMENT', 'COLLATE', 'ON', 'CHARACTER', 'CHARSET', 'UNSIGNED',
 ]);
 
+/** Types the app has under another name. The rest keep theirs. */
+const TYPE_NAMES: Record<string, string> = {
+  INTEGER: 'INT',
+  INT4: 'INT',
+  INT2: 'SMALLINT',
+  INT8: 'BIGINT',
+  NUMERIC: 'DECIMAL',
+  DEC: 'DECIMAL',
+  MONEY: 'DECIMAL(19,4)',
+  SMALLMONEY: 'DECIMAL(10,4)',
+  'DOUBLE PRECISION': 'DOUBLE',
+  FLOAT8: 'DOUBLE',
+  FLOAT4: 'FLOAT',
+  REAL: 'FLOAT',
+  BOOL: 'BOOLEAN',
+  BIT: 'BOOLEAN',
+  NVARCHAR: 'VARCHAR',
+  VARCHAR2: 'VARCHAR',
+  NCHAR: 'CHAR',
+  CHARACTER: 'CHAR',
+  BPCHAR: 'CHAR',
+  NTEXT: 'TEXT',
+  CLOB: 'TEXT',
+  BYTEA: 'BLOB',
+  IMAGE: 'BLOB',
+  JSONB: 'JSON',
+  UNIQUEIDENTIFIER: 'UUID',
+  TIMESTAMPTZ: 'TIMESTAMP',
+  DATETIMEOFFSET: 'TIMESTAMP',
+  DATETIME2: 'DATETIME',
+  SMALLDATETIME: 'DATETIME',
+};
+/** Their (n) is a display width or a fraction of a second, not a size. */
+const NO_SIZE = /^(TINYINT|SMALLINT|MEDIUMINT|INT|BIGINT|BOOLEAN|DOUBLE|FLOAT|TIMESTAMP|DATETIME|TIME|JSON|UUID|TEXT|BLOB)$/;
+
 /** Normalise a raw SQL type to what DevDesigner's parseDataType understands. */
 function normalizeType(raw: string): { type: string; serial: boolean } {
   let t = raw.trim().replace(/\s+/g, ' ');
   const upper = t.toUpperCase();
   const serial = /^(SMALL|BIG)?SERIAL\d?$/.test(upper);
   if (serial) t = upper.startsWith('BIG') ? 'BIGINT' : upper.startsWith('SMALL') ? 'SMALLINT' : 'INT';
-  t = t
-    .replace(/^CHARACTER VARYING/i, 'VARCHAR')
-    .replace(/^DOUBLE PRECISION$/i, 'DOUBLE')
-    .replace(/^INTEGER$/i, 'INT')
-    .replace(/ WITH(OUT)? TIME ZONE$/i, '')
-    .replace(/^TIMESTAMPTZ$/i, 'TIMESTAMP');
+  t = t.replace(/^(NATIONAL )?(CHARACTER|CHAR) VARYING/i, 'VARCHAR');
+  // MySQL's boolean, and types without a size limit.
+  if (/^TINYINT ?\(1\)$/i.test(t)) t = 'BOOLEAN';
+  if (/^N?VARCHAR ?\(MAX\)$/i.test(t)) t = 'TEXT';
+  if (/^VARBINARY ?\(MAX\)$/i.test(t)) t = 'BLOB';
+  // A timestamp says whether it has a zone in PostgreSQL; without one it is a DATETIME.
+  if (/^TIMESTAMP( ?\(\d\))? WITHOUT TIME ZONE$/i.test(t)) t = 'DATETIME';
+  t = t.replace(/ WITH(OUT)? TIME ZONE$/i, '');
+  const m = /^([A-Za-z_][\w ]*?) ?(\(.*\))?$/s.exec(t);
+  if (m) {
+    const name = TYPE_NAMES[m[1].toUpperCase()] ?? m[1];
+    const size = NO_SIZE.test(name.toUpperCase()) || name.endsWith(')') ? '' : (m[2] ?? '');
+    t = name + size;
+  }
   return { type: t || 'VARCHAR(255)', serial };
+}
+
+/** What the statements read so far have to say about each other. */
+interface Context {
+  fks: Fk[];
+  /** ENUM types by lower-cased name: "ENUM('a','b')". */
+  enums: Map<string, string>;
 }
 
 interface Fk {
@@ -245,13 +332,34 @@ function readReferences(toks: Tok[], i: number): { refTable: string; refColumns:
   return { refTable: n.name, refColumns: list.names, onDelete, onUpdate, next: j };
 }
 
+/** A default as the app keeps it: without quotes, casts and the brackets SQL Server adds. */
+function defaultValue(raw: string): string {
+  let v = raw.trim();
+  while (v.startsWith('(') && enclosed(v)) v = v.slice(1, -1).trim();
+  v = v.replace(/^((?:'(?:[^']|'')*'|[^:']+))::.*$/s, '$1').replace(/^N\s*(?=')/, '');
+  return v.replace(/^'(.*)'$/s, '$1').replace(/''/g, "'");
+}
+
+/** Whether the opening bracket at the start is closed by the last character. */
+function enclosed(v: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < v.length; i++) {
+    if (v[i] === '(') depth++;
+    else if (v[i] === ')' && --depth === 0) return i === v.length - 1;
+  }
+  return false;
+}
+
 /** One column definition inside CREATE TABLE / ALTER TABLE ADD COLUMN. */
-function readColumn(def: Tok[], table: string, fks: Fk[]): SpecColumn | null {
+function readColumn(def: Tok[], table: string, { fks, enums }: Context): SpecColumn | null {
   if (!isName(def[0])) return null;
   const col: SpecColumn = { name: def[0].v };
   let i = 1;
   const typeToks: Tok[] = [];
-  while (i < def.length && !CONSTRAINT_WORDS.has(up(def[i]))) {
+  // CHARACTER VARYING is a type, CHARACTER SET x comes after one.
+  const ends = (k: number): boolean =>
+    CONSTRAINT_WORDS.has(up(def[k])) && !(up(def[k]) === 'CHARACTER' && up(def[k + 1]) !== 'SET');
+  while (i < def.length && !ends(i)) {
     if (def[i].t === 'sym' && def[i].v === '(') {
       const end = closeParen(def, i);
       typeToks.push(...def.slice(i, end + 1));
@@ -261,7 +369,9 @@ function readColumn(def: Tok[], table: string, fks: Fk[]): SpecColumn | null {
       i += 1;
     }
   }
-  const { type, serial } = normalizeType(text(typeToks));
+  // A PostgreSQL enum type goes by its (possibly schema-qualified) name.
+  const known = enums.get(typeToks.filter(isName).at(-1)?.v.toLowerCase() ?? '');
+  const { type, serial } = known ? { type: known, serial: false } : normalizeType(text(typeToks));
   col.type = type;
   if (serial) col.autoIncrement = true;
   while (i < def.length) {
@@ -310,7 +420,7 @@ function readColumn(def: Tok[], table: string, fks: Fk[]): SpecColumn | null {
       }
       const value = text(def.slice(start, j));
       if (/^nextval\(/i.test(value)) col.autoIncrement = true;
-      else col.default = value.replace(/^'(.*)'$/s, '$1');
+      else if (value.toUpperCase() !== 'NULL') col.default = defaultValue(value);
       i = j;
     } else if (w === 'REFERENCES') {
       const r = readReferences(def, i);
@@ -329,12 +439,15 @@ function readColumn(def: Tok[], table: string, fks: Fk[]): SpecColumn | null {
 }
 
 /** A table-level constraint (PRIMARY KEY / UNIQUE / FOREIGN KEY ...); false when `def` is not one. */
-function readTableConstraint(def: Tok[], table: SpecTable, fks: Fk[]): boolean {
+function readTableConstraint(def: Tok[], table: SpecTable, { fks }: Context): boolean {
   let i = 0;
+  const constraint = up(def[0]) === 'CONSTRAINT' && isName(def[1]) ? def[1].v : undefined;
   if (up(def[0]) === 'CONSTRAINT') i = 2;
+  /** The bracketed column list, past words such as KEY, a name, or CLUSTERED. */
+  const list = (from: number): number => def.findIndex((tk, k) => k >= from && tk.t === 'sym' && tk.v === '(');
   const w = up(def[i]);
   if (w === 'PRIMARY' && up(def[i + 1]) === 'KEY') {
-    for (const n of nameList(def, i + 2).names) {
+    for (const n of nameList(def, list(i + 2)).names) {
       const c = table.columns.find((x) => x.name.toLowerCase() === n.toLowerCase());
       if (c) {
         c.primaryKey = true;
@@ -345,29 +458,116 @@ function readTableConstraint(def: Tok[], table: SpecTable, fks: Fk[]): boolean {
   }
   if (w === 'UNIQUE') {
     // UNIQUE [KEY | INDEX] [name] (cols)
-    const open = def.findIndex((tk, k) => k > i && tk.t === 'sym' && tk.v === '(');
+    const open = list(i + 1);
     const names = open >= 0 ? nameList(def, open).names : [];
     if (names.length === 1) {
       const c = table.columns.find((x) => x.name.toLowerCase() === names[0].toLowerCase());
       if (c) c.unique = true;
-    }
+    } else addIndex(table, indexName(def, i + 1, open) ?? constraint, names, true);
+    return true;
+  }
+  if (w === 'KEY' || w === 'INDEX') {
+    // MySQL: KEY name (cols)
+    const open = list(i + 1);
+    if (open >= 0) addIndex(table, indexName(def, i, open), nameList(def, open).names, false);
+    return true;
+  }
+  if (w === 'DEFAULT') {
+    // SQL Server: ADD [CONSTRAINT x] DEFAULT (value) FOR column
+    const at = def.findIndex((tk) => up(tk) === 'FOR');
+    const c = at < 0 ? undefined : table.columns.find((x) => x.name.toLowerCase() === def[at + 1]?.v.toLowerCase());
+    if (c) c.default = defaultValue(text(def.slice(i + 1, at)));
     return true;
   }
   if (w === 'FOREIGN' && up(def[i + 1]) === 'KEY') {
-    const list = nameList(def, i + 2);
-    if (up(def[list.next]) === 'REFERENCES') {
-      const r = readReferences(def, list.next);
-      if (r) fks.push({ table: table.name, columns: list.names, refTable: r.refTable, refColumns: r.refColumns, onDelete: r.onDelete, onUpdate: r.onUpdate });
+    const own = nameList(def, list(i + 2));
+    if (up(def[own.next]) === 'REFERENCES') {
+      const r = readReferences(def, own.next);
+      if (r) fks.push({ table: table.name, columns: own.names, refTable: r.refTable, refColumns: r.refColumns, onDelete: r.onDelete, onUpdate: r.onUpdate });
     }
     return true;
   }
-  return ['KEY', 'INDEX', 'CHECK', 'FULLTEXT', 'SPATIAL', 'EXCLUDE'].includes(w) || up(def[0]) === 'CONSTRAINT';
+  return ['CHECK', 'FULLTEXT', 'SPATIAL', 'EXCLUDE'].includes(w) || up(def[0]) === 'CONSTRAINT';
+}
+
+/** The name between KEY / INDEX and its column list, if there is one. */
+function indexName(def: Tok[], from: number, open: number): string | undefined {
+  return def.slice(from, open).find((tk) => isName(tk) && !['KEY', 'INDEX', 'USING', 'BTREE', 'HASH'].includes(up(tk)))?.v;
+}
+
+/** An index over columns the table has; one over expressions says nothing the app can show. */
+function addIndex(table: SpecTable, name: string | undefined, columns: string[], unique: boolean): boolean {
+  const own = columns.map((n) => table.columns.find((c) => c.name.toLowerCase() === n.toLowerCase())?.name);
+  if (!own.length || own.some((c) => c === undefined)) return false;
+  const list = (table.indexes ??= []);
+  const called = name ?? `${unique ? 'uq' : 'idx'}_${table.name}_${own.join('_')}`;
+  if (!list.some((x) => x.name === called)) list.push({ name: called, columns: own as string[], unique });
+  return true;
+}
+
+type FindTable = (name: string) => SpecTable | undefined;
+
+/** CREATE [UNIQUE] INDEX name ON table [USING method] (columns); `i` is at UNIQUE or INDEX. */
+function readIndex(st: Tok[], i: number, tableNamed: FindTable): boolean {
+  const on = st.findIndex((tk) => up(tk) === 'ON');
+  const n = on < 0 ? null : readName(st, up(st[on + 1]) === 'ONLY' ? on + 2 : on + 1);
+  const table = n ? tableNamed(n.name) : undefined;
+  if (!n || !table) return false;
+  const open = st.findIndex((tk, k) => k >= n.next && tk.t === 'sym' && tk.v === '(');
+  if (open < 0) return false;
+  const at = st.findIndex((tk) => up(tk) === 'INDEX') + 1;
+  const words = ['CONCURRENTLY', 'IF', 'NOT', 'EXISTS'];
+  const name = st.slice(at, on).filter((tk) => isName(tk) && !words.includes(up(tk))).at(-1)?.v;
+  // An expression such as lower(email) is no column: a list of plain names has no inner brackets.
+  const close = closeParen(st, open);
+  if (st.slice(open + 1, close).some((tk) => tk.t === 'sym' && tk.v === '(')) return false;
+  return addIndex(table, name, nameList(st, open).names, up(st[i]) === 'UNIQUE');
+}
+
+/** pg_dump sets defaults and identity afterwards: ALTER [COLUMN] c SET DEFAULT x | ADD GENERATED ... */
+function readAlterColumn(action: Tok[], table: SpecTable): boolean {
+  const at = up(action[1]) === 'COLUMN' ? 2 : 1;
+  const col = table.columns.find((c) => c.name.toLowerCase() === action[at]?.v.toLowerCase());
+  if (!col) return false;
+  const what = up(action[at + 1]);
+  if (what === 'ADD' && up(action[at + 2]) === 'GENERATED') {
+    col.autoIncrement = true;
+    return true;
+  }
+  if (what === 'SET' && up(action[at + 2]) === 'NOT') {
+    col.nullable = false;
+    return true;
+  }
+  if (what !== 'SET' || up(action[at + 2]) !== 'DEFAULT') return false;
+  const value = text(action.slice(at + 3));
+  if (/^nextval\(/i.test(value)) col.autoIncrement = true;
+  else col.default = defaultValue(value);
+  return true;
+}
+
+/** COMMENT ON TABLE t IS 'x' / COMMENT ON COLUMN t.c IS 'x' */
+function readComment(st: Tok[], tableNamed: FindTable): boolean {
+  const note = st.at(-1);
+  const is = st.findIndex((tk) => up(tk) === 'IS');
+  const names = st.slice(3, is).filter(isName);
+  if (note?.t !== 'str' || !names.length) return false;
+  if (up(st[2]) === 'TABLE') {
+    const table = tableNamed(names.at(-1)?.v ?? '');
+    if (table) table.note = note.v;
+    return !!table;
+  }
+  if (up(st[2]) !== 'COLUMN' || names.length < 2) return false;
+  const name = names.at(-1)?.v.toLowerCase();
+  const col = tableNamed(names.at(-2)?.v ?? '')?.columns.find((c) => c.name.toLowerCase() === name);
+  if (col) col.note = note.v;
+  return !!col;
 }
 
 export function parseSqlDdl(sql: string): ParsedSql {
-  const statements = splitTop(tokenize(sql), ';');
+  const statements = splitTop(tokenizeSql(onlyStatements(sql)), ';');
   const tables: SpecTable[] = [];
   const fks: Fk[] = [];
+  const ctx: Context = { fks, enums: new Map() };
   const skipped: string[] = [];
   const warnings: string[] = [];
   const tableNamed = (name: string): SpecTable | undefined =>
@@ -378,6 +578,17 @@ export function parseSqlDdl(sql: string): ParsedSql {
     if (w0 === 'CREATE') {
       let i = 1;
       while (['TEMPORARY', 'TEMP', 'UNLOGGED', 'GLOBAL', 'LOCAL', 'OR', 'REPLACE'].includes(up(st[i]))) i += 1;
+      if (up(st[i]) === 'TYPE') {
+        const n = readName(st, i + 1);
+        const values = n && up(st[n.next + 1]) === 'ENUM' ? st.slice(n.next + 2).filter((tk) => tk.t === 'str') : [];
+        if (n && values.length) ctx.enums.set(n.name.toLowerCase(), `ENUM(${text(values).replace(/' '/g, "','")})`);
+        else skipped.push('CREATE TYPE');
+        continue;
+      }
+      if (['UNIQUE', 'INDEX', 'CLUSTERED', 'NONCLUSTERED'].includes(up(st[i]))) {
+        if (!readIndex(st, i, tableNamed)) skipped.push('CREATE INDEX');
+        continue;
+      }
       if (up(st[i]) !== 'TABLE') {
         skipped.push(`CREATE ${up(st[i]) || '?'}`);
         continue;
@@ -399,10 +610,10 @@ export function parseSqlDdl(sql: string): ParsedSql {
           constraints.push(def);
           continue;
         }
-        const col = readColumn(def, table.name, fks);
+        const col = readColumn(def, table.name, ctx);
         if (col) table.columns.push(col);
       }
-      for (const def of constraints) readTableConstraint(def, table, fks);
+      for (const def of constraints) readTableConstraint(def, table, ctx);
       // Table comment (MySQL): ... ) COMMENT='x'
       const tail = st.slice(end + 1);
       const ci = tail.findIndex((tk) => up(tk) === 'COMMENT');
@@ -424,7 +635,13 @@ export function parseSqlDdl(sql: string): ParsedSql {
         if (n) warnings.push(`ALTER TABLE ${n.name}: table not defined in this script; skipped.`);
         continue;
       }
-      for (const action of splitTop(st.slice(n.next), ',')) {
+      let body = st.slice(n.next);
+      // SQL Server: ALTER TABLE t WITH CHECK ADD CONSTRAINT ...
+      if (up(body[0]) === 'WITH') body = body.slice(2);
+      for (const action of splitTop(body, ',')) {
+        if (up(action[0]) === 'ALTER' && readAlterColumn(action, table)) continue;
+        // Turning a constraint on or off changes nothing about the tables.
+        if (['CHECK', 'NOCHECK', 'OWNER', 'ENABLE', 'DISABLE', 'REPLICA', 'ATTACH'].includes(up(action[0]))) continue;
         if (up(action[0]) !== 'ADD') {
           skipped.push(`ALTER TABLE ... ${up(action[0])}`);
           continue;
@@ -432,11 +649,13 @@ export function parseSqlDdl(sql: string): ParsedSql {
         let rest = action.slice(1);
         if (up(rest[0]) === 'COLUMN') rest = rest.slice(1);
         if (up(rest[0]) === 'IF') rest = rest.slice(3);
-        if (!readTableConstraint(rest, table, fks)) {
-          const col = readColumn(rest, table.name, fks);
+        if (!readTableConstraint(rest, table, ctx)) {
+          const col = readColumn(rest, table.name, ctx);
           if (col) table.columns.push(col);
         }
       }
+    } else if (w0 === 'COMMENT' && up(st[1]) === 'ON' && readComment(st, tableNamed)) {
+      continue;
     } else if (st.length) {
       skipped.push(up(st[0]) || st[0].v);
     }

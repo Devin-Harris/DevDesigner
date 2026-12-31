@@ -1,4 +1,4 @@
-import type { PointModel } from '@devdesigner/shared';
+import { schemaRects, unionRects, type PointModel, type SchemaModel } from '@devdesigner/shared';
 import type { Box } from '../models/geometry.model';
 
 const overlaps = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
@@ -40,4 +40,23 @@ export function freeSpot(
       }
    }
    return { x: Math.round(Math.max(...taken.map((t) => t.x1)) + margin.x), y: at.y };
+}
+
+/** `at`, or the nearest place where a project file's content covers nothing of `current`. */
+export function freeSpotForContent(file: unknown, current: SchemaModel | null, at: PointModel): PointModel {
+   const added = (file as { schema?: Partial<SchemaModel> } | null)?.schema;
+   if (!current || !Array.isArray(added?.tables) || !Array.isArray(added.elements)) return at;
+   const size = unionRects(
+      schemaRects({
+         ...current,
+         tables: added.tables,
+         elements: added.elements,
+         sequenceDiagrams: added.sequenceDiagrams ?? [],
+         lifelines: added.lifelines ?? [],
+         sequenceMessages: added.sequenceMessages ?? [],
+      })
+   );
+   if (!size) return at;
+   const taken = schemaRects(current).map((r) => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }));
+   return freeSpot(at, { width: size.w, height: size.h }, taken, { x: 40, y: 40 });
 }

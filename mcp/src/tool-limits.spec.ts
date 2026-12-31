@@ -1,4 +1,4 @@
-import { tokenize } from './sql-import';
+import { tokenizeSql as tokenize } from '@devdesigner/shared';
 import { MAX_PREVIEW_PIXELS, previewWidth } from './render';
 import { MAX_PAIR_CHECKS, findOverlaps, forEachOverlappingPair, intersection, type LayoutItem } from './layout';
 
