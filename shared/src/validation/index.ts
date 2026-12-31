@@ -49,7 +49,9 @@ function family(typeName: string): string {
  * only reference the table's own columns; sequence messages reference lifelines
  * in their own diagram.
  */
-export function validateSchema(schema: SchemaModel): ValidationIssue[] {
+export function validateSchema(
+  schema: Pick<SchemaModel, 'tables' | 'relationships' | 'lifelines' | 'sequenceMessages'>,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const add = (severity: ValidationSeverity, targetId: string, message: string): void => {
     issues.push({ severity, targetId, message });

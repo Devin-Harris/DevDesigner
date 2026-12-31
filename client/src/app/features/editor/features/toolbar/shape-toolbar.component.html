@@ -515,6 +515,10 @@
       <dd-icon name="map" />
    </button>
 
+   @if (!viewOnly$() && schemaCheck.issues$().length) {
+      <dd-schema-check [issues]="schemaCheck.issues$()" (reveal)="schemaCheck.reveal($event)" />
+   }
+
    @if (saveLabel$()) {
       <span class="save-label">{{ saveLabel$() }}</span>
    }

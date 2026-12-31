@@ -16,6 +16,8 @@ import { DEFAULT_FRAME_PRESET, FRAME_PRESETS, framePreset } from '../../shared/c
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { IconComponent } from '../../../../shared/ui/components/icon/icon.component';
 import { PopoverTriggerDirective } from '../../../../shared/ui/directives/popover-trigger.directive';
+import { SchemaCheckComponent } from './components/schema-check/schema-check.component';
+import { SchemaCheckService } from '../../services/schema-check.service';
 import { ProjectStore } from '../../state/project/project.store';
 import { EditorToolService } from '../../services/editor-tool.service';
 import type { EditorTool } from '../../models/editor-tool.model';
@@ -48,11 +50,12 @@ const SHAPE_ICONS: Record<string, string> = {
 @Component({
    selector: 'dd-shape-toolbar',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [MatTooltipModule, IconComponent, PopoverTriggerDirective],
+   imports: [MatTooltipModule, IconComponent, PopoverTriggerDirective, SchemaCheckComponent],
    templateUrl: './shape-toolbar.component.html',
    styleUrl: './shape-toolbar.component.scss',
 })
 export class ShapeToolbarComponent {
+   protected readonly schemaCheck = inject(SchemaCheckService);
    /** Dock modifiers: position, labels, compact. */
    protected readonly dockClass$ = computed(() => {
       const p = this.prefs;

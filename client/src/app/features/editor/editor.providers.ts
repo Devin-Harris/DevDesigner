@@ -30,6 +30,7 @@ import { AlignService } from './services/align.service';
 import { FloatingToolbarsService } from './features/elements/services/floating-toolbars.service';
 import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
 import { EditorBridgeService } from './editor-bridge.service';
+import { SchemaCheckService } from './services/schema-check.service';
 
 /**
  * Everything one mounted editor owns, provided on the editor's own injector so two editors (the
@@ -70,5 +71,6 @@ export function provideEditor(): Provider[] {
       FloatingToolbarsService,
       RemotePresenceService,
       EditorBridgeService,
+      SchemaCheckService,
    ];
 }
