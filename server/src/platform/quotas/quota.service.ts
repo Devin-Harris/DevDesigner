@@ -136,7 +136,7 @@ export class QuotaService {
     const used = await this.imageBytes({ ownerId: owner });
     if (used + bytes > imageBytesPerOwner) {
       throw new PayloadTooLargeException(
-        `Media storage limit reached: an account can store at most ${mb(imageBytesPerOwner)} of images and videos (${mb(used)} used). Delete unused media or projects to make room.`,
+        `Media storage limit reached: an account can store at most ${mb(imageBytesPerOwner)} of images and videos (${mb(used)} used, projects in the trash included). Delete unused media or empty the trash to make room.`,
       );
     }
   }
@@ -161,7 +161,7 @@ export class QuotaService {
     }
   }
 
-  /** Stored media bytes of one project, or of every project an owner has. */
+  /** Stored media bytes of one project, or of every project an owner has (the trash too: it is still stored). */
   async imageBytes(scope: { projectId: string } | { ownerId: string }): Promise<number> {
     const qb = this.dataSource
       .getRepository(ProjectImageEntity)

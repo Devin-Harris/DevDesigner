@@ -1,7 +1,8 @@
 import { promisify } from 'node:util';
 import { gzip as gzipCb } from 'node:zlib';
-import { Injectable, StreamableFile } from '@nestjs/common';
+import { Injectable, Optional, StreamableFile } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { AccessLevel, GraphCacheStats, ProjectGraphResponse, UpdateViewportDto } from '@devdesigner/shared';
 import type { Request, Response } from 'express';
 import {
@@ -15,6 +16,13 @@ const gzip = promisify(gzipCb);
 
 /** Same threshold as the compression middleware in main.ts. */
 const GZIP_MIN_BYTES = 1024;
+
+/** Someone opened a project (its graph was asked for, changed or not). */
+export const PROJECT_READ_EVENT = 'project.read';
+export interface ProjectReadEvent {
+  projectId: string;
+  accessLevel: AccessLevel;
+}
 
 interface Entry {
   projectId: string;
@@ -41,7 +49,10 @@ export class GraphCache {
   /** Since boot (perf round 2, RP0.2): body served from cache / built / answered 304. */
   private readonly counts = { hits: 0, misses: 0, notModified: 0 };
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    @Optional() private readonly events?: EventEmitter2,
+  ) {
     this.maxBytes = Number(config.get<number>('GRAPH_CACHE_MAX_BYTES', 64 * 1024 * 1024));
   }
 
@@ -73,6 +84,7 @@ export class GraphCache {
     const revision = projectRevision(projectId);
     const tag = projectGraphTag(projectId, accessLevel, revision);
     setGraphCacheHeaders(res, tag);
+    this.events?.emit(PROJECT_READ_EVENT, { projectId, accessLevel } satisfies ProjectReadEvent);
     if (etagMatches(req.headers['if-none-match'], tag)) {
       this.counts.notModified++;
       res.status(304);

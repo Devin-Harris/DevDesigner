@@ -36,6 +36,7 @@ export const ICON_PATHS: Record<string, string> = {
 
    // ---- history / view ----
    undo: '<path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-1"/>',
+   history: '<path d="M4.5 9A8 8 0 1 1 4 12"/><path d="M4 4.5V9h4.5M12 8v4.5l3 2"/>',
    redo: '<path d="M15 7l5 5-5 5M20 12H9a5 5 0 0 0 0 10h1"/>',
    center_focus_strong:
       '<circle cx="12" cy="12" r="3"/><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/>',

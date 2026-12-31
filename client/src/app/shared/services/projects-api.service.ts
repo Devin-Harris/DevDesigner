@@ -13,6 +13,7 @@ import {
    type ProjectExportFile,
    type ProjectGraphResponse,
    type ProjectSummary,
+   type ProjectTrashResponse,
    type UpdateHomeDto,
    type UpdateThemesDto,
    type UpdateProjectDto,
@@ -63,12 +64,12 @@ export class ProjectsApiService {
       return this.api.get<{ count: number }>('/projects/guest-count');
    }
 
-   /** POST /projects/claim-guest : move this browser's guest projects into the account. */
    /** Move a guest id an older client kept in localStorage into the guest cookie (once). */
    adoptGuest(guestId: string): Observable<{ adopted: boolean }> {
       return this.api.post<{ adopted: boolean }>('/projects/adopt-guest', { guestId });
    }
 
+   /** POST /projects/claim-guest : move this browser's guest projects into the account. */
    claimGuest(): Observable<{ count: number }> {
       return this.api.post<{ count: number }>('/projects/claim-guest', {});
    }
@@ -108,9 +109,29 @@ export class ProjectsApiService {
       return this.api.post<ImportIntoProjectResponse>(`/projects/${id}/insert-content`, dto);
    }
 
-   /** DELETE /projects/:id */
+   /** DELETE /projects/:id : into the trash. */
    remove(id: string): Observable<void> {
       return this.api.delete<void>(`/projects/${id}`);
+   }
+
+   /** GET /projects/trash : deleted projects that can still be restored. */
+   trash(): Observable<ProjectTrashResponse> {
+      return this.api.get<ProjectTrashResponse>('/projects/trash');
+   }
+
+   /** POST /projects/trash/:id/restore */
+   restoreFromTrash(id: string): Observable<ProjectSummary> {
+      return this.api.post<ProjectSummary>(`/projects/trash/${id}/restore`, {});
+   }
+
+   /** DELETE /projects/trash/:id : gone for good. */
+   purge(id: string): Observable<void> {
+      return this.api.delete<void>(`/projects/trash/${id}`);
+   }
+
+   /** DELETE /projects/trash : everything in it, for good. */
+   emptyTrash(): Observable<void> {
+      return this.api.delete<void>('/projects/trash');
    }
 
    /** GET /projects/:id : full project graph (schema + access level) for editor load. */
@@ -160,7 +181,11 @@ export class ProjectsApiService {
     */
    async batchKeepalive(id: string, dto: BatchUpdateDto): Promise<unknown> {
       const body = JSON.stringify(dto);
-      if (isSandboxId(id) || new TextEncoder().encode(body).length > KEEPALIVE_MAX_BYTES || typeof fetch !== 'function') {
+      if (
+         isSandboxId(id) ||
+         new TextEncoder().encode(body).length > KEEPALIVE_MAX_BYTES ||
+         typeof fetch !== 'function'
+      ) {
          return firstValueFrom(this.batch(id, dto));
       }
       const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };

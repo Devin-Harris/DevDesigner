@@ -285,6 +285,17 @@
    border-top: 1px solid var(--dd-border);
 }
 
+.count {
+   min-width: 18px;
+   padding: 0 5px;
+   border-radius: 9px;
+   background: var(--dd-surface-2);
+   color: var(--dd-text-muted);
+   font-size: 11px;
+   line-height: 18px;
+   text-align: center;
+}
+
 .card.cursor {
    outline: 2px solid var(--dd-primary);
    outline-offset: 1px;

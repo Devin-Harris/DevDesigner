@@ -61,6 +61,10 @@ export interface EnvConfig {
   QUOTA_IMAGE_BYTES_PER_PROJECT: number;
   QUOTA_IMPORT_MAX_IMAGES: number;
   /** Lifetime of access-cache entries (project owner, share link); 0 = no cache. */
+  /** Days a deleted project stays in the trash (0 = deleting is final). */
+  TRASH_DAYS: number;
+  /** Days recorded versions are kept, named ones forever (0 = record none). */
+  VERSION_HISTORY_DAYS: number;
   ACCESS_CACHE_TTL_MS: number;
   /** Total bytes of serialized graphs kept in memory; 0 = no graph cache. */
   GRAPH_CACHE_MAX_BYTES: number;
@@ -233,6 +237,8 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
       ? 0
       : int('QUOTA_IMAGE_BYTES_PER_PROJECT', 512 * 1024 ** 2, 0, 2 ** 50),
     QUOTA_IMPORT_MAX_IMAGES: desktop ? 0 : int('QUOTA_IMPORT_MAX_IMAGES', 1_000, 0, 10_000_000),
+    TRASH_DAYS: int('TRASH_DAYS', 30, 0, 3_650),
+    VERSION_HISTORY_DAYS: int('VERSION_HISTORY_DAYS', 30, 0, 3_650),
     ACCESS_CACHE_TTL_MS: int('ACCESS_CACHE_TTL_MS', 30_000, 0, 600_000),
     GRAPH_CACHE_MAX_BYTES: int('GRAPH_CACHE_MAX_BYTES', 64 * 1024 * 1024, 0, 2 ** 40),
     REALTIME_PATCH_MUTATIONS: bool('REALTIME_PATCH_MUTATIONS', true),

@@ -1,6 +1,15 @@
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, HostListener, inject, signal } from '@angular/core';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   computed,
+   effect,
+   ElementRef,
+   HostListener,
+   inject,
+   signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
@@ -25,21 +34,38 @@ import {
 import { ProjectThumbnailService } from './services/project-thumbnail.service';
 import { SyncService } from '../../../core/sync/sync.service';
 import { SyncPanelComponent } from './components/sync-panel/sync-panel.component';
+import { TrashPanelComponent } from './components/trash-panel/trash-panel.component';
 import { AtPipe, HasPipe, CallPipe } from '../../../shared/ui/pipes/collection.pipes';
 import { EditedAgoPipe, ThumbStatePipe } from './projects-overlay.pipes';
 
-type OverlayView = 'projects' | 'sync';
+type OverlayView = 'projects' | 'sync' | 'trash';
 
 /**
  * The full-screen projects browser, opened from the breadcrumb (or the empty
- * state) as a Material dialog. Replaces the old left sidebar panel. Hosts two
- * views: the project grid (search / new / cards / show-archived) and sync. Selecting or creating a project closes the overlay so the
+ * state) as a Material dialog. Replaces the old left sidebar panel. Hosts
+ * three views: the project grid (search / new / cards / show-archived), the trash and sync. Selecting or creating a project closes the overlay so the
  * editor takes over. No type-filter pills (removed by request).
  */
 @Component({
    selector: 'dd-projects-overlay',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [MatTooltipModule, EditedAgoPipe, ThumbStatePipe, CallPipe, AtPipe, HasPipe, ReactiveFormsModule, AutofocusDirective, IconComponent, InputComponent, ToggleComponent, PopoverTriggerDirective, SeenDirective, SyncPanelComponent],
+   imports: [
+      MatTooltipModule,
+      EditedAgoPipe,
+      ThumbStatePipe,
+      CallPipe,
+      AtPipe,
+      HasPipe,
+      ReactiveFormsModule,
+      AutofocusDirective,
+      IconComponent,
+      InputComponent,
+      ToggleComponent,
+      PopoverTriggerDirective,
+      SeenDirective,
+      SyncPanelComponent,
+      TrashPanelComponent,
+   ],
    templateUrl: './projects-overlay.component.html',
    styleUrl: './projects-overlay.component.scss',
 })
@@ -59,6 +85,8 @@ export class ProjectsOverlayComponent {
    protected readonly showArchived$ = this.store.showArchived;
    protected readonly search$ = this.store.search;
    protected readonly selectedId$ = this.store.selectedId;
+   protected readonly trash$ = this.store.trash;
+   protected readonly trashDays$ = this.store.trashDays;
 
    private readonly router = inject(Router);
    private readonly auth = inject(AuthService);
@@ -93,6 +121,7 @@ export class ProjectsOverlayComponent {
       // pictures keep showing until the fresh ones arrive (perf round 2, PN-6).
       this.thumbs.invalidate();
       void this.store.refreshQuietly();
+      void this.store.loadTrash();
       void this.sync.refresh().catch(() => undefined);
       void this.loadShared();
       // Arrow keys start from the project that's open in the editor.
@@ -240,19 +269,19 @@ export class ProjectsOverlayComponent {
    protected readonly syncLabel$ = computed(() => {
       const names = this.sync.remoteNames$();
       return (link: SyncLinkResponse): string => {
-      const server = names.get(link.remoteId) ?? 'the server';
-      switch (link.status) {
-         case 'live':
-            return server;
-         case 'offline':
-            return `${server} · offline`;
-         case 'paused':
-            return `${server} · auto-sync off`;
-         case 'conflict':
-            return `${server} · needs review`;
-         default:
-            return `${server} · sync error`;
-      }
+         const server = names.get(link.remoteId) ?? 'the server';
+         switch (link.status) {
+            case 'live':
+               return server;
+            case 'offline':
+               return `${server} · offline`;
+            case 'paused':
+               return `${server} · auto-sync off`;
+            case 'conflict':
+               return `${server} · needs review`;
+            default:
+               return `${server} · sync error`;
+         }
       };
    });
 
@@ -265,19 +294,19 @@ export class ProjectsOverlayComponent {
    protected readonly syncTitle$ = computed(() => {
       const names = this.sync.remoteNames$();
       return (link: SyncLinkResponse): string => {
-      const server = names.get(link.remoteId) ?? 'the server';
-      switch (link.status) {
-         case 'live':
-            return `Lives on ${server}: edits go straight to it`;
-         case 'offline':
-            return `${server} can't be reached: edits are saved here${link.localChanges ? ' (unsent changes)' : ''} and sent when it's back`;
-         case 'paused':
-            return `Lives on ${server}, auto-sync off: edits stay on this computer${link.localChanges ? ' (unsent changes)' : ''} until you sync`;
-         case 'conflict':
-            return `Changed on ${server} while you edited offline: open it to choose a version`;
-         default:
-            return `${server}: ${link.lastError ?? 'sync failed'}`;
-      }
+         const server = names.get(link.remoteId) ?? 'the server';
+         switch (link.status) {
+            case 'live':
+               return `Lives on ${server}: edits go straight to it`;
+            case 'offline':
+               return `${server} can't be reached: edits are saved here${link.localChanges ? ' (unsent changes)' : ''} and sent when it's back`;
+            case 'paused':
+               return `Lives on ${server}, auto-sync off: edits stay on this computer${link.localChanges ? ' (unsent changes)' : ''} until you sync`;
+            case 'conflict':
+               return `Changed on ${server} while you edited offline: open it to choose a version`;
+            default:
+               return `${server}: ${link.lastError ?? 'sync failed'}`;
+         }
       };
    });
 
@@ -526,26 +555,38 @@ export class ProjectsOverlayComponent {
       if (projects.length) this.confirmThenDelete(projects, skipConfirm);
    }
 
+   /**
+    * One project of your own goes to the trash without a question: the toast offers Undo and the
+    * trash keeps it. Several at once, a synced copy, and a server without a trash still ask.
+    */
    private confirmThenDelete(projects: ProjectSummary[], skipConfirm: boolean): void {
       // Synced projects always ask (Shift+Delete included): the delete only removes
       // this computer's copy, which is easy to mistake for deleting the project.
       const synced = projects.filter((p) => this.sync.links$().has(p.id));
-      if (skipConfirm && synced.length === 0) {
+      const single = projects.length === 1;
+      const days = this.trashDays$();
+      if (synced.length === 0 && (skipConfirm || (single && days > 0))) {
          void this.doRemove(projects);
          return;
       }
-      const single = projects.length === 1;
-      const serverNote = synced.length
-         ? single
-            ? ' Only the copy on this computer is deleted; the server keeps its copy and you can download it again under Sync.'
-            : ` ${synced.length} of them are synced: only the copies on this computer are deleted, the server keeps its copies.`
-         : '';
+      const what = single ? `"${projects[0].name}"` : `${projects.length} projects`;
+      const serverNote = single
+         ? 'Only the copy on this computer is deleted; the server keeps its copy and you can download it again under Sync.'
+         : `${synced.length} of them are synced: only the copies on this computer are deleted, the server keeps its copies.`;
+      const own = projects.length - synced.length;
       const data: ConfirmDialogData = {
          title: single ? 'Delete project' : `Delete ${projects.length} projects`,
-         message:
-            (single
-               ? `Delete "${projects[0].name}"? This cannot be undone.`
-               : `Delete ${projects.length} projects? This cannot be undone.`) + serverNote,
+         message: [
+            `Delete ${what}?`,
+            own === 0
+               ? ''
+               : days > 0
+                 ? `You can take them back out of the trash for ${days} days.`
+                 : 'This cannot be undone.',
+            synced.length ? serverNote : '',
+         ]
+            .filter(Boolean)
+            .join(' '),
          confirmLabel: 'Delete',
       };
       this.dialog
@@ -564,8 +605,12 @@ export class ProjectsOverlayComponent {
          0,
          before.findIndex((p) => doomed.has(p.id))
       );
+      const openId = this.store.selectedId();
+      const synced = projects.some((p) => this.sync.links$().has(p.id));
       const results = await Promise.allSettled(projects.map((p) => this.store.remove(p.id)));
       const failed = results.filter((r) => r.status === 'rejected').length;
+      const undoable = this.trashDays$() > 0 && !synced && !failed;
+      void this.store.loadTrash();
 
       const left = new Set(this.checked$());
       doomed.forEach((id) => left.delete(id));
@@ -576,7 +621,25 @@ export class ProjectsOverlayComponent {
       if (failed) {
          this.notifyError(`Could not delete ${failed} project${failed === 1 ? '' : 's'}`, results);
       } else {
-         this.notify(projects.length === 1 ? `Deleted "${projects[0].name}"` : `Deleted ${projects.length} projects`);
+         const what = projects.length === 1 ? `"${projects[0].name}"` : `${projects.length} projects`;
+         if (!undoable) {
+            this.notify(`Deleted ${what}`);
+            return;
+         }
+         this.snackBar
+            .open(`Moved ${what} to the trash`, 'Undo', { duration: 8000 })
+            .onAction()
+            .subscribe(() => void this.undoRemove(projects, openId));
+      }
+   }
+
+   /** The toast's Undo; the project that was open opens again. */
+   private async undoRemove(projects: ProjectSummary[], openId: string | null): Promise<void> {
+      try {
+         for (const p of projects) await this.store.restore(p.id);
+         if (openId && projects.some((p) => p.id === openId)) this.store.select(openId);
+      } catch (err) {
+         this.notifyError(`Could not restore${errorDetail(err)}`, err);
       }
    }
 

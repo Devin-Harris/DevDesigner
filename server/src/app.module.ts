@@ -20,6 +20,7 @@ import { SequenceModule } from './projects/canvas/sequence/sequence.module';
 import { SharingModule } from './collaboration/sharing/sharing.module';
 import { ExportModule } from './projects/export/export.module';
 import { RealtimeModule } from './platform/realtime/realtime.module';
+import { VersionsModule } from './projects/versions/versions.module';
 import { BatchModule } from './projects/batch/batch.module';
 import { UserThemesModule } from './identity/user-themes/user-themes.module';
 import { AdminModule } from './identity/admin/admin.module';
@@ -71,6 +72,7 @@ const sentryModules = loadSentryModules();
     QuotasModule,
     GraphCacheModule,
     ProjectsModule,
+    VersionsModule,
     BatchModule,
     TablesModule,
     ColumnsModule,

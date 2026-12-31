@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, inject, output, signal, viewChild } from '@angular/core';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   ElementRef,
+   afterNextRender,
+   computed,
+   inject,
+   output,
+   signal,
+   viewChild,
+} from '@angular/core';
 import { IconComponent } from '../../shared/ui/components/icon/icon.component';
 import { ThemeService } from '../../core/theme/theme.service';
 import { EditorActionsService, type CanvasItemRef } from '../../core/editor-bridge/editor-actions.service';
@@ -121,6 +131,7 @@ export class CommandPaletteComponent {
          cmd('home', 'Go to home view', () => this.actions.resetView(), 'Home');
          if (canEdit) {
             cmd('center_focus_strong', 'Set current view as home', () => this.actions.setHome());
+            cmd('history', 'Version history…', () => this.actions.versions());
             cmd('slideshow', 'New presentation', () => this.actions.newDeck(), 'S');
             for (const t of TOOL_COMMANDS) cmd(t.icon, t.label, () => this.actions.setTool(t.tool), t.key);
          } else {
@@ -130,8 +141,7 @@ export class CommandPaletteComponent {
          cmd('photo', 'Export image (PNG)', () => this.actions.exportImage('png'));
          cmd('image', 'Export image (SVG)', () => this.actions.exportImage('svg'));
          cmd('picture_as_pdf', 'Export image (PDF)', () => this.actions.exportImage('pdf'));
-         if (this.actions.canShare$())
-            cmd('share', 'Share…', () => this.actions.share());
+         if (this.actions.canShare$()) cmd('share', 'Share…', () => this.actions.share());
          cmd('home', 'Back to the home page', () => this.projects.select(null));
       }
       return out;

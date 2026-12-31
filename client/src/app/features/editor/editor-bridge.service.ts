@@ -86,6 +86,7 @@ export class EditorBridgeService {
       // Expose Export/Share to the global top bar while this editor is mounted.
       this.editorActions.register({
          share: () => void this.openShare(),
+         versions: () => void this.openVersions(),
          exportSql: () => void this.exporter.openSqlExport(),
          exportImage: (format) => void this.exporter.onExportImage(format),
          exportFramesPdf: () => void this.exporter.exportAllFramesPdf(),
@@ -130,6 +131,19 @@ export class EditorBridgeService {
          canRedo: this.store.canRedo,
       });
       this.destroyRef.onDestroy(() => this.editorActions.clear());
+   }
+
+   /** Version history (loaded on first use). */
+   private async openVersions(): Promise<void> {
+      const projectId = this.store.projectId();
+      if (!projectId || !this.store.canEdit() || isSandboxId(projectId)) return;
+      const { VersionHistoryDialogComponent } = await import('./features/versions/version-history-dialog.component');
+      this.dialog.open(VersionHistoryDialogComponent, {
+         width: '1080px',
+         maxWidth: '96vw',
+         autoFocus: false,
+         panelClass: 'dd-versions-dialog',
+      });
    }
 
    /** Open the owner share dialog (create/list/revoke VIEW/EDIT links). */

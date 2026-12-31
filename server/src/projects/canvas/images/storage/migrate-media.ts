@@ -61,15 +61,18 @@ export async function migrateMedia(
 }
 
 /**
- * Remove stored files that no `project_images` row references and that are older
+ * Remove stored files that no `project_images` row or recorded version references and that are older
  * than `graceMs` (a file being uploaded right now has no row yet).
  */
 export async function collectMediaGarbage(db: SqliteLike, store: MediaStore, graceMs = 24 * 60 * 60 * 1000): Promise<number> {
   const used = db.prepare("SELECT 1 FROM project_images WHERE sha256 = ? AND location = 'media' LIMIT 1");
+  const versions = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_version_files'").get()
+    ? db.prepare('SELECT 1 FROM project_version_files WHERE sha256 = ? LIMIT 1')
+    : null;
   const cutoff = Date.now() - graceMs;
   let removed = 0;
   for await (const file of store.list()) {
-    if (file.modifiedAt.getTime() > cutoff || used.get(file.sha256)) continue;
+    if (file.modifiedAt.getTime() > cutoff || used.get(file.sha256) || versions?.get(file.sha256)) continue;
     await store.delete(file.sha256);
     removed++;
   }

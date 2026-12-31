@@ -86,6 +86,8 @@ export const ANALYTICS_EVENTS = {
   'project.created': { props: { type: oneOf(PROJECT_TYPE) } },
   'project.duplicated': { props: { type: oneOf(PROJECT_TYPE) } },
   'project.deleted': { props: {} },
+  /** Taken back out of the trash / put back to an older version. */
+  'project.restored': { props: { from: oneOf(['trash', 'version']) } },
   'project.archived': { props: { archived: bool } },
   /** GET /projects/:id with a 200 (not 304), once per actor and project per 30 min. */
   'project.opened': { props: { access: oneOf(ACCESS) } },

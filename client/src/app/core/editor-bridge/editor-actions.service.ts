@@ -9,6 +9,7 @@ export type ExportImageFormat = 'svg' | 'png' | 'pdf';
  *  editor-scoped actions (Export, Share) that depend on canvas-local state. */
 export interface EditorActionHandlers {
    share: () => void;
+   versions: () => void;
    exportSql: () => void;
    exportImage: (format: ExportImageFormat) => void;
    exportFramesPdf: () => void;
@@ -156,6 +157,10 @@ export class EditorActionsService {
 
    share(): void {
       this.handlers?.share();
+   }
+   /** Open the project's version history. */
+   versions(): void {
+      this.handlers?.versions();
    }
    exportSql(): void {
       this.handlers?.exportSql();

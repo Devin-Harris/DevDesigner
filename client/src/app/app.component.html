@@ -43,7 +43,9 @@
                <button
                   class="crumb-name"
                   type="button"
-                  [matTooltip]="'Switch project' + (editorActions.accessMode$() === 'OWNER' ? ' · double-click to rename' : '')"
+                  [matTooltip]="
+                     'Switch project' + (editorActions.accessMode$() === 'OWNER' ? ' · double-click to rename' : '')
+                  "
                   (click)="onNameClick($event)"
                   (dblclick)="onNameDblClick()"
                >
@@ -53,7 +55,9 @@
          }
          <span class="v-sep"></span>
          @if (editorActions.viewOnly$()) {
-            <span class="view-only-badge" title="You can look around, present, copy and export, but not change this project"
+            <span
+               class="view-only-badge"
+               title="You can look around, present, copy and export, but not change this project"
                >View only</span
             >
          } @else {
@@ -94,7 +98,7 @@
                      class="avatar"
                      [class.followed]="editorActions.following$() === p.id"
                      [style.background]="p.color"
-                     >{{ (p.name | slice: 0 : 1 | uppercase) }}</span
+                     >{{ p.name | slice: 0 : 1 | uppercase }}</span
                   >
                }
             </button>
@@ -102,7 +106,7 @@
                <div class="dd-menu people-menu">
                   @for (p of realtime.participants$(); track p.id) {
                      <div class="person">
-                        <span class="avatar" [style.background]="p.color">{{ (p.name | slice: 0 : 1 | uppercase) }}</span>
+                        <span class="avatar" [style.background]="p.color">{{ p.name | slice: 0 : 1 | uppercase }}</span>
                         <span class="pn">
                            {{ p.id === realtime.selfId$() ? p.name + ' (you)' : p.name }}
                            <small>{{
@@ -178,9 +182,7 @@
 
    <ng-template #mainMenu let-close>
       <div class="dd-menu main-menu">
-         <div class="menu-brand">
-            DevDesigner
-         </div>
+         <div class="menu-brand">DevDesigner</div>
          @if (!desktop) {
             <button class="dd-menu-item" type="button" (click)="goHome(); close()">
                <dd-icon name="home" />Home page
@@ -222,6 +224,9 @@
             @if (editorActions.canEdit$()) {
                <button class="dd-menu-item" type="button" (click)="editorActions.setHome(); close()">
                   <dd-icon name="center_focus_strong" />Set home view here
+               </button>
+               <button class="dd-menu-item" type="button" (click)="editorActions.versions(); close()">
+                  <dd-icon name="history" />Version history
                </button>
             }
          }

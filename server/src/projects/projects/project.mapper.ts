@@ -12,6 +12,7 @@ export function toProjectSummary(project: Project): ProjectSummary {
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
     revision: project.revision ?? 0,
+    ...(project.deletedAt ? { deletedAt: project.deletedAt.toISOString() } : {}),
   };
 }
 
