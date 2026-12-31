@@ -48,6 +48,20 @@ export interface ChangePasswordDto {
   currentPassword?: string;
   newPassword: string;
 }
+/** POST /auth/password-reset/check: whose password a mailed link sets. */
+export interface PasswordResetInfo {
+  email: string;
+  /** API tokens the account has (the page offers to revoke them too). */
+  apiTokens: number;
+}
+
+/** POST /auth/password-reset/confirm. */
+export interface ResetPasswordDto {
+  token: string;
+  password: string;
+  /** Also revoke every API token of the account. */
+  revokeTokens?: boolean;
+}
 export interface LoginDto {
   email: string;
   password: string;

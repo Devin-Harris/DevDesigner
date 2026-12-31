@@ -29,12 +29,12 @@ export class AccountDialogsService {
          maxWidth: '92vw',
       });
       const signedIn = (await firstValueFrom(ref.afterClosed())) === true;
-      if (signedIn) await this.offerGuestProjectClaim();
+      if (signedIn) await this.afterSignIn();
       return signedIn;
    }
 
    /** After sign-in, offer to move this browser's guest projects into the account. */
-   private async offerGuestProjectClaim(): Promise<void> {
+   async afterSignIn(): Promise<void> {
       try {
          const { count } = await firstValueFrom(this.projectsApi.guestCount());
          if (count === 0) {
@@ -66,7 +66,6 @@ export class AccountDialogsService {
          this.snackBar.open('Could not move guest projects', 'Dismiss', { duration: 5000 });
       }
    }
-
 
    async openApiTokens(): Promise<void> {
       const { ApiTokensDialogComponent } = await import('./api-tokens-dialog/api-tokens-dialog.component');

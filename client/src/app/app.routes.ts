@@ -14,7 +14,8 @@ export const routes: Routes = [
       path: '',
       loadComponent: () => {
          // Nothing to reopen: the home page shows, so fetch it alongside the workspace.
-         if (!runtimeConfig.desktop && !readLastProject()) void import('./features/workspace/features/home/home.component');
+         if (!runtimeConfig.desktop && !readLastProject())
+            void import('./features/workspace/features/home/home.component');
          return import('./features/workspace/workspace.component').then((m) => m.WorkspaceComponent);
       },
    },
@@ -36,6 +37,11 @@ export const routes: Routes = [
    {
       path: 'shared/:token',
       loadComponent: () => import('./features/share/share.component').then((m) => m.ShareComponent),
+   },
+   {
+      path: 'reset-password',
+      loadComponent: () =>
+         import('./features/reset-password/reset-password.component').then((m) => m.ResetPasswordComponent),
    },
    {
       // canMatch keeps non-admins from even downloading the chunk (they fall through to **).

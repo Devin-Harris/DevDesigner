@@ -77,6 +77,8 @@ export const ANALYTICS_EVENTS = {
   'auth.logout': { props: {} },
   'auth.logout_all': { props: {} },
   'auth.password_changed': { props: {} },
+  /** A "forgot password" link was mailed / used. */
+  'auth.password_reset': { props: { stage: oneOf(['asked', 'done']) } },
   'auth.account_deleted': { props: {} },
   'guest.claimed': { props: { count: num() } },
 

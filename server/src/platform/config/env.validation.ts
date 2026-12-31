@@ -91,6 +91,12 @@ export interface EnvConfig {
   GOOGLE_CLIENT_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
+  /** Sender of outgoing email, e.g. `DevDesigner <no-reply@your.domain>`; required with either way to send. */
+  MAIL_FROM: string;
+  /** Send email through Resend (HTTPS). */
+  RESEND_API_KEY: string;
+  /** Send email through a mail server: `smtps://user:password@host:465`. */
+  SMTP_URL: string;
   [key: string]: unknown;
 }
 
@@ -173,6 +179,15 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
   }
 
   const desktop = bool('DESKTOP', false) === 'true';
+  const resendKey = desktop ? '' : str('RESEND_API_KEY', '');
+  const smtpUrl = desktop ? '' : str('SMTP_URL', '');
+  const mailFrom = desktop ? '' : str('MAIL_FROM', '');
+  if ((resendKey || smtpUrl) && !/@/.test(mailFrom)) {
+    errors.push('MAIL_FROM (the sender address) is required with RESEND_API_KEY or SMTP_URL');
+  }
+  // The value holds a password, so it is not repeated.
+  if (smtpUrl && !/^smtps?:\/\//.test(smtpUrl)) errors.push('SMTP_URL must start with smtp:// or smtps://');
+
   const offInDesktop = (value: 'true' | 'false'): 'true' | 'false' => (desktop ? 'false' : value);
   const config: EnvConfig = {
     ...raw,
@@ -235,6 +250,9 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     GOOGLE_CLIENT_SECRET: desktop ? '' : str('GOOGLE_CLIENT_SECRET', ''),
     GITHUB_CLIENT_ID: desktop ? '' : str('GITHUB_CLIENT_ID', ''),
     GITHUB_CLIENT_SECRET: desktop ? '' : str('GITHUB_CLIENT_SECRET', ''),
+    MAIL_FROM: mailFrom,
+    RESEND_API_KEY: resendKey,
+    SMTP_URL: smtpUrl,
   };
 
   if (errors.length > 0) {

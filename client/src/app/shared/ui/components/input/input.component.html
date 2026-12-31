@@ -1,12 +1,29 @@
 <input
    class="dd-input"
-   [type]="type$()"
+   [class.has-reveal]="revealable$()"
+   [type]="shownType$()"
+   [attr.id]="inputId$()"
+   [attr.name]="name$()"
+   [attr.autocomplete]="autocomplete$()"
    [attr.placeholder]="placeholder$()"
    [attr.min]="min$()"
    [attr.maxlength]="maxlength$()"
    [disabled]="disabled$()"
+   [readOnly]="readonly$()"
    [value]="value$()"
    (input)="onInput($event)"
    (change)="onCommit($event)"
    (blur)="onTouched()"
 />
+@if (revealable$()) {
+   <button
+      class="reveal"
+      type="button"
+      [attr.aria-label]="revealed$() ? 'Hide password' : 'Show password'"
+      [attr.aria-pressed]="revealed$()"
+      [title]="revealed$() ? 'Hide password' : 'Show password'"
+      (click)="revealed$.set(!revealed$())"
+   >
+      <dd-icon [name]="revealed$() ? 'visibility_off' : 'visibility'" />
+   </button>
+}

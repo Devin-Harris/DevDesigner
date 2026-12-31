@@ -31,8 +31,8 @@ import { LoginDto } from './dto/login.dto';
 import { CurrentUser } from './current-user.decorator';
 import { ApiTokenService } from './api-token.service';
 import { CreateApiTokenDto } from './dto/create-api-token.dto';
-import { AUTH_COOKIE, SESSION_MAX_AGE_MS, type AuthUser } from './auth.types';
-import { baseCookieOptions, durationMs } from './cookies';
+import { AUTH_COOKIE, type AuthUser } from './auth.types';
+import { sessionCookieOptions } from './cookies';
 import { DeleteAccountDto } from './dto/delete-account.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
@@ -209,11 +209,7 @@ export class AuthController {
     return user.id;
   }
 
-  /** httpOnly session cookie attributes; maxAge follows JWT_EXPIRES_IN (security L-3). */
   private cookieOptions(): CookieOptions {
-    return baseCookieOptions(
-      this.config,
-      durationMs(this.config.get<string>('JWT_EXPIRES_IN', '7d'), SESSION_MAX_AGE_MS),
-    );
+    return sessionCookieOptions(this.config);
   }
 }

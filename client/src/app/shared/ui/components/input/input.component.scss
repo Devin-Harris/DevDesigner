@@ -1,5 +1,6 @@
 :host {
    display: block;
+   position: relative;
 }
 .dd-input {
    width: 100%;
@@ -31,4 +32,28 @@
 .dd-input:disabled {
    opacity: 0.55;
    cursor: default;
+}
+.has-reveal {
+   padding-right: 38px;
+}
+.reveal {
+   position: absolute;
+   top: 0;
+   right: 0;
+   display: grid;
+   place-items: center;
+   width: 34px;
+   height: 34px;
+   border: none;
+   border-radius: var(--dd-radius-sm);
+   background: transparent;
+   color: var(--dd-text-muted);
+   cursor: pointer;
+}
+.reveal:hover {
+   color: var(--dd-text);
+}
+.reveal:focus-visible {
+   outline: 2px solid var(--dd-primary);
+   outline-offset: -2px;
 }

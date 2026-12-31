@@ -1,9 +1,19 @@
 import { computed, Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { ChangePasswordDto, CurrentUserResponse, LoginDto, OAuthProviderId, OAuthProviderInfo, RegisterDto } from '@devdesigner/shared';
+import type {
+   ChangePasswordDto,
+   CurrentUserResponse,
+   LoginDto,
+   OAuthProviderId,
+   OAuthProviderInfo,
+   PasswordResetInfo,
+   RegisterDto,
+   ResetPasswordDto,
+} from '@devdesigner/shared';
 import { ApiClientService } from '../http/api-client.service';
 import { runtimeConfig, type DesktopBridge } from '../config/runtime-config';
 import { forgetUserState } from './forget-user-state';
+import { offerToSaveCredentials } from './save-credentials';
 
 /**
  * Client-side auth state and actions. The session lives in an httpOnly cookie the
@@ -125,6 +135,34 @@ export class AuthService {
    async changePassword(dto: ChangePasswordDto): Promise<void> {
       const user = await firstValueFrom(this.api.post<CurrentUserResponse>('/auth/password', dto));
       this._currentUser.set(user);
+      if (user.email) void offerToSaveCredentials(user.email, dto.newPassword, user.displayName);
+   }
+
+   /** Whether this server can mail a "forgot password" link. */
+   async canResetPassword(): Promise<boolean> {
+      if (runtimeConfig.desktop) return false;
+      try {
+         return (await firstValueFrom(this.api.get<{ available: boolean }>('/auth/password-reset'))).available;
+      } catch {
+         return false;
+      }
+   }
+
+   /** Mail a reset link to this address, if it has an account (the server never says). */
+   async requestPasswordReset(email: string): Promise<void> {
+      await firstValueFrom(this.api.post<void>('/auth/password-reset', { email }));
+   }
+
+   /** Whose password a mailed link sets; throws when the link no longer works. */
+   checkPasswordReset(token: string): Promise<PasswordResetInfo> {
+      return firstValueFrom(this.api.post<PasswordResetInfo>('/auth/password-reset/check', { token }));
+   }
+
+   /** Set a new password with a mailed link. Signs in here and out everywhere else. */
+   async resetPassword(dto: ResetPasswordDto): Promise<void> {
+      const user = await firstValueFrom(this.api.post<CurrentUserResponse>('/auth/password-reset/confirm', dto));
+      this._currentUser.set(user);
+      if (user.email) void offerToSaveCredentials(user.email, dto.password, user.displayName);
    }
 
    /**
@@ -148,9 +186,7 @@ export class AuthService {
          return false;
       }
       if (error) {
-         this.oauthError$.set(
-            error === 'cancelled' ? 'Sign-in was cancelled.' : 'Sign-in failed. Please try again.'
-         );
+         this.oauthError$.set(error === 'cancelled' ? 'Sign-in was cancelled.' : 'Sign-in failed. Please try again.');
          return false;
       }
       try {
@@ -169,6 +205,7 @@ export class AuthService {
    async login(dto: LoginDto): Promise<void> {
       const user = await firstValueFrom(this.api.post<CurrentUserResponse>('/auth/login', dto));
       this._currentUser.set(user);
+      void offerToSaveCredentials(dto.email, dto.password, user.displayName);
    }
 
    async register(dto: RegisterDto): Promise<void> {
@@ -185,6 +222,7 @@ export class AuthService {
          }
       }
       this._currentUser.set(user);
+      void offerToSaveCredentials(dto.email, dto.password, user.displayName);
    }
 
    async logout(): Promise<void> {

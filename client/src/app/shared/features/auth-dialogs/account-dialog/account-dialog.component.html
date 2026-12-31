@@ -2,7 +2,9 @@
 
 <mat-dialog-content class="dlg-body">
    @if (auth.currentUser$()?.email; as email) {
-      <p class="lead">Signed in as <strong>{{ email }}</strong></p>
+      <p class="lead">
+         Signed in as <strong>{{ email }}</strong>
+      </p>
    }
 
    <section class="block">
@@ -32,30 +34,42 @@
             </button>
          </div>
       } @else {
-         @if (needsPassword$()) {
-            <label class="field">
-               <span class="field-label">Current password</span>
-               <dd-input type="password" [formControl]="currentPassword" />
-            </label>
-         }
-         <label class="field">
-            <span class="field-label">New password (at least 8 characters)</span>
-            <dd-input type="password" [formControl]="newPassword" />
-         </label>
-         <div class="row">
-            <button class="btn" type="button" (click)="changingPassword$.set(false)">Cancel</button>
-            <button class="btn primary" type="button" [disabled]="!canChangePassword$()" (click)="changePassword()">
-               {{ busy$() === 'password' ? 'Saving…' : 'Save password' }}
-            </button>
-         </div>
+         <form class="pw-form" novalidate (submit)="$event.preventDefault(); changePassword()">
+            <!-- Tells password managers which account the new password belongs to. -->
+            <input hidden type="text" name="email" autocomplete="username" [value]="auth.currentUser$()?.email ?? ''" />
+            @if (needsPassword$()) {
+               <label class="field-label" for="dd-current-password">Current password</label>
+               <dd-input
+                  type="password"
+                  name="current-password"
+                  autocomplete="current-password"
+                  inputId="dd-current-password"
+                  [formControl]="currentPassword"
+                  [revealable]="true"
+               />
+            }
+            <label class="field-label" for="dd-new-password">New password (at least 8 characters)</label>
+            <dd-input
+               type="password"
+               name="new-password"
+               autocomplete="new-password"
+               inputId="dd-new-password"
+               [formControl]="newPassword"
+               [revealable]="true"
+            />
+            <div class="row">
+               <button class="btn" type="button" (click)="changingPassword$.set(false)">Cancel</button>
+               <button class="btn primary" type="submit" [disabled]="!canChangePassword$()">
+                  {{ busy$() === 'password' ? 'Saving…' : 'Save password' }}
+               </button>
+            </div>
+         </form>
       }
    </section>
 
    <section class="block danger-zone">
       <h3>Delete account</h3>
-      <p class="hint">
-         Permanently deletes your account, your projects, themes and API tokens. This cannot be undone.
-      </p>
+      <p class="hint">Permanently deletes your account, your projects, themes and API tokens. This cannot be undone.</p>
       @if (!confirmingDelete$()) {
          <div class="row">
             <button class="btn danger-outline" type="button" (click)="confirmingDelete$.set(true)">
@@ -69,9 +83,11 @@
          <div class="row">
             @if (needsPassword$()) {
                <dd-input
-                  id="dd-delete-password"
                   class="grow"
                   type="password"
+                  name="password"
+                  autocomplete="current-password"
+                  inputId="dd-delete-password"
                   placeholder="Password"
                   [formControl]="password"
                   (keydown.enter)="deleteAccount()"

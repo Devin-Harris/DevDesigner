@@ -64,6 +64,8 @@ items changed on both sides need a choice, made in the compare view.
 | `TRUST_PROXY_HOPS` | `0` | Reverse proxies in front (e.g. `1` behind nginx/Caddy). |
 | `ADMIN_EMAILS` | — | Accounts promoted to admin (turns off "first account is admin"). |
 | `SELF_HOSTED` | `true` in the image / launcher | Enables the first-account-is-admin setup. |
+| `SMTP_URL`, `MAIL_FROM` | — | Mail server (`smtps://user:password@host:465`) and sender; turns on "Forgot password?". |
+| `RESEND_API_KEY` | — | Send that mail through Resend instead of a mail server. |
 | `QUOTA_*`, `RATE_LIMIT_*` | web defaults | See `server/src/platform/config/env.validation.ts`. |
 
 Behind HTTPS (recommended for anything beyond your LAN), put a reverse proxy such

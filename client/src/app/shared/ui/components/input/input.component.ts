@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, forwardRef, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, forwardRef, input, output, signal } from '@angular/core';
+import { IconComponent } from '../icon/icon.component';
 import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms';
 
 /**
@@ -9,7 +10,7 @@ import { NG_VALUE_ACCESSOR, type ControlValueAccessor } from '@angular/forms';
 @Component({
    selector: 'dd-input',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [],
+   imports: [IconComponent],
    providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => InputComponent), multi: true }],
    templateUrl: './input.component.html',
    styleUrl: './input.component.scss',
@@ -19,6 +20,16 @@ export class InputComponent implements ControlValueAccessor {
    readonly placeholder$ = input<string>('', { alias: 'placeholder' });
    readonly min$ = input<number | null>(null, { alias: 'min' });
    readonly maxlength$ = input<number | null>(null, { alias: 'maxlength' });
+   /** Name and autofill purpose (`username`, `current-password`, ...): how browsers recognise a field. */
+   readonly name$ = input<string | null>(null, { alias: 'name' });
+   readonly autocomplete$ = input<string | null>(null, { alias: 'autocomplete' });
+   /** Id of the field itself, for a label's `for`. */
+   readonly inputId$ = input<string | null>(null, { alias: 'inputId' });
+   readonly readonly$ = input(false, { alias: 'readonly' });
+   /** A password with a button to show what was typed. */
+   readonly revealable$ = input(false, { alias: 'revealable' });
+   protected readonly revealed$ = signal(false);
+   protected readonly shownType$ = computed(() => (this.revealed$() ? 'text' : this.type$()));
    readonly disabled$ = signal(false);
    /** Fires on native change (blur/Enter) — for commit-on-blur callers. */
    readonly commit = output<string | number>();

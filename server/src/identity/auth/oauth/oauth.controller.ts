@@ -16,8 +16,8 @@ import type { CurrentUserResponse, OAuthProviderInfo } from '@devdesigner/shared
 import { Public } from '../../../collaboration/access/access-policy';
 import { RateLimit } from '../../../platform/throttle/rate-limit';
 import { AuthService } from '../auth.service';
-import { AUTH_COOKIE, SESSION_MAX_AGE_MS } from '../auth.types';
-import { baseCookieOptions, durationMs, readCookie } from '../cookies';
+import { AUTH_COOKIE } from '../auth.types';
+import { baseCookieOptions, readCookie, sessionCookieOptions } from '../cookies';
 import { OAUTH_STATE_TTL_MS, OAuthService } from './oauth.service';
 
 /** Holds `<state>.<pkce verifier>` during the provider round trip. */
@@ -137,14 +137,7 @@ export class OAuthController {
   }
 
   private setSession(res: Response, token: string): void {
-    res.cookie(
-      AUTH_COOKIE,
-      token,
-      baseCookieOptions(
-        this.config,
-        durationMs(this.config.get<string>('JWT_EXPIRES_IN', '7d'), SESSION_MAX_AGE_MS),
-      ),
-    );
+    res.cookie(AUTH_COOKIE, token, sessionCookieOptions(this.config));
   }
 
   /**

@@ -10,6 +10,9 @@ import { OptionalAuthGuard } from './optional-auth.guard';
 import { ApiToken } from './api-token.entity';
 import { ApiTokenService } from './api-token.service';
 import { AdminModule } from '../admin/admin.module';
+import { MailModule } from '../../platform/mail/mail.module';
+import { PasswordResetController } from './password-reset.controller';
+import { PasswordResetService } from './password-reset.service';
 import { OAuthController } from './oauth/oauth.controller';
 import { OAuthService } from './oauth/oauth.service';
 
@@ -25,6 +28,7 @@ import { OAuthService } from './oauth/oauth.service';
   imports: [
     TypeOrmModule.forFeature([User, ApiToken]),
     AdminModule,
+    MailModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -36,8 +40,8 @@ import { OAuthService } from './oauth/oauth.service';
       }),
     }),
   ],
-  controllers: [AuthController, OAuthController],
-  providers: [AuthService, ApiTokenService, OAuthService,{ provide: APP_GUARD, useClass: OptionalAuthGuard }],
+  controllers: [AuthController, OAuthController, PasswordResetController],
+  providers: [AuthService, ApiTokenService, OAuthService, PasswordResetService, { provide: APP_GUARD, useClass: OptionalAuthGuard }],
   exports: [AuthService, ApiTokenService],
 })
 export class AuthModule {}
