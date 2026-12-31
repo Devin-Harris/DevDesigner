@@ -774,6 +774,8 @@ Frame rates below were measured with the CPU slowed 4x, on large test projects m
 - **Culling goes by drawing cost** (`totalDrawCost`), not by the number of items. Projects of code blocks and grid tables now skip what is off screen too.
 - **Light table rows.** Buttons, menus and handles exist only on the table being worked on. Zoomed out, a table is two blocks of text and its key marks.
 - **Panning and zooming move one compositor layer**, except in very crowded views, where that is slower.
+- **Large schemas** (whole project in view): panning 6 to 60 fps, dragging a table 7 to 60, zooming 8 to 26.
+- **Slower:** zooming a canvas full of code blocks went from 51 to 44 fps.
 - **Below 30% zoom** pressing a table takes hold of the table, not of a cell.
 - **Zooming goes down to 10%**, like "Zoom to fit" already did.
 
