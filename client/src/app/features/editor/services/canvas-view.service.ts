@@ -40,12 +40,14 @@ import { DEFAULT_ELEMENT_STROKE } from '../shared/constants/canvas.constants';
 import type { SequenceStart } from '../models/sequence-start.model';
 import {
    CULL_THRESHOLD,
+   HEAVY_MARK,
    type CanvasViewHost,
    type SlideLayer,
    type SlideLayerParts,
    boxesOverlap,
    cullArea,
    drawnDiagramBox,
+   shapeChunks,
 } from './canvas-view.helpers';
 import { CanvasViewMinimap } from './canvas-view-minimap';
 import { CanvasViewShapes } from './canvas-view-shapes';
@@ -510,6 +512,18 @@ export class CanvasViewService {
          accept: (id: string): boolean => (segmentOf.get(id) ?? segments - 1) === index,
       }));
    });
+
+   /** Every drawn element bottom first, heavy ones (code, grid tables) marked. */
+   private readonly shapeOrder = computed(
+      () => this.shapeViews().map((v) => (v.code || v.grid ? HEAVY_MARK + v.id : v.id)),
+      { equal: sameItems }
+   );
+
+   /**
+    * Which run of neighbours each element is drawn with (see ShapeChunkComponent). Worked out
+    * over all elements, not the ones in view, so panning never moves one to another run.
+    */
+   readonly shapeChunks$ = computed(() => shapeChunks(this.shapeOrder()));
 
    /** Unchanged elements keep their render view between rebuilds (see buildShapeViews). */
    readonly shapeViewCache = new ShapeViewCache();

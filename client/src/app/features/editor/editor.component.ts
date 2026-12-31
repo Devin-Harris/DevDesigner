@@ -139,6 +139,7 @@ export class EditorComponent {
    protected readonly relLink = inject(RelationshipLinkService);
    protected readonly tableDrag = inject(TableDragService);
    protected readonly gesture = inject(PointerGestureService);
+   protected readonly movingItems$ = this.gesture.movingItems;
    protected readonly cellEditors = inject(CellEditorsService);
    protected readonly textEditing = inject(TextEditingService);
    protected readonly follow = inject(FollowService);

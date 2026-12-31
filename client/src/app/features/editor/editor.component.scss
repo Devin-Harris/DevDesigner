@@ -66,6 +66,12 @@
    transform-origin: 0 0;
 }
 
+.drag-shield {
+   position: absolute;
+   inset: 0;
+   cursor: move;
+}
+
 // A slide zoomed out inside its block: sized to the block (the frame's spot), above the
 // grid and frames, below free content. Its layers are drawn in the slide's coordinates.
 .slide-zoom {

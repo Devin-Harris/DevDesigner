@@ -1,0 +1,193 @@
+:host-context(.passive) * {
+   pointer-events: none !important;
+}
+
+// A slide layout's items under the slide: visible but click-through.
+.locked,
+.locked * {
+   pointer-events: none !important;
+}
+
+// Stand-in drawn while a picture's file is still loading.
+.image-pending {
+   fill: color-mix(in srgb, var(--dd-text-muted) 12%, transparent);
+   stroke: var(--dd-border-strong);
+   stroke-dasharray: 4 3;
+   pointer-events: none;
+}
+
+// Code card text: keep runs of spaces and never offer it for selection.
+.code-dot {
+   fill: transparent;
+   // The layer is click-through; the dots opt back in.
+   pointer-events: all;
+   cursor: pointer;
+}
+
+.code text {
+   white-space: pre;
+   user-select: none;
+}
+
+.label {
+   pointer-events: none;
+   user-select: none;
+}
+
+.hit {
+   fill: transparent;
+   stroke: transparent;
+   pointer-events: all;
+   cursor: move;
+}
+
+// Frame border: grabbable on the outline only, so the interior stays click-through.
+.hit-edge {
+   fill: none;
+   stroke: transparent;
+   stroke-width: 14;
+   pointer-events: stroke;
+   cursor: move;
+}
+
+.hit-stroke {
+   fill: none;
+   stroke: transparent;
+   stroke-width: 8;
+   pointer-events: stroke;
+   cursor: move;
+}
+
+.selection {
+   pointer-events: none;
+}
+
+.sel-box {
+   fill: none;
+   stroke: var(--dd-connector-selected);
+   stroke-width: 1;
+   stroke-dasharray: 4 3;
+   vector-effect: non-scaling-stroke;
+}
+
+.rotate-stem {
+   stroke: var(--dd-connector-selected);
+   stroke-width: 1;
+   vector-effect: non-scaling-stroke;
+}
+
+.handle,
+.endpoint,
+.bend,
+.rotate {
+   fill: var(--dd-surface);
+   stroke: var(--dd-connector-selected);
+   stroke-width: 2;
+   pointer-events: all;
+
+   &:hover {
+      fill: var(--dd-primary-weak);
+   }
+}
+
+.handle {
+   cursor: nwse-resize;
+
+   &.nesw {
+      cursor: nesw-resize;
+   }
+
+   &.side {
+      cursor: ew-resize;
+   }
+}
+
+/* Invisible strips along a selected shape's sides: drag to resize on one axis. */
+.edge {
+   fill: transparent;
+   stroke: none;
+   pointer-events: all;
+
+   &.ns {
+      cursor: ns-resize;
+   }
+
+   &.ew {
+      cursor: ew-resize;
+   }
+}
+
+.endpoint {
+   cursor: grab;
+}
+
+.bend {
+   cursor: grab;
+   fill: var(--dd-connector-selected);
+   fill-opacity: 0.35;
+
+   &.seg-h {
+      cursor: ns-resize;
+   }
+
+   &.seg-v {
+      cursor: ew-resize;
+   }
+}
+
+.rotate {
+   cursor: grab;
+}
+
+// Spreadsheet-style grid: draggable column/row borders and the active cell.
+.grid-bounds {
+   fill: transparent;
+   pointer-events: all;
+   cursor: cell;
+}
+
+.grid-border {
+   fill: transparent;
+   pointer-events: all;
+   &.col {
+      cursor: col-resize;
+   }
+   &.row {
+      cursor: row-resize;
+   }
+}
+
+.grid-active {
+   fill: color-mix(in srgb, var(--dd-primary) 10%, transparent);
+   stroke: var(--dd-primary);
+   stroke-width: 1.5;
+   pointer-events: none;
+}
+
+// On a selected table a click picks cells; a drag (with no cells picked) moves it.
+.hit.cells {
+   cursor: cell;
+}
+
+// Split diff middle rule: a thin drag handle for resizing the two sides.
+.diff-divider {
+   fill: transparent;
+   pointer-events: all;
+   cursor: col-resize;
+
+   &:hover {
+      fill: var(--dd-blue-400);
+      fill-opacity: 0.25;
+   }
+}
+
+// Someone who can only look: a selection is outlined, with no grips to drag.
+:host-context(.view-only) .selection {
+   .handle,
+   .edge,
+   .bend,
+   .rotate,
+   .rotate-stem {
+      display: none;
+   }
+}

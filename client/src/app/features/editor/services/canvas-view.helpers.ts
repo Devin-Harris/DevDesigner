@@ -51,6 +51,30 @@ export function cullArea(view: Box, count: (area: Box) => number): Box {
    return count(wide) > CROWDED ? grown(CROWDED_MARGIN) : wide;
 }
 
+/** Prefix of an id in `shapeChunks`' input: the element takes a hundred or more nodes to draw. */
+export const HEAVY_MARK = '*';
+
+/** Elements per run, and how many of them a heavy one counts for. */
+const CHUNK_SIZE = 64;
+const HEAVY_WEIGHT = 8;
+
+/** Splits elements (ids in drawing order) into runs of neighbours; id -> run number. */
+export function shapeChunks(order: readonly string[]): ReadonlyMap<string, number> {
+   const out = new Map<string, number>();
+   let chunk = 0;
+   let used = 0;
+   for (const entry of order) {
+      const heavy = entry.startsWith(HEAVY_MARK);
+      if (used >= CHUNK_SIZE) {
+         chunk += 1;
+         used = 0;
+      }
+      used += heavy ? HEAVY_WEIGHT : 1;
+      out.set(heavy ? entry.slice(HEAVY_MARK.length) : entry, chunk);
+   }
+   return out;
+}
+
 /** A relationship end being re-pointed, drawn to the cursor before it is released. */
 export interface RelinkPreview {
    relationshipId: string;

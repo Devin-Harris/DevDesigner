@@ -247,6 +247,12 @@
          }
       </div>
 
+      <!-- Over the canvas while items are dragged, so the browser finds the pointer's target at once
+           instead of testing every shape under it on each move. -->
+      @if (movingItems$()) {
+         <div class="drag-shield"></div>
+      }
+
       <!-- Live cursors of other participants (screen coords, above the canvas). -->
       @for (cursor of presence.remoteCursors$(); track cursor.id) {
          <div class="remote-cursor" [style.left.px]="cursor.left" [style.top.px]="cursor.top">

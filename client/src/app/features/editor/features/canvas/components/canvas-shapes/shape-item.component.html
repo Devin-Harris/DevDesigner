@@ -1,0 +1,789 @@
+<!-- One drawn element. Its root nodes carry the svg: prefix because this template is not inside an <svg>. -->
+@let s = view$();
+@if (s.hatch; as h) {
+   <svg:pattern width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)" [attr.id]="h.id">
+      <line x1="0" y1="0" x2="0" y2="7" stroke-width="1.3" [attr.stroke]="h.color" />
+   </svg:pattern>
+}
+@if (s.grid; as g) {
+   <svg:clipPath [attr.id]="g.clipId">
+      <rect
+         [attr.x]="g.rect.x"
+         [attr.y]="g.rect.y"
+         [attr.width]="g.rect.width"
+         [attr.height]="g.rect.height"
+         [attr.rx]="g.rect.rx"
+      ></rect>
+   </svg:clipPath>
+}
+@if (s.image?.clip; as ic) {
+   <!-- A cropped or clipped picture shows only its box / clip shape. -->
+   <svg:clipPath [attr.id]="ic.id">
+      @if (ic.rect; as r) {
+         <rect
+            [attr.x]="r.x"
+            [attr.y]="r.y"
+            [attr.width]="r.width"
+            [attr.height]="r.height"
+            [attr.rx]="r.rx"
+         ></rect>
+      } @else if (ic.ellipse; as e) {
+         <ellipse [attr.cx]="e.cx" [attr.cy]="e.cy" [attr.rx]="e.rx" [attr.ry]="e.ry"></ellipse>
+      } @else {
+         <polygon [attr.points]="ic.polygon"></polygon>
+      }
+   </svg:clipPath>
+}
+@if (s.code; as c) {
+   <!-- Keeps code that outgrows a resized card inside it. -->
+   <svg:clipPath [attr.id]="c.clipId">
+      <rect
+         [attr.x]="c.rect.x"
+         [attr.y]="c.rect.y"
+         [attr.width]="c.rect.width"
+         [attr.height]="c.rect.height"
+         [attr.rx]="c.rect.rx"
+      ></rect>
+   </svg:clipPath>
+}
+@if (s.frameClip; as fc) {
+   <svg:clipPath [attr.id]="'fclip-' + s.id">
+      <rect [attr.x]="fc.x" [attr.y]="fc.y" [attr.width]="fc.width" [attr.height]="fc.height"></rect>
+   </svg:clipPath>
+}
+<svg:g [attr.clip-path]="s.frameClip ? 'url(#fclip-' + s.id + ')' : null">
+   <g [attr.transform]="transform$()" [style.opacity]="s.opacity" [class.locked]="s.locked">
+      <!-- Invisible hit target so the element is grabbable over its whole box. -->
+      @if (s.rect) {
+         <rect
+            [class.hit]="s.type !== 'frame'"
+            [class.hit-edge]="s.type === 'frame'"
+            [attr.x]="s.rect.x"
+            [attr.y]="s.rect.y"
+            [attr.width]="s.rect.width"
+            [attr.height]="s.rect.height"
+            (pointerdown)="layer.onBody(s.id, $event)"
+         ></rect>
+         @if (s.type === 'frame' && s.label) {
+            <!-- Frames are grabbed by the border or the name strip, not the interior. -->
+            <rect
+               class="hit"
+               [attr.x]="s.rect.x"
+               [attr.y]="s.rect.y - frameTitleH"
+               [attr.width]="frameTitleW"
+               [attr.height]="frameTitleH"
+               (pointerdown)="layer.onBody(s.id, $event)"
+            ></rect>
+         }
+         @if (s.rect.d) {
+            <path
+               [attr.d]="s.rect.d"
+               [attr.fill]="s.fill"
+               [attr.fill-opacity]="s.fillOpacity"
+               [attr.stroke]="s.stroke"
+               [attr.stroke-width]="s.strokeWidth"
+               [attr.stroke-opacity]="s.strokeOpacity"
+               [attr.stroke-dasharray]="s.dash"
+            ></path>
+         } @else {
+         <rect
+            [attr.x]="s.rect.x"
+            [attr.y]="s.rect.y"
+            [attr.width]="s.rect.width"
+            [attr.height]="s.rect.height"
+            [attr.rx]="s.rect.rx"
+            [attr.fill]="s.fill"
+            [attr.fill-opacity]="s.fillOpacity"
+            [attr.stroke]="s.stroke"
+            [attr.stroke-width]="s.strokeWidth"
+            [attr.stroke-opacity]="s.strokeOpacity"
+            [attr.stroke-dasharray]="s.dash"
+            [attr.pointer-events]="s.type === 'frame' ? 'none' : null"
+         ></rect>
+         }
+      }
+      @if (s.image; as img) {
+         <rect
+            class="hit"
+            [attr.x]="img.x"
+            [attr.y]="img.y"
+            [attr.width]="img.width"
+            [attr.height]="img.height"
+            (pointerdown)="layer.onBody(s.id, $event)"
+            (pointerenter)="hovered$.set(true)"
+            (pointerleave)="hovered$.set(false)"
+         ></rect>
+         @if (cropping$()) {
+            <!-- Drawn by the crop overlay while cropping. -->
+         } @else if ((img.fileId | imageKind) === 'video' && (img.fileId | imageUrl); as href) {
+            <!-- Videos play in a small HTML player (scales with the canvas zoom). -->
+            <foreignObject
+               pointer-events="none"
+               [attr.x]="img.x"
+               [attr.y]="img.y"
+               [attr.width]="img.width"
+               [attr.height]="img.height"
+            >
+               <dd-media-video
+                  [view]="img"
+                  [src]="$any(href)"
+                  [poster]="img.fileId | imagePoster"
+                  [controls]="s.selected && interactive$()"
+               ></dd-media-video>
+            </foreignObject>
+         } @else if ((pictureSrc | call: img : s.selected : hovered$() : (img.fileId | imageKind) : (img.fileId | imageUrl) : (img.fileId | imagePoster)); as href) {
+            <!-- Pictures render through <image> (static mode: SVG scripts never run). -->
+            <image
+               preserveAspectRatio="none"
+               pointer-events="none"
+               [attr.href]="href"
+               [attr.x]="img.src.x"
+               [attr.y]="img.src.y"
+               [attr.width]="img.src.width"
+               [attr.height]="img.src.height"
+               [attr.clip-path]="img.clip ? 'url(#' + img.clip.id + ')' : null"
+               [attr.role]="img.alt ? 'img' : null"
+               [attr.aria-label]="img.alt || null"
+            >
+               @if (img.alt) {
+                  <title>{{ img.alt }}</title>
+               }
+            </image>
+         } @else {
+            <rect
+               class="image-pending"
+               rx="4"
+               [attr.x]="img.x"
+               [attr.y]="img.y"
+               [attr.width]="img.width"
+               [attr.height]="img.height"
+            ></rect>
+         }
+      }
+      @if (s.grid; as g) {
+         <rect
+            stroke="none"
+            [attr.x]="g.rect.x"
+            [attr.y]="g.rect.y"
+            [attr.width]="g.rect.width"
+            [attr.height]="g.rect.height"
+            [attr.rx]="g.rect.rx"
+            [attr.fill]="g.background"
+            [attr.fill-opacity]="s.fillOpacity"
+         ></rect>
+         <g pointer-events="none" [attr.clip-path]="'url(#' + g.clipId + ')'">
+            @if (g.header; as h) {
+               <rect
+                  fill-opacity="0.12"
+                  [attr.x]="h.x"
+                  [attr.y]="h.y"
+                  [attr.width]="h.width"
+                  [attr.height]="h.height"
+                  [attr.fill]="h.fill"
+               ></rect>
+            }
+            @for (f of g.fills; track $index) {
+               <rect
+                  [attr.x]="f.x"
+                  [attr.y]="f.y"
+                  [attr.width]="f.width"
+                  [attr.height]="f.height"
+                  [attr.fill]="f.fill"
+               ></rect>
+            }
+            @if (cellRange$(); as a) {
+               <rect
+                  class="grid-active"
+                  [attr.x]="a.x"
+                  [attr.y]="a.y"
+                  [attr.width]="a.width"
+                  [attr.height]="a.height"
+               ></rect>
+            }
+            @for (l of g.lines; track $index) {
+               <line
+                  stroke-opacity="0.55"
+                  [attr.x1]="l.x1"
+                  [attr.y1]="l.y1"
+                  [attr.x2]="l.x2"
+                  [attr.y2]="l.y2"
+                  [attr.stroke]="s.stroke"
+                  [attr.stroke-width]="s.strokeWidth * 0.75"
+                  [attr.stroke-dasharray]="s.dash"
+               ></line>
+            }
+            @for (t of g.cells; track $index) {
+               @for (line of t.lines; track $index) {
+                  <text
+                     xml:space="preserve"
+                     [attr.x]="line.x"
+                     [attr.y]="line.y"
+                     [attr.font-size]="t.fontSize"
+                     [attr.font-family]="t.fontFamily"
+                     [attr.font-weight]="t.fontWeight"
+                     [attr.font-style]="t.fontStyle"
+                     [attr.fill]="t.color"
+                     [attr.text-anchor]="t.anchor"
+                     [textContent]="line.text"
+                  ></text>
+               }
+            }
+         </g>
+         @if (g.outline) {
+            <rect
+               fill="none"
+               pointer-events="none"
+               [attr.x]="g.rect.x"
+               [attr.y]="g.rect.y"
+               [attr.width]="g.rect.width"
+               [attr.height]="g.rect.height"
+               [attr.rx]="g.rect.rx"
+               [attr.stroke]="s.stroke"
+               [attr.stroke-width]="s.strokeWidth"
+               [attr.stroke-opacity]="s.strokeOpacity"
+               [attr.stroke-dasharray]="s.dash"
+            ></rect>
+         }
+         <rect
+            class="hit"
+            [attr.x]="g.rect.x"
+            [attr.y]="g.rect.y"
+            [attr.width]="g.rect.width"
+            [attr.height]="g.rect.height"
+            [class.cells]="s.selected && !!cellRange$()"
+            (pointerdown)="layer.onBody(s.id, $event)"
+         ></rect>
+         @if (s.selected && interactive$() && !editing$()) {
+            <!-- Drag a border to resize its column/row (the last ones, inset so the table's own
+                 resize handles stay reachable, grow the table); double-click fits it to its content. -->
+            @for (x of g.colEdges; track $index; let i = $index) {
+               @if (i > 0) {
+                  <rect
+                     class="grid-border col"
+                     width="8"
+                     [attr.x]="i === g.colEdges.length - 1 ? x - 9 : x - 4"
+                     [attr.y]="g.rect.y"
+                     [attr.height]="g.rect.height"
+                     (pointerdown)="onGridBorder(s.id, 'col', i - 1, $event)"
+                     (dblclick)="onGridBorderFit(s.id, 'col', i - 1, $event)"
+                  ></rect>
+               }
+            }
+            <!-- Double-click the table's outer edge: fit every column and row to its content. -->
+            @for (e of ['t', 'r', 'b', 'l']; track e) {
+               <rect
+                  class="grid-bounds"
+                  [attr.x]="e === 'r' ? g.rect.x + g.rect.width : e === 'l' ? g.rect.x - 6 : g.rect.x"
+                  [attr.y]="e === 'b' ? g.rect.y + g.rect.height : e === 't' ? g.rect.y - 6 : g.rect.y"
+                  [attr.width]="e === 't' || e === 'b' ? g.rect.width : 6"
+                  [attr.height]="e === 'l' || e === 'r' ? g.rect.height : 6"
+                  (dblclick)="onGridFitAll(s.id, $event)"
+               ></rect>
+            }
+            @for (y of g.rowEdges; track $index; let i = $index) {
+               @if (i > 0) {
+                  <rect
+                     class="grid-border row"
+                     height="8"
+                     [attr.x]="g.rect.x"
+                     [attr.y]="i === g.rowEdges.length - 1 ? y - 9 : y - 4"
+                     [attr.width]="g.rect.width"
+                     (pointerdown)="onGridBorder(s.id, 'row', i - 1, $event)"
+                     (dblclick)="onGridBorderFit(s.id, 'row', i - 1, $event)"
+                  ></rect>
+               }
+            }
+         }
+      }
+      @if (s.code; as c) {
+         <rect
+            [attr.x]="c.rect.x"
+            [attr.y]="c.rect.y"
+            [attr.width]="c.rect.width"
+            [attr.height]="c.rect.height"
+            [attr.rx]="c.rect.rx"
+            [attr.fill]="c.background"
+            [attr.fill-opacity]="s.fillOpacity"
+            [attr.stroke]="s.stroke"
+            [attr.stroke-width]="s.strokeWidth"
+            [attr.stroke-opacity]="s.strokeOpacity"
+            [attr.stroke-dasharray]="s.dash"
+         ></rect>
+         <g class="code" pointer-events="none" [attr.clip-path]="'url(#' + c.clipId + ')'">
+            @if (c.header; as h) {
+               <rect
+                  fill-opacity="0.14"
+                  [attr.x]="c.rect.x"
+                  [attr.y]="c.rect.y"
+                  [attr.width]="c.rect.width"
+                  [attr.height]="h.height"
+                  [attr.fill]="h.tint"
+               ></rect>
+               <line
+                  stroke-opacity="0.35"
+                  [attr.x1]="c.rect.x"
+                  [attr.x2]="c.rect.x + c.rect.width"
+                  [attr.y1]="c.rect.y + h.height"
+                  [attr.y2]="c.rect.y + h.height"
+                  [attr.stroke]="h.tint"
+               ></line>
+               <text
+                  text-anchor="middle"
+                  [attr.font-size]="h.fontSize"
+                  [attr.x]="h.x"
+                  [attr.y]="h.y"
+                  [attr.font-family]="c.fontFamily"
+                  [attr.fill]="h.color"
+                  [textContent]="h.text"
+               ></text>
+               @for (d of h.dots; track $index) {
+                  <circle [attr.cx]="d.x" [attr.cy]="d.y" [attr.r]="d.r" [attr.fill]="d.color"></circle>
+               }
+            }
+            @for (b of c.bands; track $index) {
+               <rect
+                  [attr.x]="b.x"
+                  [attr.y]="b.y"
+                  [attr.width]="b.width"
+                  [attr.height]="b.height"
+                  [attr.fill]="b.fill"
+               ></rect>
+            }
+            @if (c.divider; as dv) {
+               <line
+                  stroke-opacity="0.35"
+                  [attr.x1]="dv.x"
+                  [attr.x2]="dv.x"
+                  [attr.y1]="dv.y1"
+                  [attr.y2]="dv.y2"
+                  [attr.stroke]="dv.color"
+               ></line>
+            }
+            @for (line of c.lines; track $index) {
+               @if (line.oldNumber; as on) {
+                  <text
+                     text-anchor="end"
+                     [attr.x]="on.x"
+                     [attr.y]="line.y"
+                     [attr.font-size]="c.fontSize"
+                     [attr.font-family]="c.fontFamily"
+                     [attr.fill]="c.numberColor"
+                     [textContent]="on.text"
+                  ></text>
+               }
+               @if (line.sign; as sg) {
+                  <text
+                     [attr.x]="sg.x"
+                     [attr.y]="line.y"
+                     [attr.font-size]="c.fontSize"
+                     [attr.font-family]="c.fontFamily"
+                     [attr.fill]="sg.color"
+                     [textContent]="sg.text"
+                  ></text>
+               }
+               <text
+                  text-anchor="end"
+                  [attr.x]="line.numberX ?? c.numberX"
+                  [attr.y]="line.y"
+                  [attr.font-size]="c.fontSize"
+                  [attr.font-family]="c.fontFamily"
+                  [attr.fill]="c.numberColor"
+                  [textContent]="line.number"
+               ></text>
+               <text
+                  xml:space="preserve"
+                  [attr.x]="line.textX ?? c.textX"
+                  [attr.y]="line.y"
+                  [attr.font-size]="c.fontSize"
+                  [attr.font-family]="c.fontFamily"
+               >
+                  @for (t of line.tokens; track $index) {
+                     <!-- textContent, not {{ }}: the <text> preserves whitespace, so template padding would show. -->
+                     <tspan
+                        [attr.fill]="t.color"
+                        [attr.font-style]="t.italic ? 'italic' : null"
+                        [textContent]="t.text"
+                     ></tspan>
+                  }
+               </text>
+            }
+         </g>
+         <rect
+            class="hit"
+            [attr.x]="c.rect.x"
+            [attr.y]="c.rect.y"
+            [attr.width]="c.rect.width"
+            [attr.height]="c.rect.height"
+            (pointerdown)="layer.onBody(s.id, $event)"
+         ></rect>
+         @if (interactive$() && c.divider; as dv) {
+            <!-- Split diff: drag the middle rule to give either side more room. -->
+            <rect
+               class="diff-divider"
+               width="8"
+               [attr.x]="dv.x - 4"
+               [attr.y]="dv.y1"
+               [attr.height]="dv.y2 - dv.y1"
+               (pointerdown)="onDiffDivider(s.id, $event)"
+            >
+               <title>Drag to resize the sides</title>
+            </rect>
+         }
+         @if (interactive$()) {
+            <!-- Window dots: red deletes, yellow collapses/expands, green fits to content. -->
+            @for (d of c.header.dots; track $index) {
+               <circle
+                  class="code-dot"
+                  [attr.cx]="d.x"
+                  [attr.cy]="d.y"
+                  [attr.r]="d.r + 3"
+                  (pointerdown)="onDot(d.action, s.id, $event)"
+               ></circle>
+            }
+         }
+      }
+      @if (s.ellipse) {
+         <ellipse
+            class="hit"
+            [attr.cx]="s.ellipse.cx"
+            [attr.cy]="s.ellipse.cy"
+            [attr.rx]="s.ellipse.rx"
+            [attr.ry]="s.ellipse.ry"
+            (pointerdown)="layer.onBody(s.id, $event)"
+         ></ellipse>
+         <ellipse
+            [attr.cx]="s.ellipse.cx"
+            [attr.cy]="s.ellipse.cy"
+            [attr.rx]="s.ellipse.rx"
+            [attr.ry]="s.ellipse.ry"
+            [attr.fill]="s.fill"
+            [attr.fill-opacity]="s.fillOpacity"
+            [attr.stroke]="s.stroke"
+            [attr.stroke-width]="s.strokeWidth"
+            [attr.stroke-opacity]="s.strokeOpacity"
+            [attr.stroke-dasharray]="s.dash"
+         ></ellipse>
+      }
+      @if (s.polygon) {
+         <polygon class="hit" [attr.points]="s.polygon" (pointerdown)="layer.onBody(s.id, $event)"></polygon>
+         @if (s.roundedPath) {
+            <path
+               [attr.d]="s.roundedPath"
+               [attr.fill]="s.fill"
+               [attr.fill-opacity]="s.fillOpacity"
+               [attr.stroke]="s.stroke"
+               [attr.stroke-width]="s.strokeWidth"
+               [attr.stroke-opacity]="s.strokeOpacity"
+               [attr.stroke-dasharray]="s.dash"
+            ></path>
+         } @else {
+         <polygon
+            stroke-linejoin="round"
+            [attr.points]="s.polygon"
+            [attr.fill]="s.fill"
+            [attr.fill-opacity]="s.fillOpacity"
+            [attr.stroke]="s.stroke"
+            [attr.stroke-width]="s.strokeWidth"
+            [attr.stroke-opacity]="s.strokeOpacity"
+            [attr.stroke-dasharray]="s.dash"
+         ></polygon>
+         }
+      }
+      @if (s.path) {
+         <path
+            class="hit-stroke"
+            [attr.d]="s.path"
+            [style.stroke-width.px]="s.strokeWidth + 6"
+            (pointerdown)="layer.onBody(s.id, $event)"
+         ></path>
+         @if (s.freehand) {
+            <path stroke="none" [attr.d]="s.path" [attr.fill]="s.fill" [attr.fill-opacity]="s.strokeOpacity"></path>
+         } @else {
+            <path
+               fill="none"
+               stroke-linecap="round"
+               stroke-linejoin="round"
+               [attr.d]="s.path"
+               [attr.stroke]="s.stroke"
+               [attr.stroke-width]="s.strokeWidth"
+               [attr.stroke-opacity]="s.strokeOpacity"
+               [attr.stroke-dasharray]="s.dash"
+               [attr.marker-end]="(markerUrl | call: s.markerEnd)"
+               [attr.marker-start]="(markerUrl | call: s.markerStart)"
+            ></path>
+         }
+      }
+      @if (s.text; as t) {
+         <rect
+            class="hit"
+            [attr.x]="s.bbox.x"
+            [attr.y]="s.bbox.y"
+            [attr.width]="s.bbox.width"
+            [attr.height]="s.bbox.height"
+            (pointerdown)="layer.onBody(s.id, $event)"
+         ></rect>
+         <text
+            xml:space="preserve"
+            style="white-space: pre"
+            [attr.visibility]="editing$() ? 'hidden' : null"
+            [attr.fill]="t.color"
+            [attr.font-size]="t.fontSize"
+            [attr.font-family]="t.fontFamily"
+            [attr.font-weight]="t.fontWeight"
+            [attr.font-style]="t.fontStyle"
+            [attr.text-anchor]="t.anchor"
+         >
+            @for (line of t.lines; track $index) {
+               <tspan style="white-space: pre" [attr.x]="line.x" [attr.y]="line.y">
+                  @if (line.spans; as spans) {
+                     @for (sp of spans; track $index) {
+                        <tspan
+                           [attr.font-weight]="sp.fontWeight"
+                           [attr.font-style]="sp.fontStyle"
+                           [attr.fill]="sp.color"
+                           [attr.text-decoration]="sp.underline ? 'underline' : null"
+                           [textContent]="sp.text"
+                        ></tspan>
+                     }
+                  } @else {
+                     <tspan [textContent]="line.text"></tspan>
+                  }
+               </tspan>
+            }
+         </text>
+      }
+      @if (s.label; as l) {
+         <text
+            class="label"
+            xml:space="preserve"
+            style="white-space: pre"
+            [attr.visibility]="editing$() ? 'hidden' : null"
+            [attr.fill]="l.color"
+            [attr.font-size]="l.fontSize"
+            [attr.font-family]="l.fontFamily"
+            [attr.font-weight]="l.fontWeight"
+            [attr.font-style]="l.fontStyle"
+            [attr.text-anchor]="l.anchor"
+         >
+            @for (line of l.lines; track $index) {
+               <tspan style="white-space: pre" [attr.x]="line.x" [attr.y]="line.y">
+                  @if (line.spans; as spans) {
+                     @for (sp of spans; track $index) {
+                        <tspan
+                           [attr.font-weight]="sp.fontWeight"
+                           [attr.font-style]="sp.fontStyle"
+                           [attr.fill]="sp.color"
+                           [attr.text-decoration]="sp.underline ? 'underline' : null"
+                           [textContent]="sp.text"
+                        ></tspan>
+                     }
+                  } @else {
+                     <tspan [textContent]="line.text"></tspan>
+                  }
+               </tspan>
+            }
+         </text>
+      }
+      @if (s.embed; as em) {
+         <!-- Live frame: the page over its card (click-through until double-clicked). -->
+         @if ((em.url && !embeds.blocked$()) || (!em.url && interactive$() && content.canEdit$())) {
+            <foreignObject
+               [attr.x]="em.x"
+               [attr.y]="em.y"
+               [attr.width]="em.width"
+               [attr.height]="em.height"
+               [attr.pointer-events]="embeds.interactingId$() !== s.id ? 'none' : null"
+            >
+               <dd-embed-frame
+                  [attr.data-embed-id]="s.id"
+                  [style.--embed-radius]="em.rx + 'px'"
+                  [style.--embed-stroke]="s.stroke"
+                  [style.--embed-stroke-w]="s.strokeWidth + 'px'"
+                  [url]="em.url"
+                  [askFirst]="embeds.sharedWithMe$()"
+                  [editable]="interactive$() && content.canEdit$()"
+                  [interacting]="embeds.interactingId$() === s.id"
+                  [nonce]="(embeds.nonces$() | at: s.id) ?? 0"
+                  (urlCommit)="commitEmbedUrl(s.id, $event)"
+               ></dd-embed-frame>
+            </foreignObject>
+         }
+         @if (em.url && s.selected && interactive$()) {
+            <!-- Address bar floating inside the selected frame's bottom edge (inside, so a slide's
+                 clip never cuts it off): edit the URL, reload, open. -->
+            <foreignObject
+               height="34"
+               [attr.x]="em.x + 8"
+               [attr.y]="em.y + em.height - 42"
+               [attr.width]="em.width - 16"
+            >
+               <dd-embed-url-bar
+                  [url]="em.url"
+                  [editable]="content.canEdit$()"
+                  (urlCommit)="commitEmbedUrl(s.id, $event)"
+                  (reload)="embeds.reload(s.id)"
+               ></dd-embed-url-bar>
+            </foreignObject>
+         }
+      }
+   </g>
+</svg:g>
+
+@if (s.selected && !editing$() && !cropping$()) {
+   <svg:g class="selection" [attr.transform]="transform$()">
+      @if (s.ends) {
+         <!-- Line/arrow: draggable endpoint handles. -->
+         <circle
+            class="endpoint"
+            r="6"
+            [attr.cx]="s.ends.start.x"
+            [attr.cy]="s.ends.start.y"
+            (pointerdown)="layer.onEndpoint(s.id, 'start', $event)"
+         ></circle>
+         <circle
+            class="endpoint"
+            r="6"
+            [attr.cx]="s.ends.end.x"
+            [attr.cy]="s.ends.end.y"
+            (pointerdown)="layer.onEndpoint(s.id, 'end', $event)"
+         ></circle>
+         @if (s.elbowSegments) {
+            <!-- Elbow: drag a segment sideways; dragging an end segment adds bends. -->
+            @for (seg of s.elbowSegments; track seg.index) {
+               <circle
+                  class="bend"
+                  r="5"
+                  [class.seg-h]="seg.orient === 'h'"
+                  [class.seg-v]="seg.orient === 'v'"
+                  [attr.cx]="seg.mid.x"
+                  [attr.cy]="seg.mid.y"
+                  (pointerdown)="layer.onBend(s.id, $event, seg.index)"
+                  (dblclick)="layer.onBendReset(s.id, $event)"
+               ></circle>
+            }
+         } @else if (s.bend; as b) {
+            <!-- Drag to bend the line into a curve (drag back to the chord to straighten). -->
+            <circle
+               class="bend"
+               r="5"
+               [attr.cx]="b.x"
+               [attr.cy]="b.y"
+               (pointerdown)="layer.onBend(s.id, $event)"
+            ></circle>
+         }
+      } @else {
+         <!-- Shape/text: bounding box, corner resize handles, rotate handle. -->
+         <rect
+            class="sel-box"
+            [attr.x]="s.bbox.x"
+            [attr.y]="s.bbox.y"
+            [attr.width]="s.bbox.width"
+            [attr.height]="s.bbox.height"
+         ></rect>
+         @if (s.type !== 'grid') {
+            <line
+               class="rotate-stem"
+               [attr.x1]="s.bbox.x + s.bbox.width / 2"
+               [attr.y1]="s.bbox.y"
+               [attr.x2]="s.bbox.x + s.bbox.width / 2"
+               [attr.y2]="s.bbox.y - 24"
+            ></line>
+            <circle
+               class="rotate"
+               r="6"
+               [attr.cx]="s.bbox.x + s.bbox.width / 2"
+               [attr.cy]="s.bbox.y - 24"
+               (pointerdown)="layer.onRotate(s.id, $event)"
+            ></circle>
+         }
+         @if (s.type !== 'text') {
+            <!-- Invisible grab strips along each side: drag one to resize on that axis only. -->
+            <rect
+               class="edge ns"
+               height="8"
+               [attr.x]="s.bbox.x + 6"
+               [attr.y]="s.bbox.y - 4"
+               [attr.width]="(edgeLen | call: s.bbox.width)"
+               (pointerdown)="layer.onResize(s.id, 'n', $event)"
+            ></rect>
+            <rect
+               class="edge ns"
+               height="8"
+               [attr.x]="s.bbox.x + 6"
+               [attr.y]="s.bbox.y + s.bbox.height - 4"
+               [attr.width]="(edgeLen | call: s.bbox.width)"
+               (pointerdown)="layer.onResize(s.id, 's', $event)"
+            ></rect>
+            <rect
+               class="edge ew"
+               width="8"
+               [attr.x]="s.bbox.x - 4"
+               [attr.y]="s.bbox.y + 6"
+               [attr.height]="(edgeLen | call: s.bbox.height)"
+               (pointerdown)="layer.onResize(s.id, 'w', $event)"
+            ></rect>
+            <rect
+               class="edge ew"
+               width="8"
+               [attr.x]="s.bbox.x + s.bbox.width - 4"
+               [attr.y]="s.bbox.y + 6"
+               [attr.height]="(edgeLen | call: s.bbox.height)"
+               (pointerdown)="layer.onResize(s.id, 'e', $event)"
+            ></rect>
+         }
+         <rect
+            class="handle"
+            width="10"
+            height="10"
+            [attr.x]="s.bbox.x - 5"
+            [attr.y]="s.bbox.y - 5"
+            (pointerdown)="layer.onResize(s.id, 'nw', $event)"
+         ></rect>
+         <rect
+            class="handle nesw"
+            width="10"
+            height="10"
+            [attr.x]="s.bbox.x + s.bbox.width - 5"
+            [attr.y]="s.bbox.y - 5"
+            (pointerdown)="layer.onResize(s.id, 'ne', $event)"
+         ></rect>
+         <rect
+            class="handle nesw"
+            width="10"
+            height="10"
+            [attr.x]="s.bbox.x - 5"
+            [attr.y]="s.bbox.y + s.bbox.height - 5"
+            (pointerdown)="layer.onResize(s.id, 'sw', $event)"
+         ></rect>
+         <rect
+            class="handle"
+            width="10"
+            height="10"
+            [attr.x]="s.bbox.x + s.bbox.width - 5"
+            [attr.y]="s.bbox.y + s.bbox.height - 5"
+            (pointerdown)="layer.onResize(s.id, 'se', $event)"
+         ></rect>
+         @if (s.type === 'text') {
+            <!-- Side handles set a fixed width: the text wraps and the height follows it. -->
+            <rect
+               class="handle side"
+               rx="3"
+               width="8"
+               height="18"
+               [attr.x]="s.bbox.x - 4"
+               [attr.y]="s.bbox.y + s.bbox.height / 2 - 9"
+               (pointerdown)="layer.onResize(s.id, 'w', $event)"
+            ></rect>
+            <rect
+               class="handle side"
+               rx="3"
+               width="8"
+               height="18"
+               [attr.x]="s.bbox.x + s.bbox.width - 4"
+               [attr.y]="s.bbox.y + s.bbox.height / 2 - 9"
+               (pointerdown)="layer.onResize(s.id, 'e', $event)"
+            ></rect>
+         }
+      }
+   </svg:g>
+}
