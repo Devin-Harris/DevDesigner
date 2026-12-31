@@ -17,6 +17,7 @@ import { ProjectStore } from '../../../state/project/project.store';
 import { fillFromLayout } from '../../../helpers/layout-placeholders';
 import { frameContents, sequenceDiagramBox } from '../../../helpers/frame-contents.helper';
 import { framePreset } from '../../../shared/constants/frame-presets';
+import { freeSpot } from '../../../helpers/free-spot.helper';
 import { elementBox, tableBox } from '../../../helpers/element-geometry.helper';
 import type { Box } from '../../../models/geometry.model';
 import { DEFAULT_ELEMENT_STROKE } from '../../../shared/constants/canvas.constants';
@@ -378,8 +379,12 @@ export class SlidePlacementService {
       } else {
          const rect = this.viewport.canvasRect();
          const c = at ?? this.viewport.toWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
-         x = Math.round(c.x - preset.width / 2);
-         y = Math.round(c.y - preset.height / 2);
+         const free = this.freeSlideSpot({
+            x: Math.round(c.x - preset.width / 2),
+            y: Math.round(c.y - preset.height / 2),
+         });
+         x = free.x;
+         y = free.y;
       }
       // Insert right after the selected slide of this presentation; append when none is.
       // While a layout is shown, the new slide goes after the slide you were on before it.
@@ -445,6 +450,26 @@ export class SlidePlacementService {
          this.slideshow.focusFrame(created.id);
       }
       return created?.id ?? null;
+   }
+
+   /** The free place nearest to `at` for a new presentation: whatever lies under a slide shows through it. */
+   private freeSlideSpot(at: { x: number; y: number }): { x: number; y: number } {
+      const shown = this.store.shownSlideIds();
+      const taken: Box[] = [
+         ...this.store
+            .elements()
+            .filter((e) => (e.slide ? shown.has(e.id) : !e.slideId))
+            .map(elementBox),
+         ...this.store
+            .tables()
+            .filter((t) => !t.slideId)
+            .map(tableBox),
+      ];
+      for (const d of this.store.sequenceDiagrams()) {
+         const b = d.slideId ? null : this.canvasView.diagramBox(d);
+         if (b) taken.push({ x0: b.minX, y0: b.minY, x1: b.maxX, y1: b.maxY });
+      }
+      return freeSpot(at, framePreset('16-9'), taken, { x: 40, y: 80 });
    }
 
    /**

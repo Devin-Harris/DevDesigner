@@ -19,6 +19,7 @@ import { ElementImagesService } from '../../../services/element-images.service';
 import { ProjectsStore } from '../../../../../shared/state/projects/projects.store';
 import { ProjectStore } from '../../../state/project/project.store';
 import { FramePictureIndex } from '../../../helpers/frame-picture.helper';
+import { schemaTables } from '../../../helpers/schema-tables.helper';
 import { buildDiagramSvg, type SequenceExportData } from '../../../helpers/diagram-svg.helper';
 import { embedFonts } from '../../../helpers/font-embed.helper';
 import type {
@@ -229,7 +230,9 @@ export class EditorExportService {
 
    /** Open the SQL export dialog for the current scope (selection or whole diagram). */
    async openSqlExport(): Promise<void> {
-      const { tables, relationships, selectionOnly } = this.exportScope();
+      const scope = this.exportScope();
+      const { relationships, selectionOnly } = scope;
+      const tables = selectionOnly ? scope.tables : schemaTables(scope.tables);
       const sql = generateSql(
          // Elements are decorative and are ignored by the SQL generator.
          {
@@ -358,11 +361,7 @@ export class EditorExportService {
          const index = new FramePictureIndex({ elements, tables, relationships, ...sequences });
          for (const frame of ordered) {
             // A slide's picture holds only its own contents (slides are stacked).
-            const mine = index.contentFor(
-               frame,
-               layoutOf(frame, slideFrames)?.id,
-               masterOf(frame, slideFrames)?.id
-            );
+            const mine = index.contentFor(frame, layoutOf(frame, slideFrames)?.id, masterOf(frame, slideFrames)?.id);
             const built = buildDiagramSvg(
                mine.tables,
                relationships,

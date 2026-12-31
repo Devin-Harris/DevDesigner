@@ -102,7 +102,7 @@ export class EditorBridgeService {
          exportFrame: (id, format) => this.exporter.exportOneFrame(id, format),
          presentDeck: (name) => this.deckFocus.presentDeck(name),
          followPresenter: (id) => void this.slideshow.followPresenter(id),
-         newDeck: () => this.tools.onToolChange('slide'),
+         newDeck: () => void this.deckFocus.startDeck(),
          setTool: (tool) => this.tools.onToolChange(tool as EditorTool),
          resetView: () => this.viewport.resetView(),
          setHome: () => this.viewport.setHome(),

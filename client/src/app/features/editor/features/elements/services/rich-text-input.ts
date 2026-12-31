@@ -220,7 +220,11 @@ export class RichTextInput {
       if (
          !id ||
          !el ||
-         (el.type !== 'text' && el.type !== 'rectangle' && el.type !== 'ellipse' && el.type !== 'diamond' && el.type !== 'triangle')
+         (el.type !== 'text' &&
+            el.type !== 'rectangle' &&
+            el.type !== 'ellipse' &&
+            el.type !== 'diamond' &&
+            el.type !== 'triangle')
       ) {
          return;
       }
@@ -332,6 +336,7 @@ export class RichTextInput {
          (event.target as HTMLElement).blur();
          return;
       }
+      if (!event.isComposing && this.host.onPlaceholderKey(event)) return;
       const root = this.host.host.richEditorRef()?.nativeElement;
       if (root && !event.isComposing) this.host.clampRichCaret(root);
       if (root && !event.isComposing && this.onRichHome(event, root)) {
@@ -389,11 +394,7 @@ export class RichTextInput {
     * marker first. True when handled.
     */
    onRichArrowAcrossMarker(event: KeyboardEvent, root: HTMLElement): boolean {
-      if (
-         (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
-         event.shiftKey ||
-         event.altKey
-      ) {
+      if ((event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') || event.shiftKey || event.altKey) {
          return false;
       }
       if (event.ctrlKey || event.metaKey) return this.onRichWordArrow(event, root);

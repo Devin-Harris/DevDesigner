@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import type { CanvasElementModel, TableModel, SlideConfig } from '@devdesigner/shared';
 import { presentationOf, presentationSlides, layoutOf, layoutNameOf, presentationLayouts } from '@devdesigner/shared';
 import { ProjectStore } from '../../../state/project/project.store';
@@ -21,6 +22,7 @@ export interface ClipboardHost {
    ): Promise<{ copies: Map<string, CanvasElementModel>; tableIds: string[]; diagramIds: string[] }>;
    orderSlideCopies(copies: readonly CanvasElementModel[], deck: string, afterId: string | null): Promise<void>;
    focusFrame(id: string): void;
+   deleteSelection(): void;
 }
 
 /** The in-app clipboard: copy the selection, paste it (or a system-clipboard picture). */
@@ -29,6 +31,7 @@ export class ClipboardService {
    private readonly store = inject(ProjectStore);
    private readonly viewport = inject(EditorViewportService);
    private readonly gesture = inject(PointerGestureService);
+   private readonly snackBar = inject(MatSnackBar);
    private host!: ClipboardHost;
 
    connect(host: ClipboardHost): void {
@@ -83,8 +86,48 @@ export class ClipboardService {
       }
    }
 
+   /** Copy the selected shapes, text and pictures and remove them. Tables, diagrams and slides stay put. */
+   cutSelection(): void {
+      const slides = new Set(this.store.slideFrames().map((f) => f.id));
+      const ids = this.store.selectedElementIds();
+      // Pasting a table or diagram copies it from the project, so one cut away could not come back.
+      if (!ids.length || ids.some((id) => slides.has(id))) return;
+      if (this.store.selectedTableIds().length || this.store.selectedDiagramIds().length) {
+         this.snackBar.open('Tables and diagrams cannot be cut. Copy or duplicate them instead.', undefined, {
+            duration: 4000,
+         });
+         return;
+      }
+      this.copySelection();
+      this.host.deleteSelection();
+   }
+
+   /** Copy the selection right next to itself; what was copied with Ctrl+C stays on the clipboard. */
+   async duplicateSelection(): Promise<void> {
+      const kept = { clipboard: this.clipboard, pasteCount: this.pasteCount };
+      this.clipboard = null;
+      this.snapshotSelection();
+      try {
+         if (this.clipboard) await this.pasteClipboard(true);
+      } finally {
+         this.clipboard = kept.clipboard;
+         this.pasteCount = kept.pasteCount;
+      }
+   }
+
    /** Snapshot the selected tables and elements into the in-app clipboard. */
    copySelection(): void {
+      const mark = this.snapshotSelection();
+      if (mark === null) return;
+      this.clipboardMark = mark || null;
+      if (mark) void navigator.clipboard?.writeText(mark).catch(() => (this.clipboardMark = null));
+   }
+
+   /**
+    * Put the selection in the in-app clipboard. Returns the text that stands for it on the
+    * system clipboard, or null when there was nothing to copy.
+    */
+   private snapshotSelection(): string | null {
       const tableIds = this.store.selectedTableIds();
       let elementIds = this.store.selectedElementIds();
       // Nothing picked while a layout is shown: copy the layout itself (pasting duplicates it).
@@ -105,10 +148,7 @@ export class ClipboardService {
             sourceSlide: null,
          };
          this.pasteCount = 0;
-         const mark = `devdesigner:${Date.now()}`;
-         this.clipboardMark = mark;
-         void navigator.clipboard?.writeText(mark).catch(() => (this.clipboardMark = null));
-         return;
+         return `devdesigner:${Date.now()}`;
       }
       // A slide left selected next to items picked on the canvas means "copy those items",
       // not the whole slide around them.
@@ -131,7 +171,7 @@ export class ClipboardService {
       const tables = this.store.tables().filter((t) => tableIds.includes(t.id) || inner.tableIds.has(t.id));
       const elements = this.store.elements().filter((e) => elementIds.includes(e.id) || inner.elementIds.has(e.id));
       if (!tables.length && !elements.length && !selectedDiagrams.size && !inner.diagramIds.size) {
-         return;
+         return null;
       }
       const frame = elements.find((e) => e.type === 'frame' && elementIds.includes(e.id)) ?? null;
       // Loose items all on one slide remember where that slide was, so pasting onto
@@ -156,16 +196,12 @@ export class ClipboardService {
          !inner.diagramIds.size &&
          elements.length > 0 &&
          elements.every((e) => (e.type === 'text' || e.type === 'code') && e.text);
-      const mark = textual
+      return textual
          ? [...elements]
               .sort((a, b) => (Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x))
               .map((e) => e.text ?? '')
               .join('\n\n')
          : `devdesigner:${Date.now()}`;
-      this.clipboardMark = mark || null;
-      if (mark) {
-         void navigator.clipboard?.writeText(mark).catch(() => (this.clipboardMark = null));
-      }
    }
 
    /**
@@ -200,8 +236,8 @@ export class ClipboardService {
       return this.viewport.toWorld(p.clientX, p.clientY);
    }
 
-   /** Paste the clipboard, each successive paste stepping further from the original. */
-   async pasteClipboard(): Promise<void> {
+   /** Paste the clipboard, each successive paste stepping further from the original (`beside`: never at the pointer). */
+   async pasteClipboard(beside = false): Promise<void> {
       const clip = this.clipboard;
       if (!clip) {
          return;
@@ -241,7 +277,7 @@ export class ClipboardService {
          dy = shownSlide.y - src.y + step;
       } else if (!frame) {
          // Loose items paste centered on the cursor when it is over the canvas.
-         const at = this.pasteAnchor();
+         const at = beside ? null : this.pasteAnchor();
          const boxes = [
             ...clip.elements.map((e) => ({ x: e.x, y: e.y, w: e.width ?? 0, h: e.height ?? 0 })),
             ...clip.tables.map((t) => ({ x: t.x, y: t.y, w: 0, h: 0 })),

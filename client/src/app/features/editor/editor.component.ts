@@ -7,6 +7,7 @@ import { provideEditor } from './editor.providers';
 import { EditorBridgeService } from './editor-bridge.service';
 import { FloatingToolbarsService } from './features/elements/services/floating-toolbars.service';
 import { AlignService } from './services/align.service';
+import { NudgeService } from './services/nudge.service';
 import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
 import { EditorPointerService } from './editor-pointer.service';
 import { CanvasDblClickService } from './features/elements/services/canvas-dblclick.service';
@@ -33,7 +34,20 @@ import { MediaDropService } from './features/elements/services/media-drop.servic
 import { ClipboardService } from './features/canvas/services/clipboard.service';
 import { EditorExportService } from './features/export/services/editor-export.service';
 import { EditorShortcutsService } from './services/editor-shortcuts.service';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   DestroyRef,
+   ElementRef,
+   HostListener,
+   computed,
+   effect,
+   inject,
+   input,
+   signal,
+   untracked,
+   viewChild,
+} from '@angular/core';
 import { isPlainView } from './helpers/slide-zoom.helper';
 import { ToolbarPrefsService } from './services/toolbar-prefs.service';
 import { PenOptionsBarComponent } from './features/toolbar/components/pen-options-bar/pen-options-bar.component';
@@ -109,7 +123,42 @@ import { isTypingTarget } from './helpers/typing-target.helper';
 @Component({
    selector: 'dd-editor',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [AtPipe, CanvasContextMenuComponent, HasPipe, LiveFramesNoticeComponent, ImageCropOverlayComponent, MatProgressSpinnerModule, IconComponent, MatTooltipModule, CanvasConnectorsComponent, CanvasShapesComponent, LaserLayerComponent, ShapeToolbarComponent, InspectorComponent, SequenceInspectorComponent, SequenceMessageToolbarComponent, SequenceParticipantToolbarComponent, SequenceDiagramToolbarComponent, MinimapComponent, CanvasSequenceComponent, ElementFloatingToolbarComponent, RelationshipInspectorComponent, ElementInspectorComponent, RelationshipToolbarComponent, MultiSelectBarComponent, PenOptionsBarComponent, DeckCompareComponent, PopoverTriggerDirective, AnimationPaneComponent, AnimationPreviewComponent, TableToolbarComponent, TableNodeComponent, AutofocusDirective, SlidesPanelComponent, PresentModeComponent],
+   imports: [
+      AtPipe,
+      CanvasContextMenuComponent,
+      HasPipe,
+      LiveFramesNoticeComponent,
+      ImageCropOverlayComponent,
+      MatProgressSpinnerModule,
+      IconComponent,
+      MatTooltipModule,
+      CanvasConnectorsComponent,
+      CanvasShapesComponent,
+      LaserLayerComponent,
+      ShapeToolbarComponent,
+      InspectorComponent,
+      SequenceInspectorComponent,
+      SequenceMessageToolbarComponent,
+      SequenceParticipantToolbarComponent,
+      SequenceDiagramToolbarComponent,
+      MinimapComponent,
+      CanvasSequenceComponent,
+      ElementFloatingToolbarComponent,
+      RelationshipInspectorComponent,
+      ElementInspectorComponent,
+      RelationshipToolbarComponent,
+      MultiSelectBarComponent,
+      PenOptionsBarComponent,
+      DeckCompareComponent,
+      PopoverTriggerDirective,
+      AnimationPaneComponent,
+      AnimationPreviewComponent,
+      TableToolbarComponent,
+      TableNodeComponent,
+      AutofocusDirective,
+      SlidesPanelComponent,
+      PresentModeComponent,
+   ],
    providers: [provideEditor()],
    host: {
       '[class.chrome-picture]': "hostOptions$().chrome === 'picture'",
@@ -245,8 +294,7 @@ export class EditorComponent {
    }
 
    protected duplicateSelectionInPlace(): void {
-      this.clipboard.copySelection();
-      void this.clipboard.pasteClipboard();
+      void this.clipboard.duplicateSelection();
    }
 
    private readonly codeActions = inject(CodeActionsService);
@@ -291,6 +339,7 @@ export class EditorComponent {
 
    constructor() {
       this.align.connect(this);
+      inject(NudgeService).connect(this);
       this.deckPanels.connect(this);
       this.elementGestures.connect(this);
       this.snap.connect(this);
@@ -306,13 +355,16 @@ export class EditorComponent {
       this.shortcuts.connect(this);
       this.contextMenu.connect({
          copySelection: () => this.clipboard.copySelection(),
+         duplicateSelection: () => this.clipboard.duplicateSelection(),
          pasteClipboard: () => this.clipboard.pasteClipboard(),
          hasClipboard: () => this.clipboard.hasClipboard(),
          isEditingText: () => !!this.textEditing.editingTextId$(),
          selectedPresentations: () => {
             const sets = this.deckPanels.selectedSlideSets$();
             if (sets.length) return sets;
-            const name = this.bridge.hasSelection$() ? this.slideshow.selectedPresentationName() : this.store.presentation();
+            const name = this.bridge.hasSelection$()
+               ? this.slideshow.selectedPresentationName()
+               : this.store.presentation();
             return name ? [name] : [];
          },
       });
@@ -432,7 +484,9 @@ export class EditorComponent {
             this.slideshow.focusFrame(cmd.id);
             break;
          case 'add':
-            void this.placement.addSlide(undefined, cmd.layout, cmd.layoutId);
+            void this.placement.addSlide(undefined, cmd.layout, cmd.layoutId).then((id) => {
+               if (id && cmd.layoutId) this.textEditing.openFirstPlaceholder(id);
+            });
             break;
          case 'deletePresentation': {
             // Its layouts go with it.
@@ -519,6 +573,7 @@ export class EditorComponent {
    // --- ports: calls the editor's services make into sibling sub-features ---
 
    readonly editingTextId = this.textEditing.editingTextId$;
+   readonly openText = (id: string): void => this.textEditing.openText(id);
    readonly relinkPreview = computed<RelinkPreview | null>(() => {
       const relink = this.relLink.relinkState();
       const cursor = this.relLink.linkSnap$()?.anchor ?? this.relLink.linkCursor();
@@ -541,6 +596,7 @@ export class EditorComponent {
    readonly closeFocusDesign = (name: string): void => this.deckFocus.closeFocusDesign(name);
    readonly leaveFocusScreen = (): void => this.deckFocus.leaveFocusScreen();
    readonly stepTransition = (delta: number): void => this.deckFocus.stepTransition(delta);
+   readonly stepSlide = (delta: number): void => this.deckFocus.stepSlide(delta);
    readonly importProjectFile = (file: unknown, at?: { x: number; y: number }): Promise<number> =>
       this.placement.importProjectFile(file, at);
    readonly duplicateSlides = (ids: readonly string[]): Promise<void> => this.placement.duplicateSlides(ids);
@@ -553,6 +609,9 @@ export class EditorComponent {
       if (!this.grids.editingCell() && this.grids.copySelectedCells()) return;
       this.clipboard.copySelection();
    };
+   readonly cutSelection = (): void => this.clipboard.cutSelection();
+   readonly duplicateSelection = (): Promise<void> => this.clipboard.duplicateSelection();
+   readonly deleteSelection = (): void => this.shortcuts.deleteSelection();
    readonly followRoutes = (start: Map<string, { x: number; y: number }>): void => this.relLink.followRoutes(start);
    readonly handlePointerMove = (event: PointerEvent): void => this.pointer.handlePointerMove(event);
    readonly selectedSlideSets = this.deckPanels.selectedSlideSets$;

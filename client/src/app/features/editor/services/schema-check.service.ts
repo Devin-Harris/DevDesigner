@@ -1,5 +1,6 @@
 import { DestroyRef, effect, inject, Injectable, signal, untracked } from '@angular/core';
 import { validateSchema, type RelationshipModel, type TableModel, type ValidationIssue } from '@devdesigner/shared';
+import { ownTables } from '../helpers/schema-tables.helper';
 import { ProjectStore } from '../state/project/project.store';
 import { EditorViewportService } from './editor-viewport.service';
 
@@ -29,7 +30,7 @@ export class SchemaCheckService {
 
    constructor() {
       effect(() => {
-         const tables = this.store.tables();
+         const tables = ownTables(this.store.tables());
          const relationships = this.store.relationships();
          clearTimeout(this.timer);
          if (!tables.length) return untracked(() => this.found.set([]));

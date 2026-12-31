@@ -153,16 +153,24 @@ export class ElementGestureService {
       this.beginElementDrag(el);
       if (payload.event.altKey) {
          void this.duplicateAndDrag();
+      } else if (el.type === 'text' && el.placeholder?.of && !(el.text ?? '').trim()) {
+         // An empty placeholder says "Click to add ...": one click is enough to type.
+         this.onClick(payload.event, () => this.host.openText(el.id));
       }
    }
 
    /** Pick the cell on release when the press turned out to be a click rather than a move. */
    private selectCellOnClick(id: string, cell: { row: number; col: number }, down: PointerEvent): void {
+      this.onClick(down, () => this.grids.selectCell({ id, ...cell }));
+   }
+
+   /** Run `act` on release when the press turned out to be a click rather than a move. */
+   private onClick(down: PointerEvent, act: () => void): void {
       const up = (e: PointerEvent): void => {
          window.removeEventListener('pointerup', up);
          window.removeEventListener('pointercancel', up);
          if (e.type === 'pointerup' && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) {
-            this.grids.selectCell({ id, ...cell });
+            act();
          }
       };
       window.addEventListener('pointerup', up);

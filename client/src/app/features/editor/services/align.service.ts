@@ -62,7 +62,10 @@ export class AlignService {
          if (selected.has(t.id)) grow(tableBox(t));
       }
       for (const e of this.store.elements()) {
-         if (selected.has(e.id)) grow(elementBox(e));
+         if (!selected.has(e.id)) continue;
+         // A slide belongs to its presentation's spot; it never lines up inside something else.
+         if (e.slide) return null;
+         grow(elementBox(e));
       }
       for (const d of this.store.sequenceDiagrams()) {
          const b = selected.has(d.id) ? this.canvasView.diagramBox(d) : null;

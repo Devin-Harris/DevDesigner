@@ -124,7 +124,10 @@ export class PopoverTriggerDirective implements OnDestroy {
 
       this.ref.backdropClick().subscribe(() => this.close());
       this.ref.keydownEvents().subscribe((e) => {
-         if (e.key === 'Escape') this.close();
+         if (e.key !== 'Escape') return;
+         // Handled here: the editor behind must not also clear its selection or leave focus mode.
+         e.preventDefault();
+         this.close();
       });
 
       // Expose a close() to the projected template so menu items can dismiss:

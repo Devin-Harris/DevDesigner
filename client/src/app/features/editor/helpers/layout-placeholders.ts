@@ -24,6 +24,32 @@ export function slidePlaceholders(store: Store, slideId: string): CanvasElementM
    return store.elements().filter((e) => e.slideId === slideId && !!e.placeholder?.of);
 }
 
+/**
+ * The placeholder `step` places after `id` on the same slide in reading order (top to bottom, then
+ * left to right), wrapping round. Null when `id` is not a placeholder or is the only one.
+ */
+export function placeholderAfter(
+   elements: readonly CanvasElementModel[],
+   id: string | null,
+   step: 1 | -1
+): CanvasElementModel | null {
+   const cur = elements.find((e) => e.id === id && e.type === 'text' && e.placeholder?.of);
+   if (!cur) return null;
+   const all = placeholdersInOrder(elements, cur.slideId ?? null);
+   if (all.length < 2) return null;
+   return all[(all.findIndex((e) => e.id === id) + step + all.length) % all.length];
+}
+
+/** A slide's text placeholders in reading order. */
+export function placeholdersInOrder(
+   elements: readonly CanvasElementModel[],
+   slideId: string | null
+): CanvasElementModel[] {
+   return elements
+      .filter((e) => e.type === 'text' && !!e.placeholder?.of && e.slideId === slideId)
+      .sort((a, b) => (Math.abs(a.y - b.y) > 8 ? a.y - b.y : a.x - b.x));
+}
+
 /** Where a copy sits relative to its slide, matching the slot's place on the layout. */
 function moved(slot: CanvasElementModel, layout: CanvasElementModel, slide: CanvasElementModel) {
    return { x: slot.x - layout.x + slide.x, y: slot.y - layout.y + slide.y };

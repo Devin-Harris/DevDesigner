@@ -1,5 +1,6 @@
 import { Injectable, Injector, inject, type Signal, type WritableSignal } from '@angular/core';
 import { ERASER_MAX, ERASER_MIN, PEN_MAX, PEN_MIN } from '../models/pen-limits.constants';
+import { NudgeService } from './nudge.service';
 import { PenPrefsService } from './pen-prefs.service';
 import { CanvasContextMenuService } from './canvas-context-menu.service';
 import { presentationOf, presentationSlides } from '@devdesigner/shared';
@@ -8,6 +9,7 @@ import { CodeActionsService } from './code-actions.service';
 import { GridTableService, type GridSelectionCommand } from './grid-table.service';
 import { deleteStandIn, detachFromLayout } from '../helpers/layout-placeholders';
 import { frameContents } from '../helpers/frame-contents.helper';
+import { SelectionKeysService } from './selection-keys.service';
 import { PointerGestureService } from './pointer-gesture.service';
 import { EditorToolService } from './editor-tool.service';
 import { EditorViewportService } from './editor-viewport.service';
@@ -28,11 +30,17 @@ export interface ShortcutsHost {
    closeFocusDesign(name: string): void;
    leaveFocusScreen(): void;
    copySelection(): void;
+   /** Copy the selection and remove it (shapes, text and pictures). */
+   cutSelection(): void;
+   /** Put a copy of the selection next to it, leaving the clipboard alone. */
+   duplicateSelection(): Promise<void>;
    duplicateAndDrag(): Promise<void>;
    handlePointerMove(event: PointerEvent): void;
    updateDraw(clientX: number, clientY: number, shift: boolean, alt: boolean): void;
    deletePresentation(name: string): void;
    focusFrame(id: string): void;
+   /** Show the slide `delta` places away in the focused presentation. */
+   stepSlide(delta: number): void;
 }
 
 /**
@@ -48,6 +56,8 @@ export class EditorShortcutsService {
    private readonly viewport = inject(EditorViewportService);
    private readonly gesture = inject(PointerGestureService);
    private readonly tools = inject(EditorToolService);
+   private readonly nudges = inject(NudgeService);
+   private readonly selectionKeys = inject(SelectionKeysService);
    private readonly injector = inject(Injector);
    private host!: ShortcutsHost;
 
@@ -130,16 +140,21 @@ export class EditorShortcutsService {
          return;
       }
       if (event.key === 'Escape') {
+         // A menu, popover or text editor already used this Esc to close itself.
+         if (event.defaultPrevented) return;
          if (this.grids.range()) {
             // Esc on a cell selection drops back to the whole table.
             this.grids.clearCellSelection();
             return;
          }
-         if (this.tools.activeTool$() === 'select' && this.escapeSequenceSelection()) {
+         if (this.tools.activeTool$() === 'select' && this.selectionKeys.escapeSequenceParts()) {
             return;
          }
          if (this.host.followingId()) {
             this.host.followingId.set(null);
+            return;
+         }
+         if (this.tools.activeTool$() === 'select' && this.selectionKeys.escapeItems(this.host.focusedDeck())) {
             return;
          }
          if (this.tools.activeTool$() === 'select' && this.host.focusedDeck()) {
@@ -152,6 +167,8 @@ export class EditorShortcutsService {
          return;
       }
       const mod = event.ctrlKey || event.metaKey;
+      // Any other key ends a run of arrow-key moves, so undo takes the whole run back.
+      if (!event.key.startsWith('Arrow') && event.key !== 'Shift') this.nudges.settle();
       if (mod && event.key.toLowerCase() === 'z') {
          if (this.store.canEdit()) {
             event.preventDefault();
@@ -218,6 +235,23 @@ export class EditorShortcutsService {
       }
       if (mod && event.key.toLowerCase() === 'c') {
          this.host.copySelection();
+         return;
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.code === 'KeyX') {
+         event.preventDefault();
+         if (this.store.canEdit()) this.host.cutSelection();
+         return;
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.code === 'KeyD') {
+         // Also stops the browser's bookmark dialog.
+         event.preventDefault();
+         if (this.store.canEdit()) void this.host.duplicateSelection();
+         return;
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.code === 'KeyA') {
+         // Also stops the browser from selecting the page's text.
+         event.preventDefault();
+         this.selectionKeys.selectAll(this.host.focusedDeck());
          return;
       }
       if (mod && event.key.toLowerCase() === 'v') {
@@ -315,7 +349,13 @@ export class EditorShortcutsService {
             return;
          }
       }
-      if (!mod && !event.altKey && (event.key === '[' || event.key === ']') && this.tools.activeTool$() === 'freedraw') {
+      if (!cells && !mod && !event.altKey && this.arrowKey(event)) return;
+      if (
+         !mod &&
+         !event.altKey &&
+         (event.key === '[' || event.key === ']') &&
+         this.tools.activeTool$() === 'freedraw'
+      ) {
          // [ / ]: shrink / grow the pen or eraser.
          event.preventDefault();
          const up = event.key === ']';
@@ -406,43 +446,38 @@ export class EditorShortcutsService {
    }
 
    /**
-    * Delete everything selected. Deleting a frame also deletes what sits inside it
-    * (elements, tables and sequence diagrams), so a frame removes its whole page.
+    * Arrow keys move the selection (Shift: 10 at a time). With nothing on the slide selected
+    * they step through the slides of the presentation being edited.
     */
-   /**
-    * Esc walks up from sequence parts: selected messages/participants → their whole
-    * diagram(s); diagram(s) alone → nothing. Returns whether it handled the key.
-    */
-   private escapeSequenceSelection(): boolean {
-      const msgs = this.store.selectedMessageIds();
-      const lls = this.store.selectedLifelineIds();
-      const diagrams = this.store.selectedDiagramIds();
-      if (msgs.length || lls.length) {
-         const parents = new Set(diagrams);
-         for (const m of this.store.sequenceMessages()) if (msgs.includes(m.id)) parents.add(m.diagramId);
-         for (const l of this.store.lifelines()) if (lls.includes(l.id)) parents.add(l.diagramId);
-         this.store.setSelection(
-            this.store.selectedTableIds(),
-            this.store.selectedRelationshipIds(),
-            this.store.selectedElementIds(),
-            [],
-            [],
-            [...parents]
-         );
+   private arrowKey(event: KeyboardEvent): boolean {
+      // A slide list or menu with focus moved through its own items.
+      if (event.defaultPrevented) return false;
+      const step = event.shiftKey ? 10 : 1;
+      const by: Record<string, [number, number]> = {
+         ArrowUp: [0, -step],
+         ArrowDown: [0, step],
+         ArrowLeft: [-step, 0],
+         ArrowRight: [step, 0],
+      };
+      const d = by[event.key];
+      if (d && this.gesture.mode === 'idle' && this.nudges.nudge(d[0], d[1])) {
+         event.preventDefault();
          return true;
       }
-      const onlyDiagrams =
-         diagrams.length > 0 &&
-         !this.store.selectedTableIds().length &&
-         !this.store.selectedRelationshipIds().length &&
-         !this.store.selectedElementIds().length;
-      if (onlyDiagrams) {
-         this.store.clearSelection();
+      const back = event.key === 'ArrowUp' || event.key === 'ArrowLeft' || event.key === 'PageUp';
+      const on = event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'PageDown';
+      if ((back || on) && this.host.focusedDeck() && this.host.focusScreen() === 'main') {
+         event.preventDefault();
+         this.host.stepSlide(back ? -1 : 1);
          return true;
       }
       return false;
    }
 
+   /**
+    * Delete everything selected. Deleting a frame also deletes what sits inside it
+    * (elements, tables and sequence diagrams), so a frame removes its whole page.
+    */
    deleteSelection(): void {
       if (!this.store.canEdit()) {
          return;

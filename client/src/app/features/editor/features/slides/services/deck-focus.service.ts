@@ -1,4 +1,5 @@
 import { SlideshowService } from './slideshow.service';
+import { SlidePlacementService } from './slide-placement.service';
 import { EditorViewportService } from '../../../services/editor-viewport.service';
 import { computed, inject, signal, Injectable, effect, untracked, linkedSignal } from '@angular/core';
 import { presentationOf, presentationSlides } from '@devdesigner/shared';
@@ -20,13 +21,17 @@ export class DeckFocusService {
    private readonly compareUi = inject(CompareUiState);
    private readonly viewport = inject(EditorViewportService);
    private readonly slideshow = inject(SlideshowService);
+   private readonly placement = inject(SlidePlacementService);
    private host!: DeckFocusHost;
 
    constructor() {
       // The transition and animation screens show their own previews: hide the canvas's floating toolbars.
       effect(() => {
          const screen = this.focusScreen$();
-         document.body.classList.toggle('dd-focus-morph', !!this.focusedDeck$() && (screen === 'morph' || screen === 'anim'));
+         document.body.classList.toggle(
+            'dd-focus-morph',
+            !!this.focusedDeck$() && (screen === 'morph' || screen === 'anim')
+         );
       });
       // Focus mode keeps its slide fitted between the docks (screen, slide or window changes).
       effect(() => {
@@ -65,6 +70,11 @@ export class DeckFocusService {
    readonly deckSlideCounts$ = computed(
       () => new Map([...this.deckSlides$()].map(([name, slides]) => [name, slides.length] as const))
    );
+   /** "12 slides" for the focused deck. */
+   readonly countLabel$ = computed(() => {
+      const n = this.deckSlideCounts$().get(this.focusedDeck$() ?? '') ?? 0;
+      return n === 1 ? '1 slide' : `${n} slides`;
+   });
    /** 1-based position of each slide in its deck, by frame id. */
    readonly slideIndexes$ = computed(() => {
       const out = new Map<string, number>();
@@ -76,12 +86,15 @@ export class DeckFocusService {
       () =>
          new Map(
             [...this.deckSlides$()].map(
-               ([name, slides]) => [name, Array.from({ length: Math.max(0, slides.length - 1) }, (_, i) => i + 2)] as const
+               ([name, slides]) =>
+                  [name, Array.from({ length: Math.max(0, slides.length - 1) }, (_, i) => i + 2)] as const
             )
          )
    );
    /** Aspect label of each slide frame ("16:9", "4:3", ...), for the deck header and focus bar. */
-   readonly deckRatioLabels$ = computed(() => new Map(this.store.slideFrames().map((f) => [f.id, ratioLabel(f)] as const)));
+   readonly deckRatioLabels$ = computed(
+      () => new Map(this.store.slideFrames().map((f) => [f.id, ratioLabel(f)] as const))
+   );
    /** Theme name of each slide frame. */
    readonly deckThemeNames$ = computed(
       () => new Map(this.store.slideFrames().map((f) => [f.id, f.slide?.theme?.name ?? 'Default'] as const))
@@ -139,6 +152,13 @@ export class DeckFocusService {
       };
    });
 
+   /** Nothing on the focused slide is selected but the slide itself: the docks hold its settings. */
+   readonly slideOnly$ = computed(() => {
+      const f = this.focusShown();
+      const ids = this.store.selectedElementIds();
+      return !!f && ids.length === 1 && ids[0] === f.id;
+   });
+
    /** Staging area around the slide on screen (dashed in the mock): the hole in the dim. */
    readonly focusStage$ = computed(() => {
       const f = this.focusShown();
@@ -176,7 +196,6 @@ export class DeckFocusService {
       return { master: !!f.slide.master, name: f.slide.layoutName ?? 'Layout', used };
    });
 
-
    /** Edit one presentation on its own: the view locks onto its slide between the focus docks. */
    enterDeckFocus(name: string, screen: 'main' | 'morph' | 'anim' = 'main'): void {
       if (!this.store.presentations().includes(name)) return;
@@ -193,6 +212,24 @@ export class DeckFocusService {
          if (back) this.focusFrame_(back);
       }
       this.fitFocus(true);
+   }
+
+   /** Start a new presentation in free space near the middle of the view and open it for editing. */
+   async startDeck(): Promise<void> {
+      const rect = this.viewport.canvasRect();
+      const middle = this.viewport.toWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      const id = await this.placement.addSlide(middle);
+      const frame = this.store.slideFrames().find((f) => f.id === id);
+      if (!frame) return;
+      this.enterDeckFocus(presentationOf(frame));
+      this.focusUi.tab.set('slide');
+      // Leaving focus shows the new presentation on the canvas, which may be away from the old view.
+      const zoom = Math.min(this.store.viewport().zoom, (rect.width * 0.5) / frame.width, 1);
+      this.viewBeforeFocus = {
+         x: rect.width / 2 - (frame.x + frame.width / 2) * zoom,
+         y: rect.height / 2 - (frame.y + frame.height / 2) * zoom,
+         zoom,
+      };
    }
 
    /** Leave focus mode and go back to the view from before it. */
@@ -292,6 +329,15 @@ export class DeckFocusService {
       if (next && i + delta >= 1) this.focusFrame_(next.id);
    }
 
+   /** Main screen: show the previous / next slide. */
+   stepSlide(delta: number): void {
+      const name = this.focusedDeck$();
+      const cur = this.focusShown();
+      if (!name || !cur || cur.slide?.layout) return;
+      const slides = presentationSlides(this.store.slideFrames(), name);
+      const next = slides[slides.findIndex((f) => f.id === cur.id) + delta];
+      if (next) this.focusFrame_(next.id);
+   }
 
    /** Transition screen: jump to the transition into slide `n` (1-based). */
    goToTransition(n: number): void {

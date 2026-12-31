@@ -520,7 +520,7 @@
                   </button>
                   <span class="fb-sep"></span>
                   <span class="fb-name">{{ fd }}</span>
-                  <span class="fb-count">{{ (deckFocus.deckSlideCounts$() | at: fd) ?? 0 }} slides</span>
+                  <span class="fb-count">{{ deckFocus.countLabel$() }}</span>
                </div>
                <div class="focus-bar center" (pointerdown)="$event.stopPropagation()">
                   @if (!viewOnly$()) {
@@ -1023,7 +1023,7 @@
          ></textarea>
       }
 
-      @if (bars.elementToolbar$(); as et) {
+      @if (!deckFocus.slideOnly$() && bars.elementToolbar$(); as et) {
          <dd-element-floating-toolbar
             [style.left.px]="et.left"
             [style.top.px]="et.top"

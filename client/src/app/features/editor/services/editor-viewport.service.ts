@@ -322,6 +322,16 @@ export class EditorViewportService {
       this.store.setViewport(rect.width / 2 - world.x * v.zoom, rect.height / 2 - world.y * v.zoom, v.zoom);
    }
 
+   /** Glide to `box` when no part near its middle is on screen; stay put when it already shows. */
+   revealBox(box: Box): void {
+      const rect = this.canvasRect();
+      const v = this.store.viewport();
+      const c = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
+      const at = { x: c.x * v.zoom + v.x, y: c.y * v.zoom + v.y };
+      if (at.x > 0 && at.y > 0 && at.x < rect.width && at.y < rect.height) return;
+      this.animateViewport(rect.width / 2 - c.x * v.zoom, rect.height / 2 - c.y * v.zoom, v.zoom);
+   }
+
    private viewAnim = 0;
 
    /** Canvas pixel size, tracked so the minimap can show the visible world rectangle. */

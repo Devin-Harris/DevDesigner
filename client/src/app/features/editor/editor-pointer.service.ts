@@ -160,7 +160,11 @@ export class EditorPointerService {
          }
          if (tool === 'slide') {
             // A click adds a slide: the first where you click, later ones stacked on the shown one.
-            void this.placement.addSlide(this.viewport.toWorld(event.clientX, event.clientY));
+            void this.placement.addSlide(this.viewport.toWorld(event.clientX, event.clientY)).then((id) => {
+               // Placed off screen because the click was on other things: bring it into view.
+               const f = this.store.elements().find((e) => e.id === id);
+               if (f) this.viewport.revealBox({ x0: f.x, y0: f.y, x1: f.x + f.width, y1: f.y + f.height });
+            });
             this.tools.afterPlace();
             return;
          }
@@ -516,8 +520,7 @@ export class EditorPointerService {
          const view = viewedDiagrams.get(d.id);
          const p = view ? this.canvasView.rectThrough(view, startPt) : startPt;
          const b = this.canvasView.diagramBox(d);
-         const inside =
-            !!p && !!b && p.minX >= b.minX && p.minX <= b.maxX && p.minY >= b.minY && p.minY <= b.maxY;
+         const inside = !!p && !!b && p.minX >= b.minX && p.minX <= b.maxX && p.minY >= b.minY && p.minY <= b.maxY;
          return inside !== this.marqueeAlt;
       };
       const diagramIds = sequenceHits(
