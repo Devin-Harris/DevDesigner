@@ -394,6 +394,31 @@ export class AuthService implements OnModuleInit {
     return { user: toResponse(user), token: this.sign(user) };
   }
 
+  /**
+   * A new password from a "forgot password" link. Following the link proved the email, and the
+   * old password no longer counts for anything: every session ends and the failed attempts on
+   * it are forgotten. Null when the account changed since `user` was read (the link was used
+   * at the same moment somewhere else).
+   */
+  async resetPassword(
+    user: User,
+    newPassword: string,
+    clientIp?: string,
+  ): Promise<{ user: CurrentUserResponse; token: string } | null> {
+    const next = {
+      passwordHash: await bcrypt.hash(newPassword, BCRYPT_ROUNDS),
+      emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+      tokenVersion: (user.tokenVersion ?? 0) + 1,
+      lastLoginAt: new Date(),
+    };
+    const { affected } = await this.users.update({ id: user.id, tokenVersion: user.tokenVersion ?? 0 }, next);
+    if (!affected) return null;
+    Object.assign(user, next);
+    await this.adminBootstrap.promoteIfAllowlisted(user);
+    if (user.email) this.backoff.recordSuccess(user.email, ipBucket(clientIp));
+    return { user: toResponse(user), token: this.sign(user) };
+  }
+
   /** A provider just vouched for `email`: record it when it is this account's email. */
   private async markVerified(user: User, email: string | null): Promise<void> {
     if (!email || user.emailVerifiedAt || user.email !== email) return;
@@ -415,7 +440,7 @@ export class AuthService implements OnModuleInit {
   }
 }
 
-function normalizeEmail(email: string): string {
+export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 

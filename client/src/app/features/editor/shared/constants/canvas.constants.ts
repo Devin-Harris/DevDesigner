@@ -24,7 +24,7 @@ export {
 
 // Viewport / world.
 export const SVG_OFFSET = 5000;
-export const MIN_ZOOM = 0.2;
+export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 3;
 export const GRID_SIZE = 24;
 

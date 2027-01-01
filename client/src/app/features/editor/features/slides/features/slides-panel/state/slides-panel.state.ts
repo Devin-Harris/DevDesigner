@@ -41,8 +41,8 @@ import { FRAME_PRESETS } from '../../../../../shared/constants/frame-presets';
 import { FONT_OPTIONS, fontStack } from '../../../../../helpers/render';
 import { layoutThumb, type LayoutThumb } from '../../../helpers/layout-thumb';
 import { type PlaceholderDrift, placeholderDrift } from '../../../../../helpers/layout-placeholders';
+import { SettledService } from '../../../../../services/settled.service';
 import { MorphTagSuggestions } from '../services/morph-tag-suggestions.service';
-import { SlideRenderService } from '../../../services/slide-render.service';
 import { SlideThumbnailsService } from '../../../services/slide-thumbnails.service';
 import { DeckLayoutSyncService } from '../../../services/deck-layout-sync.service';
 import type { SlidesCommand } from '../models/slides-command.model';
@@ -68,6 +68,8 @@ import { SlideLayoutViews } from './slide-layout-views';
  */
 @Injectable()
 export class SlidesPanelState {
+   /** Lists of what is on the slide are worked out again once a drag ends, not on each frame of it. */
+   readonly settling = inject(SettledService);
    /** Methods moved to slide-layout-views.ts. */
    readonly slideLayoutViews = new SlideLayoutViews(this);
 
@@ -96,7 +98,6 @@ export class SlidesPanelState {
    }
 
    readonly store = inject(ProjectStore);
-   private readonly render = inject(SlideRenderService);
    private readonly theme = inject(ThemeService);
    private readonly tagSuggestions = inject(MorphTagSuggestions);
    private readonly destroyRef = inject(DestroyRef);
@@ -199,7 +200,7 @@ export class SlidesPanelState {
       return a && !a.slide?.layout && this.activeSlides$().length <= 1 ? a : null;
    });
    /** Placeholders on the slide moved/restyled or deleted away from its layout; null = none. */
-   readonly drift$ = computed(() => {
+   readonly drift$ = this.settling.settled(() => {
       this.store.elements();
       const slide = this.driftSlide();
       const d = slide ? placeholderDrift(this.store, slide) : null;
@@ -235,20 +236,6 @@ export class SlidesPanelState {
       this.newMenu$.set(false);
       this.command.emit({ kind: 'add', layoutId });
    }
-   /** Layout thumbnails for the list panel's New menu (rendered here, the settings panel has its own). */
-   readonly layoutThumbs$ = signal<ReadonlyMap<string, string>>(new Map());
-   private readonly layoutThumbWatch = effect((onCleanup) => {
-      // The list panel renders on opening its New menu; the focus filmstrip's popover can't signal open, so it renders up front.
-      const part = this.part$();
-      if (!(part === 'list' && this.newMenu$()) && part !== 'focus-list') return;
-      const layouts = [...this.layouts$()];
-      this.theme.dark$();
-      let live = true;
-      void this.render.render(layouts, { fonts: false, picture: true }).then((rs) => {
-         if (live) this.layoutThumbs$.set(new Map(rs.map((r) => [r.id, SlideRenderService.dataUrl(r.svg)])));
-      });
-      onCleanup(() => (live = false));
-   });
    readonly playable$ = computed(() => this.frames$().some((f) => !f.slide?.hidden));
    /** The single selected frame, when it is not part of the sequence yet. */
    readonly selectedLoose = computed<CanvasElementModel | null>(() => {
@@ -353,13 +340,13 @@ export class SlidesPanelState {
       return (i > 0 && isMorph(frames[i])) || isMorph(frames[i + 1]);
    });
    /** Selected non-frame elements (what a morph tag or pairing applies to). */
-   readonly selectedObjects = computed(() => {
+   readonly selectedObjects = this.settling.settled(() => {
       const ids = new Set(this.store.selectedElementIds());
       return this.store.elements().filter((e) => ids.has(e.id) && e.type !== 'frame');
    });
    readonly tagCount$ = computed(() => this.slideMorphSettings.tagTargets().length);
    /** The single selected element, with its split in / out tags (split = either is set). */
-   readonly splitTarget$ = computed(() => {
+   readonly splitTarget$ = this.settling.settled(() => {
       const t = this.slideMorphSettings.tagTargets();
       if (t.length !== 1 || t[0].kind !== 'element') return null;
       const e = this.store.elements().find((x) => x.id === t[0].id);
@@ -372,13 +359,13 @@ export class SlidesPanelState {
       return t && !t.startsWith('solo-') ? t : '';
    }
    /** Tags other objects on this slide already carry: one tag names one object per slide. */
-   readonly takenTags$ = computed(() => {
+   readonly takenTags$ = this.settling.settled(() => {
       const targets = this.slideMorphSettings.tagTargets();
       const slideId = targets.find((e) => e.slideId)?.slideId ?? this.store.activeSlideId();
       return this.tagSuggestions.tagsTakenOn(slideId, new Set(targets.map((t) => t.id)));
    });
    /** The morph tag shared by the selection ('' when none or they differ). */
-   readonly morphTag$ = computed(() => {
+   readonly morphTag$ = this.settling.settled(() => {
       // A slide's placeholder copy without its own tag shows the one set on the layout's placeholder.
       const byId = new Map(this.selectedObjects().map((e) => [e.id, e] as const));
       const slot = (id: string): CanvasElementModel | undefined => this.store.elements().find((p) => p.id === id);
@@ -392,7 +379,7 @@ export class SlidesPanelState {
       return tags.size === 1 ? [...tags][0] : '';
    });
    /** Tags used on the slide before the selection's, offered while typing a tag. */
-   readonly morphTagSuggestions$ = computed(() =>
+   readonly morphTagSuggestions$ = this.settling.settled(() =>
       this.tagSuggestions.previousSlideTags(
          this.slideMorphSettings.tagTargets().find((e) => e.slideId)?.slideId ?? this.store.activeSlideId()
       )
@@ -437,7 +424,14 @@ export class SlidesPanelState {
       const cur = this.design$().id;
       const groups = new Map<
          string,
-         { id: string; name: string; custom: boolean; on: boolean; theme: SlideTheme | null; thumb: LayoutThumb | null }[]
+         {
+            id: string;
+            name: string;
+            custom: boolean;
+            on: boolean;
+            theme: SlideTheme | null;
+            thumb: LayoutThumb | null;
+         }[]
       >();
       for (const o of this.designOptions$()) {
          const g = o.group ?? 'Designs';
@@ -450,7 +444,14 @@ export class SlidesPanelState {
                  this.decks.record(rec.themeId) ?? DEFAULT_THEME
               )
             : null;
-         list.push({ id: o.value, name: o.label, custom: !isBuiltInRecord(o.value), on: o.value === cur, theme: null, thumb });
+         list.push({
+            id: o.value,
+            name: o.label,
+            custom: !isBuiltInRecord(o.value),
+            on: o.value === cur,
+            theme: null,
+            thumb,
+         });
          groups.set(g, list);
       }
       return [...groups.entries()].map(([name, items]) => ({ name, items }));
@@ -517,7 +518,10 @@ export class SlidesPanelState {
    /** Frames this part shows thumbnails of: slides, or the master and layouts; none for menus. */
    private readonly thumbFrames = computed<readonly CanvasElementModel[]>(() => {
       const part = this.part$();
-      if (part === 'list' || part === 'focus-list') return this.frames$();
+      // The list panel draws layouts once its New menu opens; the focus list's popover can't tell, so up front.
+      if (part === 'list' || part === 'focus-list') {
+         return part === 'focus-list' || this.newMenu$() ? [...this.frames$(), ...this.layouts$()] : this.frames$();
+      }
       if (part === 'settings' || part === 'focus-settings' || part === 'design-layouts') {
          const master = this.master$();
          return [...(master ? [master] : []), ...this.layouts$()];

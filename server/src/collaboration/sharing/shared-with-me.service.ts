@@ -74,7 +74,9 @@ export class SharedWithMeService {
     const linkById = new Map(links.map((l) => [l.id, l]));
     const projects = await this.projects.find({
       where: { id: In([...new Set(links.map((l) => l.projectId))]) },
-      select: { id: true, name: true, ownerId: true, updatedAt: true, archived: true },
+      select: { id: true, name: true, ownerId: true, updatedAt: true, archived: true, deletedAt: true },
+      // One in its owner's trash may come back: leave it out of the list, but remember the visit.
+      withDeleted: true,
     });
     const projectById = new Map(projects.map((p) => [p.id, p]));
 
@@ -96,7 +98,7 @@ export class SharedWithMeService {
         stale.push(visit.id);
         continue;
       }
-      if (project.archived) continue;
+      if (project.archived || project.deletedAt) continue;
       const prior = byProject.get(project.id);
       if (prior && (prior.accessLevel === 'EDIT' || link.accessLevel !== 'EDIT')) continue;
       byProject.set(project.id, {

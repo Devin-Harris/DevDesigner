@@ -48,6 +48,20 @@ export interface ChangePasswordDto {
   currentPassword?: string;
   newPassword: string;
 }
+/** POST /auth/password-reset/check: whose password a mailed link sets. */
+export interface PasswordResetInfo {
+  email: string;
+  /** API tokens the account has (the page offers to revoke them too). */
+  apiTokens: number;
+}
+
+/** POST /auth/password-reset/confirm. */
+export interface ResetPasswordDto {
+  token: string;
+  password: string;
+  /** Also revoke every API token of the account. */
+  revokeTokens?: boolean;
+}
 export interface LoginDto {
   email: string;
   password: string;
@@ -177,6 +191,44 @@ export interface ProjectSummary {
    * viewport saves). Equal revisions mean equal graphs, so thumbnails can key on it.
    */
   revision?: number;
+  /** When it was moved to the trash (only in the trash list). */
+  deletedAt?: string;
+}
+
+/** GET /projects/trash */
+export interface ProjectTrashResponse {
+  /** How many days a project stays in the trash before it is removed for good. */
+  days: number;
+  projects: ProjectSummary[];
+}
+
+/**
+ * Why a version was recorded: `auto` while people worked, `restore` right before the project was
+ * put back to an older version, `named` because someone wanted to keep it.
+ */
+export type ProjectVersionKind = 'auto' | 'restore' | 'named';
+
+/** One entry of a project's version history, newest first. */
+export interface ProjectVersionSummary {
+  id: string;
+  kind: ProjectVersionKind;
+  name: string | null;
+  createdAt: string;
+  // How much was in it.
+  tables: number;
+  elements: number;
+  slides: number;
+  sequences: number;
+}
+
+/** What a version holds. */
+export interface ProjectVersionContent {
+  schema: SchemaModel;
+}
+
+/** What the project holds after going back to a version, and the version to take that back with. */
+export interface ProjectVersionRestored extends ProjectVersionContent {
+  previousId: string | null;
 }
 /** Initial-load payload for a project: the assembled schema plus access context. */
 export interface ProjectGraphResponse {

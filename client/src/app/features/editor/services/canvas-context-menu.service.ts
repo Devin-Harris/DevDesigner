@@ -17,6 +17,7 @@ import type { CanvasContextMenu, ContextMenuEntry } from '../models/context-menu
 /** Editor actions that live in sub-features; the editor entry wires them with `connect`. */
 export interface CanvasContextMenuHost {
    copySelection(): void;
+   duplicateSelection(): Promise<void>;
    pasteClipboard(): Promise<void>;
    hasClipboard(): boolean;
    isEditingText(): boolean;
@@ -24,7 +25,8 @@ export interface CanvasContextMenuHost {
    selectedPresentations(): readonly string[];
 }
 
-type Hit = { kind: 'element'; el: CanvasElementModel } | { kind: 'table'; id: string } | { kind: 'diagram'; id: string };
+type Hit =
+   { kind: 'element'; el: CanvasElementModel } | { kind: 'table'; id: string } | { kind: 'diagram'; id: string };
 
 const inBox = (b: { x0: number; y0: number; x1: number; y1: number } | null, p: { x: number; y: number }): boolean =>
    !!b && p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
@@ -86,10 +88,18 @@ export class CanvasContextMenuService {
       const canvasRect = this.viewport.canvasRect();
       const p =
          this.lastPointer &&
-         inBox({ x0: canvasRect.left, y0: canvasRect.top, x1: canvasRect.right, y1: canvasRect.bottom }, this.lastPointer)
+         inBox(
+            { x0: canvasRect.left, y0: canvasRect.top, x1: canvasRect.right, y1: canvasRect.bottom },
+            this.lastPointer
+         )
             ? this.lastPointer
             : { x: canvasRect.left + canvasRect.width / 2, y: canvasRect.top + canvasRect.height / 2 };
-      this.menu$.set({ x: p.x, y: p.y, title: this.hasSelection() ? 'Export selection' : 'Export', items: this.exportItems() });
+      this.menu$.set({
+         x: p.x,
+         y: p.y,
+         title: this.hasSelection() ? 'Export selection' : 'Export',
+         items: this.exportItems(),
+      });
    }
 
    // --- hit testing ---
@@ -157,12 +167,18 @@ export class CanvasContextMenuService {
          const allCollapsed = els.every((e) => e.expandedHeight != null);
          items.push(
             { label: 'Format', icon: 'code', kbd: 'Shift+Alt+F', run: () => void this.codeActions.format(ids) },
-            { label: 'Fit to content', icon: 'fit_screen', kbd: 'Shift+Alt+S', run: () => void this.codeActions.fitToContent(ids) },
+            {
+               label: 'Fit to content',
+               icon: 'fit_screen',
+               kbd: 'Shift+Alt+S',
+               run: () => void this.codeActions.fitToContent(ids),
+            },
             {
                label: allCollapsed ? 'Expand' : 'Collapse',
                icon: allCollapsed ? 'unfold_more' : 'unfold_less',
                run: () => {
-                  for (const e of els) if ((e.expandedHeight != null) === allCollapsed) void this.codeActions.toggleCollapsed(e.id);
+                  for (const e of els)
+                     if ((e.expandedHeight != null) === allCollapsed) void this.codeActions.toggleCollapsed(e.id);
                },
             }
          );
@@ -170,7 +186,11 @@ export class CanvasContextMenuService {
       if (single?.type === 'image' && edit) {
          items.push({ label: 'Crop', icon: 'crop', run: () => this.mediaActions.startCrop(single.id) });
          if (single.media?.clip) {
-            items.push({ label: 'Release clip', icon: 'crop_free', run: () => void this.mediaActions.releaseClip(single.id) });
+            items.push({
+               label: 'Release clip',
+               icon: 'crop_free',
+               run: () => void this.mediaActions.releaseClip(single.id),
+            });
          }
       }
       if (single?.type === 'grid' && edit) {
@@ -207,25 +227,46 @@ export class CanvasContextMenuService {
       items.push({ label: 'Copy', icon: 'content_copy', kbd: 'Ctrl+C', run: () => this.host.copySelection() });
       if (edit) {
          if (this.host.hasClipboard()) {
-            items.push({ label: 'Paste', icon: 'content_paste', kbd: 'Ctrl+V', run: () => void this.host.pasteClipboard() });
+            items.push({
+               label: 'Paste',
+               icon: 'content_paste',
+               kbd: 'Ctrl+V',
+               run: () => void this.host.pasteClipboard(),
+            });
          }
-         items.push(
-            {
-               label: 'Duplicate',
-               icon: 'library_add',
-               run: () => {
-                  this.host.copySelection();
-                  void this.host.pasteClipboard();
-               },
-            }
-         );
+         items.push({
+            label: 'Duplicate',
+            icon: 'library_add',
+            kbd: 'Ctrl+D',
+            run: () => void this.host.duplicateSelection(),
+         });
          if (els.length > 0) {
             items.push(
                { sep: true },
-               { label: 'Bring to front', icon: 'flip_to_front', kbd: 'Ctrl+Shift+]', run: () => this.store.arrangeSelection('front') },
-               { label: 'Bring forward', icon: 'bring_forward', kbd: 'Ctrl+]', run: () => this.store.arrangeSelection('forward') },
-               { label: 'Send backward', icon: 'send_backward', kbd: 'Ctrl+[', run: () => this.store.arrangeSelection('backward') },
-               { label: 'Send to back', icon: 'flip_to_back', kbd: 'Ctrl+Shift+[', run: () => this.store.arrangeSelection('back') }
+               {
+                  label: 'Bring to front',
+                  icon: 'flip_to_front',
+                  kbd: 'Ctrl+Shift+]',
+                  run: () => this.store.arrangeSelection('front'),
+               },
+               {
+                  label: 'Bring forward',
+                  icon: 'bring_forward',
+                  kbd: 'Ctrl+]',
+                  run: () => this.store.arrangeSelection('forward'),
+               },
+               {
+                  label: 'Send backward',
+                  icon: 'send_backward',
+                  kbd: 'Ctrl+[',
+                  run: () => this.store.arrangeSelection('backward'),
+               },
+               {
+                  label: 'Send to back',
+                  icon: 'flip_to_back',
+                  kbd: 'Ctrl+Shift+[',
+                  run: () => this.store.arrangeSelection('back'),
+               }
             );
          }
          const grouped =
@@ -233,16 +274,33 @@ export class CanvasContextMenuService {
             this.store.tables().some((t) => t.groupId && this.store.selectedTableIds().includes(t.id)) ||
             this.store.sequenceDiagrams().some((d) => d.groupId && this.store.selectedDiagramIds().includes(d.id));
          if (count > 1 || grouped) items.push({ sep: true });
-         if (count > 1) items.push({ label: 'Group', icon: 'group_work', kbd: 'Ctrl+G', run: () => void this.store.groupSelection() });
+         if (count > 1)
+            items.push({
+               label: 'Group',
+               icon: 'group_work',
+               kbd: 'Ctrl+G',
+               run: () => void this.store.groupSelection(),
+            });
          if (grouped) {
-            items.push({ label: 'Ungroup', icon: 'workspaces', kbd: 'Ctrl+Shift+G', run: () => void this.store.ungroupSelection() });
+            items.push({
+               label: 'Ungroup',
+               icon: 'workspaces',
+               kbd: 'Ctrl+Shift+G',
+               run: () => void this.store.ungroupSelection(),
+            });
          }
       }
       items.push({ sep: true }, { heading: 'Export selection' }, ...this.exportItems());
       if (edit) {
          items.push(
             { sep: true },
-            { label: 'Delete', icon: 'delete', kbd: 'Del', danger: true, run: () => this.editorActions.deleteSelection() }
+            {
+               label: 'Delete',
+               icon: 'delete',
+               kbd: 'Del',
+               danger: true,
+               run: () => this.editorActions.deleteSelection(),
+            }
          );
       }
       return items;
@@ -251,7 +309,10 @@ export class CanvasContextMenuService {
    private canvasItems(): ContextMenuEntry[] {
       const items: ContextMenuEntry[] = [];
       if (this.store.canEdit() && this.host.hasClipboard()) {
-         items.push({ label: 'Paste', icon: 'content_paste', kbd: 'Ctrl+V', run: () => void this.host.pasteClipboard() }, { sep: true });
+         items.push(
+            { label: 'Paste', icon: 'content_paste', kbd: 'Ctrl+V', run: () => void this.host.pasteClipboard() },
+            { sep: true }
+         );
       }
       items.push(
          { heading: 'Export' },
@@ -288,7 +349,7 @@ export class CanvasContextMenuService {
             ? { label: 'JSON (selection)', icon: 'download', run: () => this.editorActions.exportSelectionFile() }
             : { label: 'JSON (project file)', icon: 'download', run: () => this.downloadProject() },
       ];
-      if (this.store.tables().length > 0 && this.editorActions.canExportSql$()) {
+      if (this.store.tables().length > 0) {
          items.push({ label: 'SQL', icon: 'description', run: () => this.editorActions.exportSql() });
       }
       return items;

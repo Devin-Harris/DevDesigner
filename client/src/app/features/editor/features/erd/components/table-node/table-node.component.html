@@ -12,9 +12,9 @@
 <header
    class="node-head"
    [class.colored]="!!table$().color"
-   [class.light]="(isLight | call: table$().color)"
-   [class.stock]="(isSwatch | call: table$().color)"
-   [style.--tbl-color]="(css | call: table$().color)"
+   [class.light]="isLight | call: table$().color"
+   [class.stock]="isSwatch | call: table$().color"
+   [style.--tbl-color]="css | call: table$().color"
    [style.height.px]="headerH"
 >
    <button
@@ -25,6 +25,8 @@
       aria-label="Header color"
       [ddPopoverTrigger]="colorMenu"
       [disabled]="!editable$()"
+      (opened)="menuOpen$.set(true)"
+      (closed)="menuOpen$.set(false)"
       (pointerdown)="$event.stopPropagation()"
    >
       <span class="color-dot" [style.background]="(css | call: table$().color) || 'var(--dd-handle)'"></span>
@@ -71,15 +73,26 @@
 
 @if (table$().columns.length === 0) {
    <div class="empty">{{ editable$() ? 'No columns yet — use +' : 'No columns yet' }}</div>
+} @else if (far$()) {
+   <!-- Zoomed out: the names and types as two blocks of text, with a mark per key column. -->
+   <div class="far" [style.--row-h.px]="rowH" (dblclick)="onFarDblClick($event)">
+      <span class="far-names">{{ farNames$() }}</span>
+      <span class="far-types">{{ farTypes$() }}</span>
+      @for (k of farKeys$(); track k.top) {
+         <span [class]="'far-key ' + k.kind" [style.top.px]="k.top"></span>
+      }
+   </div>
 } @else {
    @for (column of table$().columns; track column.id) {
-      <div class="row" [style.height.px]="rowH" [class.uq-peer]="(uniqueHighlight$() | has: column.id)">
-         <span
-            class="handle left"
-            title="Drag to connect"
-            (pointerdown)="onHandleDown($event, column.id, 'left')"
-            (pointerup)="onHandleUp($event, column.id, 'left')"
-         ></span>
+      <div class="row" [style.height.px]="rowH" [class.uq-peer]="uniqueHighlight$() | has: column.id">
+         @if (hot$()) {
+            <span
+               class="handle left"
+               title="Drag to connect"
+               (pointerdown)="onHandleDown($event, column.id, 'left')"
+               (pointerup)="onHandleUp($event, column.id, 'left')"
+            ></span>
+         }
 
          <span class="keyslot">
             @if (column.isPrimaryKey) {
@@ -122,158 +135,181 @@
             </span>
          }
 
-         <div class="chips">
-            <button
-               class="chip pk"
-               type="button"
-               title="Primary key"
-               [class.on]="column.isPrimaryKey"
-               [disabled]="!editable$()"
-               (pointerdown)="$event.stopPropagation()"
-               (click)="togglePk(column)"
-            >
-               PK
-            </button>
-            <button
-               class="chip nn"
-               type="button"
-               title="Not null"
-               [class.on]="!column.isNullable"
-               [disabled]="!editable$()"
-               (pointerdown)="$event.stopPropagation()"
-               (click)="toggleNotNull(column)"
-            >
-               NN
-            </button>
-            <button
-               class="chip uq"
-               type="button"
-               placement="below-end"
-               title="Unique"
-               [class.on]="column.isUnique || (uniqueSets$() | has: column.id)"
-               [ddPopoverTrigger]="uniqueMenu"
-               [disabled]="!editable$()"
-               (pointerdown)="$event.stopPropagation()"
-            >
-               UQ
-            </button>
-            <ng-template #uniqueMenu let-close>
-               <div class="dd-menu">
-                  <button
-                     class="dd-menu-item"
-                     type="button"
-                     [class.on]="column.isUnique"
-                     (click)="toggleUnique(column); close()"
-                  >
-                     <dd-icon [name]="column.isUnique ? 'check' : 'key'" />
-                     Unique on its own
-                  </button>
-                  @if (uniqueIndexes$().length) {
-                     <div class="dd-menu-sep"></div>
-                     @for (ix of uniqueIndexes$(); track ix.id) {
-                        <button
-                           class="dd-menu-item"
-                           type="button"
-                           [class.on]="(ix.columnIds | has: column.id)"
-                           [title]="(indexColumnNames$() | at: ix.id)"
-                           (click)="toggleIndexMember(ix, column)"
-                        >
-                           <dd-icon [name]="(ix.columnIds | has: column.id) ? 'check' : 'add'" />
-                           {{ ix.name }} <span class="ix-cols">({{ (indexColumnNames$() | at: ix.id) }})</span>
-                        </button>
-                     }
-                  }
-                  <div class="dd-menu-sep"></div>
-                  <button class="dd-menu-item" type="button" (click)="newUniqueIndex(column); close()">
-                     <dd-icon name="add" />
-                     New multi-column unique set
-                  </button>
-               </div>
-            </ng-template>
-            <button
-               class="chip ai"
-               type="button"
-               title="Auto increment"
-               [class.on]="column.isAutoIncrement"
-               [disabled]="!editable$()"
-               (pointerdown)="$event.stopPropagation()"
-               (click)="toggleAuto(column)"
-            >
-               AI
-            </button>
-            @if ((isNumeric | call: column.dataType.name)) {
+         @if (hot$()) {
+            <div class="chips">
                <button
-                  class="chip un"
+                  class="chip pk"
                   type="button"
-                  title="Unsigned"
-                  [class.on]="!!column.isUnsigned"
+                  title="Primary key"
+                  [class.on]="column.isPrimaryKey"
                   [disabled]="!editable$()"
                   (pointerdown)="$event.stopPropagation()"
-                  (click)="toggleUnsigned(column)"
+                  (click)="togglePk(column)"
                >
-                  UN
+                  PK
                </button>
-            }
-         </div>
-
-         <button
-            class="type"
-            type="button"
-            placement="below-end"
-            title="Change type"
-            [disabled]="!editable$()"
-            [ddPopoverTrigger]="typeMenu"
-            (pointerdown)="$event.stopPropagation()"
-         >
-            <span class="type-name">{{ column.dataType.name }}</span>
-            <dd-icon name="arrow_drop_down" class="chev" />
-         </button>
-         <ng-template #typeMenu let-close>
-            <div class="dd-menu type-menu">
-               @for (name of dataTypeNames; track name) {
+               <button
+                  class="chip nn"
+                  type="button"
+                  title="Not null"
+                  [class.on]="!column.isNullable"
+                  [disabled]="!editable$()"
+                  (pointerdown)="$event.stopPropagation()"
+                  (click)="toggleNotNull(column)"
+               >
+                  NN
+               </button>
+               <button
+                  class="chip uq"
+                  type="button"
+                  placement="below-end"
+                  title="Unique"
+                  [class.on]="column.isUnique || (uniqueSets$() | has: column.id)"
+                  [ddPopoverTrigger]="uniqueMenu"
+                  [disabled]="!editable$()"
+                  (opened)="menuOpen$.set(true)"
+                  (closed)="menuOpen$.set(false)"
+                  (pointerdown)="$event.stopPropagation()"
+               >
+                  UQ
+               </button>
+               <ng-template #uniqueMenu let-close>
+                  <div class="dd-menu">
+                     <button
+                        class="dd-menu-item"
+                        type="button"
+                        [class.on]="column.isUnique"
+                        (click)="toggleUnique(column); close()"
+                     >
+                        <dd-icon [name]="column.isUnique ? 'check' : 'key'" />
+                        Unique on its own
+                     </button>
+                     @if (uniqueIndexes$().length) {
+                        <div class="dd-menu-sep"></div>
+                        @for (ix of uniqueIndexes$(); track ix.id) {
+                           <button
+                              class="dd-menu-item"
+                              type="button"
+                              [class.on]="ix.columnIds | has: column.id"
+                              [title]="indexColumnNames$() | at: ix.id"
+                              (click)="toggleIndexMember(ix, column)"
+                           >
+                              <dd-icon [name]="(ix.columnIds | has: column.id) ? 'check' : 'add'" />
+                              {{ ix.name }} <span class="ix-cols">({{ indexColumnNames$() | at: ix.id }})</span>
+                           </button>
+                        }
+                     }
+                     <div class="dd-menu-sep"></div>
+                     <button class="dd-menu-item" type="button" (click)="newUniqueIndex(column); close()">
+                        <dd-icon name="add" />
+                        New multi-column unique set
+                     </button>
+                  </div>
+               </ng-template>
+               <button
+                  class="chip ai"
+                  type="button"
+                  title="Auto increment"
+                  [class.on]="column.isAutoIncrement"
+                  [disabled]="!editable$()"
+                  (pointerdown)="$event.stopPropagation()"
+                  (click)="toggleAuto(column)"
+               >
+                  AI
+               </button>
+               @if (isNumeric | call: column.dataType.name) {
                   <button
-                     class="dd-menu-item"
+                     class="chip un"
                      type="button"
-                     [class.on]="name === column.dataType.name"
-                     (click)="setType(column, name); close()"
+                     title="Unsigned"
+                     [class.on]="!!column.isUnsigned"
+                     [disabled]="!editable$()"
+                     (pointerdown)="$event.stopPropagation()"
+                     (click)="toggleUnsigned(column)"
                   >
-                     {{ name }}
+                     UN
                   </button>
                }
             </div>
-         </ng-template>
 
-         @if (column.dataType.name === 'VARCHAR') {
-            <input
-               class="len"
-               type="number"
-               min="1"
-               title="Length"
+            <button
+               class="type"
+               type="button"
+               placement="below-end"
+               title="Change type"
                [disabled]="!editable$()"
-               [value]="column.dataType.length ?? 255"
+               [ddPopoverTrigger]="typeMenu"
+               (opened)="menuOpen$.set(true)"
+               (closed)="menuOpen$.set(false)"
                (pointerdown)="$event.stopPropagation()"
-               (change)="setLength(column, $event)"
-            />
+            >
+               <span class="type-name">{{ column.dataType.name }}</span>
+               <dd-icon name="arrow_drop_down" class="chev" />
+            </button>
+            <ng-template #typeMenu let-close>
+               <div class="dd-menu type-menu">
+                  @for (name of dataTypeNames; track name) {
+                     <button
+                        class="dd-menu-item"
+                        type="button"
+                        [class.on]="name === column.dataType.name"
+                        (click)="setType(column, name); close()"
+                     >
+                        {{ name }}
+                     </button>
+                  }
+               </div>
+            </ng-template>
+
+            @if (column.dataType.name === 'VARCHAR') {
+               <input
+                  class="len"
+                  type="number"
+                  min="1"
+                  title="Length"
+                  [disabled]="!editable$()"
+                  [value]="column.dataType.length ?? 255"
+                  (pointerdown)="$event.stopPropagation()"
+                  (change)="setLength(column, $event)"
+               />
+            }
+
+            <button
+               class="icon-btn tiny"
+               type="button"
+               title="Delete column"
+               aria-label="Delete column"
+               [disabled]="!editable$()"
+               (pointerdown)="$event.stopPropagation()"
+               (click)="deleteColumn(column)"
+            >
+               <dd-icon name="close" />
+            </button>
+
+            <span
+               class="handle right"
+               title="Drag to connect"
+               (pointerdown)="onHandleDown($event, column.id, 'right')"
+               (pointerup)="onHandleUp($event, column.id, 'right')"
+            ></span>
+         } @else {
+            <!-- At rest: the same row without its buttons, menus and handles. A big schema draws
+                 thousands of rows, and those controls were most of what the browser had to handle. -->
+            <span class="chips">
+               <span class="chip pk" [class.on]="column.isPrimaryKey">PK</span>
+               <span class="chip nn" [class.on]="!column.isNullable">NN</span>
+               <span class="chip uq" [class.on]="column.isUnique || (uniqueSets$() | has: column.id)">UQ</span>
+               <span class="chip ai" [class.on]="column.isAutoIncrement">AI</span>
+               @if (isNumeric | call: column.dataType.name) {
+                  <span class="chip un" [class.on]="!!column.isUnsigned">UN</span>
+               }
+            </span>
+            <span class="type rest">{{ column.dataType.name }}</span>
+            @if (column.dataType.name === 'VARCHAR') {
+               <span class="len rest">{{ column.dataType.length ?? 255 }}</span>
+            }
+            <span class="tiny-gap"></span>
          }
-
-         <button
-            class="icon-btn tiny"
-            type="button"
-            title="Delete column"
-            aria-label="Delete column"
-            [disabled]="!editable$()"
-            (pointerdown)="$event.stopPropagation()"
-            (click)="deleteColumn(column)"
-         >
-            <dd-icon name="close" />
-         </button>
-
-         <span
-            class="handle right"
-            title="Drag to connect"
-            (pointerdown)="onHandleDown($event, column.id, 'right')"
-            (pointerup)="onHandleUp($event, column.id, 'right')"
-         ></span>
       </div>
    }
 }

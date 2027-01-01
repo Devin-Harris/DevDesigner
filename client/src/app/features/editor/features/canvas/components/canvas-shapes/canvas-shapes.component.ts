@@ -1,27 +1,19 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output } from '@angular/core';
+import type { CanvasElementModel } from '@devdesigner/shared';
+import { CanvasViewService } from '../../../../services/canvas-view.service';
 import { EditorViewportService } from '../../../../services/editor-viewport.service';
 import { FrameScrollService } from '../../../../services/frame-scroll.service';
 import { CornerRadiusService, type CornerIndex } from '../../../../services/corner-radius.service';
 import { CanvasContent } from '../../services/canvas-content.service';
 import { CodeActionsService } from '../../../../services/code-actions.service';
-import { ElementImagesService } from '../../../../services/element-images.service';
-import type { ArrowheadType, CanvasElementModel } from '@devdesigner/shared';
-import { GridTableService } from '../../../../services/grid-table.service';
-import type { CodeDotAction, GridTableView, ImageView, ShapeView } from '../../../../models/shape-view.model';
-import { MediaVideoComponent } from '../../../../shared/components/media-video/media-video.component';
-import { MediaActionsService } from '../../../../services/media-actions.service';
-import { EmbedFramesService } from '../../../../services/embed-frames.service';
-import { EmbedUrlBarComponent } from '../../../../shared/components/embed-frame/embed-url-bar.component';
-import { EmbedFrameComponent } from '../../../../shared/components/embed-frame/embed-frame.component';
-import { FRAME_TITLE_H, FRAME_TITLE_W } from '../../../../helpers/element-geometry.helper';
+import type { ShapeView } from '../../../../models/shape-view.model';
 import { CODE_FONT_SIZE, codeLineMark } from '../../../../helpers/render';
 import { sameItems } from '../../../../../../shared/helpers/equality';
-import { CallPipe, AtPipe, HasPipe } from '../../../../../../shared/ui/pipes/collection.pipes';
-import { ImageKindPipe, ImagePosterPipe, ImageUrlPipe } from '../../../../../../features/editor/shared/pipes/element-image.pipes';
-import type { MediaKind } from '../../../../../../features/editor/services/element-images.service';
+import { HasPipe } from '../../../../../../shared/ui/pipes/collection.pipes';
+import { ShapeChunkComponent } from './shape-chunk.component';
+import { ShapeLayer, type ResizeHandle } from './shape-layer';
 
-/** Corner used to resize a shape's bounding box. */
-export type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w';
+export type { ResizeHandle } from './shape-layer';
 
 export interface ShapePointerEvent {
    id: string;
@@ -44,6 +36,12 @@ export interface ShapeEndpointEvent {
    event: PointerEvent;
 }
 
+/** Neighbouring elements of a layer, drawn in one `<svg>`. */
+interface ShapeChunk {
+   key: number;
+   shapes: readonly ShapeView[];
+}
+
 /**
  * SVG layer that draws the free-form canvas elements (shapes, lines/arrows,
  * freehand strokes, text) and, for the selected element, its selection outline
@@ -60,11 +58,12 @@ export interface ShapeEndpointEvent {
    host: {
       '[style.z-index]': "layer$() === 'lines' ? 1000 : layer$() === 'content' ? (hostZ$() ?? 10) : null",
    },
-   imports: [AtPipe, HasPipe, ImageKindPipe, ImagePosterPipe, ImageUrlPipe, CallPipe, MediaVideoComponent, EmbedFrameComponent, EmbedUrlBarComponent],
+   imports: [HasPipe, ShapeChunkComponent],
+   providers: [{ provide: ShapeLayer, useExisting: CanvasShapesComponent }],
    templateUrl: './canvas-shapes.component.html',
    styleUrl: './canvas-shapes.component.scss',
 })
-export class CanvasShapesComponent {
+export class CanvasShapesComponent implements ShapeLayer {
    readonly shapes = input.required<ShapeView[]>();
    /**
     * Which elements this layer draws: frames sit below connectors, lines/arrows sit
@@ -93,26 +92,45 @@ export class CanvasShapesComponent {
       },
       { equal: sameItems }
    );
+   /** `visible$` in runs drawn (and repainted) separately; an unchanged run keeps its array. */
+   protected readonly chunks$ = computed<readonly ShapeChunk[]>(() => {
+      const chunkOf = this.canvasView.shapeChunks$();
+      const last = new Map(this.lastChunks.map((c) => [c.key, c] as const));
+      const byKey = new Map<number, ShapeView[]>();
+      for (const s of this.visible$()) {
+         // Anything unknown (the in-progress draft) is newest, so it goes in the top run.
+         const key = chunkOf.get(s.id) ?? Infinity;
+         const list = byKey.get(key);
+         if (list) list.push(s);
+         else byKey.set(key, [s]);
+      }
+      this.lastChunks = [...byKey]
+         .sort(([a], [b]) => a - b)
+         .map(([key, shapes]) => {
+            const was = last.get(key);
+            return was && sameItems(was.shapes, shapes) ? was : { key, shapes };
+         });
+      return this.lastChunks;
+   });
+   private lastChunks: readonly ShapeChunk[] = [];
+
    readonly svgOffset$ = input.required<number>({ alias: 'svgOffset' });
    readonly dragging$ = input<boolean>(false, { alias: 'dragging' });
    readonly interactive$ = input<boolean>(true, { alias: 'interactive' });
+   readonly passive$ = computed(() => this.dragging$() || !this.interactive$());
    /** Id of the text element being edited inline, so its SVG text + selection box are hidden (the textarea owns it). */
    readonly editingId$ = input<string | null>(null, { alias: 'editingId' });
 
    /** World-space bounding box of a shape/table being hovered as a binding target. */
    readonly bindHighlight$ = input<readonly { x: number; y: number; width: number; height: number }[]>([], { alias: 'bindHighlight' });
 
-   protected readonly images = inject(ElementImagesService);
+   private readonly canvasView = inject(CanvasViewService);
    private readonly codeActions = inject(CodeActionsService);
-   private readonly grids = inject(GridTableService);
-   protected readonly content = inject(CanvasContent);
-   protected readonly embeds = inject(EmbedFramesService);
+   private readonly content = inject(CanvasContent);
    private readonly frameScroll = inject(FrameScrollService);
    private readonly corners = inject(CornerRadiusService);
    private readonly hostRef = inject<ElementRef<HTMLElement>>(ElementRef);
    private readonly viewport = inject(EditorViewportService, { optional: true });
-   /** Shift for an item held by a scrollable frame (its frame's scroll). */
-   protected readonly scrollTransformOf$ = this.frameScroll.transformOf$;
    protected readonly scrollBars$ = this.frameScroll.bars$;
    protected readonly paddingHandles$ = computed(() => {
       const h = this.frameScroll.paddingHandles$();
@@ -184,20 +202,6 @@ export class CanvasShapesComponent {
       return { d, width: Math.max(1, fontSize / 12) };
    }
 
-   /** The picture under the pointer (GIFs set to play on hover animate while hovered). */
-   protected readonly hoveredId = signal<string | null>(null);
-   /** The picture being cropped inline (the crop overlay draws it instead). */
-   protected readonly croppingId$ = inject(MediaActionsService).croppingId;
-
-   /** A live frame's address was typed in: save it (the page loads from the new value). */
-
-   protected commitEmbedUrl(id: string, url: string): void {
-      void this.content.updateElement(id, { text: url });
-   }
-
-   protected readonly frameTitleW = FRAME_TITLE_W;
-   protected readonly frameTitleH = FRAME_TITLE_H;
-
    readonly elementPointerDown = output<ShapePointerEvent>();
    readonly resizeDown = output<ResizeDownEvent>();
    readonly rotateDown = output<ShapePointerEvent>();
@@ -205,132 +209,7 @@ export class CanvasShapesComponent {
    readonly bendDown = output<ShapeBendEvent>();
    readonly bendReset = output<string>();
 
-   /**
-    * What an image element draws: the file, except a GIF stays on its first frame
-    * until its playback says go (auto = always; hover = while hovered; click = while
-    * selected, the canvas stand-in for a click).
-    */
-   /** Picture to show: a GIF plays (or shows its first frame) by its playback setting. */
-   protected readonly pictureSrc$ = computed(() => {
-      const hovered = this.hoveredId();
-      return (
-         id: string,
-         img: ImageView,
-         selected: boolean,
-         kind: MediaKind | null,
-         url: string | null,
-         poster: string | null
-      ): string | null => {
-         if (kind !== 'gif') return url;
-         const playback = img.playback ?? 'click';
-         const playing = playback === 'auto' || (playback === 'hover' ? hovered === id : selected);
-         return playing ? url : poster;
-      };
-   });
-
-   /** SVG marker url for an arrowhead type, or null for 'none'. */
-   protected markerUrl(type: ArrowheadType): string | null {
-      return type === 'none' ? null : `url(#dd-ah-${type})`;
-   }
-
-   /** Drag a split diff's middle rule: sets the left side's share of the card's width. */
-   protected onDiffDivider(id: string, event: PointerEvent): void {
-      if (event.button !== 0) {
-         return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      const el = this.content.elements().find((e) => e.id === id);
-      const ctm = (event.target as SVGGraphicsElement).getScreenCTM()?.inverse();
-      if (!el || !ctm || !this.content.canEdit$()) {
-         return;
-      }
-      const start = el.diffSplit;
-      let split = start;
-      const move = (e: PointerEvent): void => {
-         const x = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm).x;
-         split = Math.round(Math.min(0.85, Math.max(0.15, (x - el.x) / el.width)) * 1000) / 1000;
-         this.content.patchElementLocal(id, { diffSplit: split });
-      };
-      const up = (): void => {
-         window.removeEventListener('pointermove', move);
-         window.removeEventListener('pointerup', up);
-         window.removeEventListener('pointercancel', up);
-         if (split !== start && split != null) {
-            void this.content.updateElement(id, { diffSplit: split });
-         }
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
-      // Without this a cancelled pointer left the move listener attached (PR-18).
-      window.addEventListener('pointercancel', up);
-   }
-
-   /** A control dot on a code block's title bar. */
-   protected onDot(action: CodeDotAction, id: string, event: PointerEvent): void {
-      if (event.button !== 0) {
-         return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      if (!this.content.canEdit$()) {
-         return;
-      }
-      switch (action) {
-         case 'delete':
-            void this.content.deleteElement(id);
-            break;
-         case 'collapse':
-            void this.codeActions.toggleCollapsed(id);
-            break;
-         case 'fit':
-            void this.codeActions.fitToContent([id]);
-            break;
-      }
-   }
-
-   /** World box of the selected cell block, when it belongs to this (selected) grid. */
-   /** The selected cell range of a grid table, in its own coordinates (null when none). */
-   protected readonly cellRangeRect$ = computed(() => {
-      const r = this.grids.range();
-      const interactive = this.interactive$();
-      return (id: string, g: GridTableView): { x: number; y: number; width: number; height: number } | null => {
-         if (!r || r.id !== id || !interactive) {
-            return null;
-         }
-         const x0 = g.colEdges[r.c0];
-         const x1 = g.colEdges[r.c1 + 1];
-         const y0 = g.rowEdges[r.r0];
-         const y1 = g.rowEdges[r.r1 + 1];
-         if (x1 === undefined || y1 === undefined) {
-            return null;
-         }
-         return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-      };
-   });
-
-   protected onGridBorder(id: string, axis: 'col' | 'row', index: number, event: PointerEvent): void {
-      if (event.button !== 0) {
-         return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      this.grids.beginBorderDrag(id, axis, index, event);
-   }
-
-   protected onGridBorderFit(id: string, axis: 'col' | 'row', index: number, event: MouseEvent): void {
-      event.stopPropagation();
-      event.preventDefault();
-      this.grids.autoFit(id, axis, index);
-   }
-
-   protected onGridFitAll(id: string, event: MouseEvent): void {
-      event.stopPropagation();
-      event.preventDefault();
-      this.grids.autoFitAll(id);
-   }
-
-   protected onBody(id: string, event: PointerEvent): void {
+   onBody(id: string, event: PointerEvent): void {
       if (event.button !== 0) {
          return;
       }
@@ -358,38 +237,33 @@ export class CanvasShapesComponent {
       return this.frameScroll.clippedAt(id, { x: pt.x - off, y: pt.y - off });
    }
 
-   /** Length of a side's grab strip: the side minus room for the corner handles. */
-   protected edgeLen(side: number): number {
-      return Math.max(0, side - 12);
-   }
-
-   protected onResize(id: string, handle: ResizeHandle, event: PointerEvent): void {
+   onResize(id: string, handle: ResizeHandle, event: PointerEvent): void {
       event.stopPropagation();
       event.preventDefault();
       this.frameScroll.pin();
       this.resizeDown.emit({ id, handle, event });
    }
 
-   protected onRotate(id: string, event: PointerEvent): void {
+   onRotate(id: string, event: PointerEvent): void {
       event.stopPropagation();
       event.preventDefault();
       this.rotateDown.emit({ id, event });
    }
 
-   protected onBend(id: string, event: PointerEvent, segment?: number): void {
+   onBend(id: string, event: PointerEvent, segment?: number): void {
       event.stopPropagation();
       event.preventDefault();
       this.bendDown.emit({ id, event, segment });
    }
 
    /** Double-click an elbow handle: drop the hand-placed bends. */
-   protected onBendReset(id: string, event: MouseEvent): void {
+   onBendReset(id: string, event: MouseEvent): void {
       event.stopPropagation();
       event.preventDefault();
       this.bendReset.emit(id);
    }
 
-   protected onEndpoint(id: string, which: 'start' | 'end', event: PointerEvent): void {
+   onEndpoint(id: string, which: 'start' | 'end', event: PointerEvent): void {
       event.stopPropagation();
       event.preventDefault();
       this.endpointDown.emit({ id, which, event });

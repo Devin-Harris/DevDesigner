@@ -86,6 +86,7 @@ export class EditorBridgeService {
       // Expose Export/Share to the global top bar while this editor is mounted.
       this.editorActions.register({
          share: () => void this.openShare(),
+         versions: () => void this.openVersions(),
          exportSql: () => void this.exporter.openSqlExport(),
          exportImage: (format) => void this.exporter.onExportImage(format),
          exportFramesPdf: () => void this.exporter.exportAllFramesPdf(),
@@ -102,7 +103,7 @@ export class EditorBridgeService {
          exportFrame: (id, format) => this.exporter.exportOneFrame(id, format),
          presentDeck: (name) => this.deckFocus.presentDeck(name),
          followPresenter: (id) => void this.slideshow.followPresenter(id),
-         newDeck: () => this.tools.onToolChange('slide'),
+         newDeck: () => void this.deckFocus.startDeck(),
          setTool: (tool) => this.tools.onToolChange(tool as EditorTool),
          resetView: () => this.viewport.resetView(),
          setHome: () => this.viewport.setHome(),
@@ -113,8 +114,7 @@ export class EditorBridgeService {
       });
       // The app chrome (top bar, Presentations menu, palette) reads this editor's state.
       this.editorActions.registerState({
-         canExportSql: this.canExportSql$,
-         hasTableSelection: this.hasTableSelection$,
+         hasTables: computed(() => this.store.tables().length > 0),
          hasSelection: this.hasSelection$,
          presentationName: this.store.presentation,
          hasPlainFrames: this.hasPlainFrames$,
@@ -130,6 +130,19 @@ export class EditorBridgeService {
          canRedo: this.store.canRedo,
       });
       this.destroyRef.onDestroy(() => this.editorActions.clear());
+   }
+
+   /** Version history (loaded on first use). */
+   private async openVersions(): Promise<void> {
+      const projectId = this.store.projectId();
+      if (!projectId || !this.store.canEdit() || isSandboxId(projectId)) return;
+      const { VersionHistoryDialogComponent } = await import('./features/versions/version-history-dialog.component');
+      this.dialog.open(VersionHistoryDialogComponent, {
+         width: '1080px',
+         maxWidth: '96vw',
+         autoFocus: false,
+         panelClass: 'dd-versions-dialog',
+      });
    }
 
    /** Open the owner share dialog (create/list/revoke VIEW/EDIT links). */
@@ -211,17 +224,6 @@ export class EditorBridgeService {
             presenter: p ? { id: p.id, name: p.name, color: p.color } : null,
          };
       });
-   });
-
-   private readonly hasTableSelection$ = computed(() => this.store.selectedTableIds().length > 0);
-
-   /** SQL needs unique table names within the exported scope (selection or whole diagram). */
-   private readonly canExportSql$ = computed(() => {
-      const selected = this.store.selectedTableIds();
-      const tables = this.store.tables();
-      const scope = selected.length ? tables.filter((t) => selected.includes(t.id)) : tables;
-      const names = scope.map((t) => t.name.trim().toLowerCase());
-      return new Set(names).size === names.length;
    });
 
    /** The export menu offers plain frames apart from the selected presentation's slides. */

@@ -1,12 +1,26 @@
 import type { ShapePointerEvent } from '../../canvas/components/canvas-shapes/canvas-shapes.component';
 import { EditorToolService } from '../../../services/editor-tool.service';
+import { EditorViewportService } from '../../../services/editor-viewport.service';
 import { PointerGestureService } from '../../../services/pointer-gesture.service';
 import { DeckFocusService } from './deck-focus.service';
 import { computed, inject, Injectable, linkedSignal } from '@angular/core';
 import { layoutNameOf } from '@devdesigner/shared';
 import { ProjectStore } from '../../../state/project/project.store';
 import type { Box } from '../../../models/geometry.model';
-import { PANEL_FOLDED_W, PANEL_GAP, PANEL_LIST_W, PANEL_MIN_H, PANEL_MIN_PAD_PX, PANEL_PAD, PANEL_RADIUS, PANEL_SETTINGS_W } from '../../../shared/constants/slide-panels.constants';
+import {
+   PANEL_FOLDED_W,
+   PANEL_GAP,
+   PANEL_LIST_W,
+   PANEL_MIN_H,
+   PANEL_MIN_PAD_PX,
+   PANEL_PAD,
+   PANEL_RADIUS,
+   PANEL_SETTINGS_W,
+} from '../../../shared/constants/slide-panels.constants';
+/** A deck's panels are built when it comes this close to the screen, and dropped this far away (px). */
+const MOUNT_PX = 300;
+const KEEP_PX = 2000;
+
 /** What the deck panels reach in sibling sub-features; the editor entry wires it with `connect`. */
 export interface DeckPanelsHost {
    readonly elementGestures: { onElementPointerDown(payload: ShapePointerEvent): void };
@@ -18,6 +32,7 @@ export class DeckPanelsService {
    private readonly store = inject(ProjectStore);
    private readonly deckFocus = inject(DeckFocusService);
    private readonly tools = inject(EditorToolService);
+   private readonly viewport = inject(EditorViewportService);
    private host!: DeckPanelsHost;
 
    connect(host: DeckPanelsHost): void {
@@ -127,6 +142,35 @@ export class DeckPanelsService {
             },
          ];
       });
+   });
+
+   /**
+    * The decks whose list and settings are on the page: those on screen or close to it, none in
+    * focus mode (its docks replace them). A long deck's panels hold thousands of nodes, which the
+    * browser would carry along in every frame. Kept for a while longer once mounted, so panning
+    * back and forth past the edge does not build them over and over.
+    */
+   readonly mountedDecks$ = linkedSignal<
+      { sets: { name: string; box: DOMRectReadOnly }[]; focused: boolean; width: number; height: number },
+      ReadonlySet<string>
+   >({
+      source: () => ({
+         sets: this.slideSets$().map(({ name, outline: o }) => ({
+            name,
+            box: new DOMRectReadOnly(o.left, o.top, o.width, o.height),
+         })),
+         focused: !!this.deckFocus.focusedDeck$(),
+         ...this.viewport.canvasSize(),
+      }),
+      computation: ({ sets, focused, width, height }, previous) => {
+         const was = previous?.value ?? new Set<string>();
+         const near = sets.filter(({ name, box }) => {
+            const room = was.has(name) ? KEEP_PX : MOUNT_PX;
+            return box.right > -room && box.left < width + room && box.bottom > -room && box.top < height + room;
+         });
+         const next = new Set(focused ? [] : near.map((s) => s.name));
+         return next.size === was.size && [...next].every((n) => was.has(n)) ? was : next;
+      },
    });
 
    /**

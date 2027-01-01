@@ -1,0 +1,120 @@
+<div class="head">
+   <h2 mat-dialog-title class="title">Version history</h2>
+   <dd-icon
+      name="info"
+      class="info"
+      tabindex="0"
+      aria-label="About versions"
+      matTooltip="Recorded when you open a project, when work pauses and every ten minutes while it goes on. Older ones are thinned out; versions you name stay."
+   />
+   <button class="icon-btn close" type="button" aria-label="Close" mat-dialog-close>
+      <dd-icon name="close" />
+   </button>
+</div>
+
+<div class="panes">
+   <div class="list" role="listbox" aria-label="Versions">
+      <button
+         class="row"
+         type="button"
+         role="option"
+         [class.on]="pickedId$() === now"
+         [attr.aria-selected]="pickedId$() === now"
+         [attr.data-version]="now"
+         (click)="pick(now)"
+         (keydown)="onListKey($event)"
+      >
+         <span class="name">Now</span>
+         <span class="detail">{{ nowContents$() }}</span>
+      </button>
+      @for (day of days$(); track day.label) {
+         <div class="day">{{ day.label }}</div>
+         @for (row of day.rows; track row.version.id) {
+            <button
+               class="row"
+               type="button"
+               role="option"
+               [class.on]="pickedId$() === row.version.id"
+               [class.named]="row.version.name"
+               [attr.aria-selected]="pickedId$() === row.version.id"
+               [attr.data-version]="row.version.id"
+               (click)="pick(row.version.id)"
+               (keydown)="onListKey($event)"
+            >
+               <span class="name">{{ row.title }}</span>
+               <span class="detail" [title]="row.detail">{{ row.detail }}</span>
+            </button>
+         }
+      } @empty {
+         <p class="state">{{ error$() ?? (loading$() ? 'Loading…' : 'No earlier versions yet.') }}</p>
+      }
+   </div>
+
+   <section class="look" aria-label="Preview">
+      <div class="bar">
+         @if (naming$()) {
+            <form class="name-form" [formGroup]="nameForm" (ngSubmit)="saveName()">
+               <dd-input class="name-input" placeholder="Name this version" formControlName="name" />
+               <button class="btn" type="button" (click)="naming$.set(false)">Cancel</button>
+               <button class="btn primary" type="submit" [disabled]="nameForm.invalid || busy$()">Keep</button>
+            </form>
+         } @else {
+            <h3 class="picked">{{ pickedTitle$() }}</h3>
+            @if (picked$(); as version) {
+               @if (isOwner$()) {
+                  <button
+                     class="icon-btn danger"
+                     type="button"
+                     aria-label="Delete this version"
+                     matTooltip="Delete this version"
+                     [disabled]="busy$()"
+                     (click)="remove(version)"
+                  >
+                     <dd-icon name="delete" />
+                  </button>
+               }
+               @if (version.name) {
+                  <button
+                     class="btn ghost"
+                     type="button"
+                     matTooltip="Without a name it is thinned out with age, like the others"
+                     [disabled]="busy$()"
+                     (click)="unname(version)"
+                  >
+                     Remove name
+                  </button>
+               } @else {
+                  <button
+                     class="btn ghost"
+                     type="button"
+                     matTooltip="Named versions are kept until you delete them"
+                     [disabled]="busy$()"
+                     (click)="startNaming()"
+                  >
+                     Name
+                  </button>
+               }
+               <button class="btn" type="button" [disabled]="busy$()" (click)="openAsProject(version)">
+                  Open as new project
+               </button>
+               <button class="btn primary" type="button" [disabled]="busy$()" (click)="restore(version)">
+                  <dd-icon name="history" />Restore
+               </button>
+            } @else {
+               <button class="btn" type="button" [disabled]="busy$() || !!error$()" (click)="startNaming()">
+                  Name this version
+               </button>
+            }
+         }
+      </div>
+      <div class="pages">
+         @if (schema$(); as schema) {
+            <dd-version-pages [schema]="schema" />
+         } @else if (pickError$()) {
+            <p class="state">Could not load this version.</p>
+         } @else {
+            <div class="state"><mat-spinner diameter="28" /></div>
+         }
+      </div>
+   </section>
+</div>

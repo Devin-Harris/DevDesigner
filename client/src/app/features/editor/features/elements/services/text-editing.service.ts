@@ -1,8 +1,8 @@
 import { DEFAULT_FONT_SIZE } from '../../../helpers/render/text-layout';
-import { applySplitDiffInput } from '../helpers/split-diff-input';
+import { applySplitDiffInput, copyWithoutSpacers } from '../helpers/split-diff-input';
 import { codeEditKey } from '../helpers/auto-pair.helper';
-import { DIFF_SPACER, diffEditValue, stripDiffSpacers } from '../../../helpers/code-diff-edit.helper';
-import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { diffEditValue, stripDiffSpacers } from '../../../helpers/code-diff-edit.helper';
+import { DestroyRef, Injectable, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 import {
    type CanvasElementModel,
    type CodeLanguage,
@@ -45,6 +45,7 @@ import { CanvasViewService } from '../../../services/canvas-view.service';
 import type { TextEditingHost } from './text-editing.helpers';
 import { RichTextRender } from './rich-text-render';
 import { RichTextInput } from './rich-text-input';
+import { PlaceholderTyping } from './placeholder-typing';
 
 /**
  * Inline editing of text, code and diff panes on the canvas: the editor overlay's geometry, the
@@ -59,6 +60,8 @@ export class TextEditingService {
    private readonly richTextRender = new RichTextRender(this);
 
    private readonly destroyRef = inject(DestroyRef);
+   /** Typing through a slide's placeholders. */
+   readonly placeholders = new PlaceholderTyping(this, inject(Injector));
    readonly store = inject(ProjectStore);
    private readonly codeActions = inject(CodeActionsService);
    readonly canvasView = inject(CanvasViewService);
@@ -171,7 +174,8 @@ export class TextEditingService {
             el.type === 'frame' ||
             el.type === 'rectangle' ||
             el.type === 'ellipse' ||
-            el.type === 'diamond' || el.type === 'triangle' ||
+            el.type === 'diamond' ||
+            el.type === 'triangle' ||
             el.type === 'arrow' ||
             el.type === 'line');
       if (!el || !editable) {
@@ -472,16 +476,7 @@ export class TextEditingService {
    onCodeClipboard(event: ClipboardEvent): void {
       const area = event.target as HTMLTextAreaElement;
       this.cursors.get(area)?.handleClipboard(event);
-      // A split diff's pane holds invisible spacer lines: never let them reach the clipboard.
-      if (event.defaultPrevented || event.type === 'paste' || !event.clipboardData) return;
-      const picked = area.value.slice(area.selectionStart, area.selectionEnd);
-      if (!picked.includes(DIFF_SPACER)) return;
-      event.preventDefault();
-      event.clipboardData.setData('text/plain', stripDiffSpacers(picked));
-      if (event.type === 'cut') {
-         area.setRangeText('', area.selectionStart, area.selectionEnd, 'start');
-         area.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteByCut' }));
-      }
+      copyWithoutSpacers(event, area);
    }
 
    /** The box a text element takes for `value`: always hugging its content, never wrapped. */

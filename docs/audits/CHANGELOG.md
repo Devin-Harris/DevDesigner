@@ -760,3 +760,61 @@ Numbers and checks are in [09-desktop-and-canvas-performance.md](09-desktop-and-
 - **Sharing a synced project from the desktop app** opens the project on its server in the browser, with the share dialog open (`?share=1`). The app syncs with an API token, and the server refuses to manage share links with one (RS1.4), so it can't be done inside the app. Projects that are only on this computer show no Share button.
   - The app only knows the server's API address. Where the web app has an address of its own, the API server now sends `/projects/<id>` on to `PUBLIC_APP_URL` (`app-page-redirect.ts`). This also fixes the "open on server" link. The server has to be deployed for both.
 - **View-only links show no editing controls** (`store.viewOnly`). Viewers keep Select, Hand, Laser, zoom, minimap, presenting, export, copying code, and a table's indexes, SQL and details. A "View only" label replaces undo and redo.
+
+---
+
+## Polish pass: performance, presentations, accounts, projects (2026-12-31)
+
+**Commits:** `git log d84692e..` on `polish/perf-and-slides`
+
+Frame rates below were measured with the CPU slowed 4x, on large test projects made of one kind of item each.
+
+### Canvas
+- **Elements are separate components**, drawn in runs of about 64 per `<svg>`, so a change repaints one run instead of everything. Dragging with everything in view: shapes 19 to 57 fps, text 25 to 60, grid tables 21 to 50, code 15 to 41.
+- **Culling goes by drawing cost** (`totalDrawCost`), not by the number of items. Projects of code blocks and grid tables now skip what is off screen too.
+- **Light table rows.** Buttons, menus and handles exist only on the table being worked on. Zoomed out, a table is two blocks of text and its key marks.
+- **Panning and zooming move one compositor layer**, except in very crowded views, where that is slower.
+- **Large schemas** (whole project in view): panning 6 to 60 fps, dragging a table 7 to 60, zooming 8 to 26.
+- **Slower:** zooming a canvas full of code blocks went from 51 to 44 fps.
+- **Below 30% zoom** pressing a table takes hold of the table, not of a cell.
+- **Zooming goes down to 10%**, like "Zoom to fit" already did.
+
+### Presentations
+- **Editing:** side panels, layout thumbnails and stacking no longer redo their work on every frame of a drag (slow frames in one drag: 59 to 2). A deck's panels are on the page only near the screen.
+- **Presenting:** the first slide shows after about 0.5 s (was 1.8 s, and 3.7 s for a deck of 87 slides); the rest is drawn in the background, nearest first. The next morph is built while the slide rests.
+- **Presenter window** (P) with notes, timer and next slide; B / W blank the screen; a number and Enter goes to that slide; F toggles full screen; touch screens can swipe.
+- **Focus mode:** scrolling zooms out to the area around the slide, and a trackpad, Shift + scroll, the middle button, Space or the Hand move around it, all without Ctrl and also from beside the slide. "Back to slide" undoes it. The canvas itself stays locked.
+- **Quicker building:** new presentations land in free space and open in focus mode; one click types into an empty placeholder, and Tab goes to the next.
+
+### Editor
+- **Keys:** arrows move the selection (Shift: 10), Ctrl+D duplicates, Ctrl+X cuts, Ctrl+A selects all. A run of arrows is one undo step.
+- **Schema problems** are counted in the status bar, with a list that jumps to each.
+- **SQL import in the app** (menu, command palette, projects dialog, dropping a `.sql` file), and SQL export for MySQL, PostgreSQL and SQLite. The parser and the generator live in `shared/`.
+- **Phones and tablets:** two fingers zoom and move the view, and one finger moves it from empty canvas or anywhere in a view-only project (`TouchGesturesService`). Below 640px the bars are smaller, the minimap is hidden and the selected item's toolbar sits at the bottom.
+- **Floating toolbars** stay clear of the tool dock and the window's edges (`ddKeepOnScreen`).
+
+### Accounts and projects
+- **Password reset by email** (Resend or SMTP). The link works once, for an hour, and using it ends every session.
+- **Sign-in forms** are real forms with named fields, so browsers offer to save the password.
+- **Trash:** deleted projects can be restored for 30 days (`TRASH_DAYS`). Their share links stop at once.
+- **Version history** with a picture of each version; restoring one can be undone (`VERSION_HISTORY_DAYS`).
+
+### Server
+- **Dependencies:** advisories in ws, parse5, js-yaml, cross-spawn and hono patched.
+
+### Bugs fixed on the way
+- **Duplicate** on a project copied only its name; it now copies everything in it.
+- **Ctrl+K and ?** no longer open behind a dialog.
+- **Holding Space and dragging from an item** moves the view; it used to move the item.
+- **Tables on slides** no longer count in the schema check or the SQL export.
+- **Relationships that cover a primary key of several columns** are exported as one foreign key.
+
+### Behavior changes to know
+- **"Forgot password?" shows only when the server can send mail:** `RESEND_API_KEY` or `SMTP_URL`, plus `MAIL_FROM`.
+- **Pictures and videos of projects in the trash** still count toward the owner's storage.
+
+### Not done
+- **PostgreSQL for the server** was built (`26bcd22`) and taken out again on request: the server stays on SQLite for now. Reverting the revert brings it back, with its guide for Railway and HeidiSQL.
+- The presenter window has not been tried in the desktop app.
+- Ctrl+X cuts elements, not tables or diagrams.
+- 12 moderate npm advisories are left; they need major upgrades.

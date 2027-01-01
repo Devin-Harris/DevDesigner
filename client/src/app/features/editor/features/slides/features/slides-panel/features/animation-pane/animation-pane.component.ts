@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, output, signal } from '@angular/core';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   ElementRef,
+   computed,
+   inject,
+   input,
+   output,
+   signal,
+   type Signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
    DIRECTIONAL_EFFECTS,
@@ -29,6 +39,7 @@ import {
    SelectComponent,
    type SelectOption,
 } from '../../../../../../../../shared/ui/components/select/select.component';
+import { SettledService } from '../../../../../../services/settled.service';
 import { ProjectStore } from '../../../../../../state/project/project.store';
 import { contentForFrame } from '../../../../../../helpers/frame-contents.helper';
 import { slideAnimationSource } from '../../../../helpers/animation-source.helper';
@@ -93,7 +104,16 @@ const EFFECT_NAMES: Record<SlideAnimationKind, Record<SlideAnimationEffect, stri
       morph: 'Hide diff',
       draw: 'Undraw',
    },
-   emphasis: { appear: 'Appear', fade: 'Fade', fly: 'Fly', wipe: 'Wipe', zoom: 'Zoom', pulse: 'Pulse', morph: 'Morph', draw: 'Draw' },
+   emphasis: {
+      appear: 'Appear',
+      fade: 'Fade',
+      fly: 'Fly',
+      wipe: 'Wipe',
+      zoom: 'Zoom',
+      pulse: 'Pulse',
+      morph: 'Morph',
+      draw: 'Draw',
+   },
 };
 
 const TYPE_NAMES: Record<string, string> = {
@@ -169,6 +189,9 @@ export class AnimationPaneComponent {
    readonly openRefine = output<void>();
 
    private readonly store = inject(ProjectStore);
+   private readonly settledWork = inject(SettledService);
+   /** What the pane lists is worked out again once a drag ends, not on each frame of it. */
+   private readonly settled = <T>(work: () => T): Signal<T> => this.settledWork.settled(work);
    private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
    protected readonly canEdit$ = this.store.canEdit;
@@ -187,7 +210,7 @@ export class AnimationPaneComponent {
    // ---- what is on the slide ----
 
    /** What the slide owns (its objects plus their sequence parts); free canvas content never animates with it. */
-   private readonly content = computed(() => {
+   private readonly content = this.settled(() => {
       const id = this.slide().id;
       const c = contentForFrame(
          id,
@@ -209,7 +232,7 @@ export class AnimationPaneComponent {
    });
 
    /** The slide's objects as the animation logic reads them (pieces and automatic animations). */
-   private readonly source = computed<AnimationSource>(() =>
+   private readonly source = this.settled<AnimationSource>(() =>
       slideAnimationSource(this.slide(), {
          elements: this.store.elements(),
          diagrams: this.store.sequenceDiagrams(),
@@ -255,7 +278,7 @@ export class AnimationPaneComponent {
     * The slide's animations in play order (derived from old build steps until first
     * edited), followed by the automatic ones (code diffs, sequence messages).
     */
-   private readonly list = computed<SlideAnimation[]>(() =>
+   private readonly list = this.settled<SlideAnimation[]>(() =>
       slideAnimations(
          this.slide().slide,
          this.store.elements().filter((e) => e.slideId === this.slide().id && e.type !== 'frame'),
@@ -352,7 +375,12 @@ export class AnimationPaneComponent {
       const skip = new Set(a.stagger?.skip ?? []);
       return (this.parts().get(a.target) ?? [])
          .filter((p) => !skip.has(p))
-         .map((part, i) => ({ part, label: this.pieceLabel(a.target, part), first: i === 0, joined: joined.has(part) }));
+         .map((part, i) => ({
+            part,
+            label: this.pieceLabel(a.target, part),
+            first: i === 0,
+            joined: joined.has(part),
+         }));
    });
 
    /** The open card can go back to its object's automatic animation (and is not already it). */
@@ -493,7 +521,11 @@ export class AnimationPaneComponent {
       const auto = this.autoDefaults().get(target);
       if (!auto) return;
       const kept = this.list().filter(
-         (a) => !(a.target === target && (isDiffAnimation(a) || !!a.stagger || (!!a.part && !isDiffAnimation(a)) || a.id === auto.id))
+         (a) =>
+            !(
+               a.target === target &&
+               (isDiffAnimation(a) || !!a.stagger || (!!a.part && !isDiffAnimation(a)) || a.id === auto.id)
+            )
       );
       this.selectedId_.set(auto.id);
       void this.commit(
@@ -608,7 +640,11 @@ export class AnimationPaneComponent {
             : [];
       await this.store.batchHistory(async () => {
          await this.store.updateElement(frame.id, {
-            slide: { ...frame.slide!, animations: cleaned, animationsOff: animationsOff?.length ? animationsOff : undefined },
+            slide: {
+               ...frame.slide!,
+               animations: cleaned,
+               animationsOff: animationsOff?.length ? animationsOff : undefined,
+            },
          });
          for (const e of legacy) {
             await this.store.updateElement(e.id, { step: null });

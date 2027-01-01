@@ -77,6 +77,8 @@ export const ANALYTICS_EVENTS = {
   'auth.logout': { props: {} },
   'auth.logout_all': { props: {} },
   'auth.password_changed': { props: {} },
+  /** A "forgot password" link was mailed / used. */
+  'auth.password_reset': { props: { stage: oneOf(['asked', 'done']) } },
   'auth.account_deleted': { props: {} },
   'guest.claimed': { props: { count: num() } },
 
@@ -84,6 +86,8 @@ export const ANALYTICS_EVENTS = {
   'project.created': { props: { type: oneOf(PROJECT_TYPE) } },
   'project.duplicated': { props: { type: oneOf(PROJECT_TYPE) } },
   'project.deleted': { props: {} },
+  /** Taken back out of the trash / put back to an older version. */
+  'project.restored': { props: { from: oneOf(['trash', 'version']) } },
   'project.archived': { props: { archived: bool } },
   /** GET /projects/:id with a 200 (not 304), once per actor and project per 30 min. */
   'project.opened': { props: { access: oneOf(ACCESS) } },

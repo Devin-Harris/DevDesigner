@@ -1,6 +1,7 @@
 import {
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   Index,
   PrimaryGeneratedColumn,
@@ -100,4 +101,8 @@ export class Project {
 
   @UpdateDateColumn()
   updatedAt!: Date;
+
+  /** In the trash since then (TrashService). TypeORM leaves such rows out of ordinary queries. */
+  @DeleteDateColumn({ type: 'datetime', nullable: true })
+  deletedAt!: Date | null;
 }

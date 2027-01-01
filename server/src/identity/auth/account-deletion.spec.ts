@@ -16,7 +16,7 @@ describe('account deletion listeners', () => {
       }),
     };
     await ProjectsService.prototype.removeAllOwnedBy.call(fake as unknown as ProjectsService, { userId: 'u1' });
-    expect(fake.projects.find).toHaveBeenCalledWith({ where: { ownerId: 'u1' }, select: { id: true } });
+    expect(fake.projects.find).toHaveBeenCalledWith({ where: { ownerId: 'u1' }, select: { id: true }, withDeleted: true });
     expect(removed).toEqual(['p1', 'p2']);
   });
 

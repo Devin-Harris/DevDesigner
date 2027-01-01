@@ -64,6 +64,16 @@
    left: 0;
    top: 0;
    transform-origin: 0 0;
+
+   &.moving {
+      will-change: transform;
+   }
+}
+
+.drag-shield {
+   position: absolute;
+   inset: 0;
+   cursor: move;
 }
 
 // A slide zoomed out inside its block: sized to the block (the frame's spot), above the
@@ -1157,4 +1167,24 @@
 }
 .anim-preview {
    width: min(100cqw, calc((100cqh - 40px) * 16 / 9));
+}
+
+@media (max-width: 640px) {
+   // One row at the bottom, scrolled sideways, wherever the selected item is.
+   .context-bar {
+      inset: auto 8px 60px !important;
+      max-width: none;
+      transform: none !important;
+      overflow-x: auto;
+      scrollbar-width: none;
+   }
+
+   .side-panel {
+      top: auto;
+      left: 8px;
+      right: 8px;
+      bottom: 60px;
+      width: auto;
+      height: 45%;
+   }
 }

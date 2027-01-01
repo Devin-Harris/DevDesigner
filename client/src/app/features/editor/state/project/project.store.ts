@@ -10,6 +10,7 @@ import { withProjectSequenceRowsMethods } from './features/project-sequence-rows
 import { withProjectSequenceMethods } from './features/project-sequence-methods.feature';
 import { withProjectLoadMethods } from './features/project-load-methods.feature';
 import { withProjectImportMethods } from './features/project-import-methods.feature';
+import { withProjectVersionMethods } from './features/project-version-methods.feature';
 
 export { elementToCreateDto } from './helpers/element-dto.helper';
 export type {
@@ -42,5 +43,6 @@ export const ProjectStore = signalStore(
    withProjectSequenceRowsMethods(),
    withProjectSequenceMethods(),
    withProjectLoadMethods(),
-   withProjectImportMethods()
+   withProjectImportMethods(),
+   withProjectVersionMethods()
 );

@@ -41,7 +41,7 @@ export async function writeImages(
       data: img.stored ? null : img.data,
       location: img.stored ? ('media' as const) : ('db' as const),
       sha256: img.sha256,
-      byteSize: img.data.length,
+      byteSize: img.byteSize ?? img.data.length,
     })),
   );
   const embedded = new Set(imported.map((i) => i.id));

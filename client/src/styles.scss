@@ -150,6 +150,15 @@ html.dark {
    --dd-chart-1: #3987e5;
    --dd-chart-2: #d95926;
    --dd-chart-3: #199e70;
+
+   // Material's toast takes the opposite theme's colors: a bright box over a dark canvas.
+   --mat-snack-bar-container-color: var(--dd-surface-2);
+   --mat-snack-bar-supporting-text-color: var(--dd-text);
+   --mat-snack-bar-button-color: var(--dd-primary);
+
+   .mat-mdc-snackbar-surface {
+      border: 1px solid var(--dd-border-strong);
+   }
 }
 
 /* Fixed palette: the same in light and dark themes. Component styles use these (or the

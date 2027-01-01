@@ -1,0 +1,22 @@
+<button
+   class="chip"
+   type="button"
+   placement="above-start"
+   [attr.aria-label]="label$()"
+   [class.error]="hasErrors$()"
+   [ddPopoverTrigger]="list"
+   [matTooltip]="label$()"
+>
+   <dd-icon name="warning" />{{ issues$().length }}
+</button>
+<ng-template #list let-close>
+   <div class="dd-menu issues">
+      <div class="dd-menu-label">{{ label$() }}</div>
+      @for (issue of issues$(); track $index) {
+         <button class="dd-menu-item" type="button" (click)="reveal.emit(issue); close()">
+            <span class="mark" [class.error]="issue.severity === 'error'"></span>
+            <span class="text">{{ issue.message }}</span>
+         </button>
+      }
+   </div>
+</ng-template>

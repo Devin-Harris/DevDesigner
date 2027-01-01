@@ -1,16 +1,16 @@
 // Dialect-aware SQL generator. Pure and environment-agnostic so the server uses
 // it canonically for export and the client calls the exact same code for instant
 // previews (see BUILD_INSTRUCTIONS.md section 9). One implementation, no drift.
-//
-// Only MySQL is implemented today. The signature is designed so generatePostgres
-// / generateSQLite can be added behind the `dialect` switch.
+// What the databases disagree on (types, quoting, defaults) is in ./dialects.
 
 export * from './data-type';
+export * from './parse';
+export { isNumericType } from './dialects';
 
 import type { SqlDialect } from '../enums';
+import { DIALECTS, type Dialect } from './dialects';
 import type {
   ColumnModel,
-  DataType,
   RelationshipModel,
   SchemaModel,
   TableModel,
@@ -20,25 +20,15 @@ export interface GenerateSqlOptions {
   dialect: SqlDialect;
 }
 
-/** Dialect dispatch entry point. Only MySQL is wired today. */
-export function generateSql(schema: SchemaModel, options: GenerateSqlOptions): string {
-  switch (options.dialect) {
-    case 'mysql':
-      return generateMySQL(schema);
-    default:
-      throw new Error(`SQL dialect "${options.dialect}" is not supported yet.`);
-  }
-}
-
 // --- Internal shapes used only while generating ------------------------------
 
-/** A resolved foreign key: a column in one table pointing at a column in another. */
+/** A resolved foreign key: columns in one table pointing at as many in another. */
 interface ForeignKey {
   name: string;
   fkTableId: string;
-  fkColumnId: string;
+  fkColumnIds: string[];
   refTableId: string;
-  refColumnId: string;
+  refColumnIds: string[];
   onDelete?: string;
   onUpdate?: string;
 }
@@ -49,140 +39,23 @@ interface ColumnLocation {
   column: ColumnModel;
 }
 
-// --- Identifier + literal helpers --------------------------------------------
-
-/** Backtick-quote an identifier, escaping embedded backticks by doubling them. */
-function quoteIdent(name: string): string {
-  return '`' + name.replace(/`/g, '``') + '`';
-}
-
-/** Single-quote a string literal, escaping backslashes and single quotes. */
-function quoteString(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
-}
-
-// Defaults that must be emitted verbatim rather than quoted as strings.
-const RAW_DEFAULT_KEYWORDS = new Set([
-  'CURRENT_TIMESTAMP',
-  'CURRENT_TIMESTAMP()',
-  'NOW()',
-  'NULL',
-  'TRUE',
-  'FALSE',
-]);
-
-/**
- * Render a column default. Numeric literals and known SQL keywords are emitted
- * verbatim; everything else is treated as a string literal and quoted.
- */
-function renderDefault(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed === '') {
-    return quoteString('');
-  }
-  if (RAW_DEFAULT_KEYWORDS.has(trimmed.toUpperCase())) {
-    return trimmed.toUpperCase();
-  }
-  // Plain integer or decimal literal.
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-    return trimmed;
-  }
-  return quoteString(trimmed);
-}
-
-// --- Data type mapping -------------------------------------------------------
-
-/** Map a shared DataType onto its MySQL column type. */
-function mapDataType(dataType: DataType): string {
-  const name = (dataType.name ?? '').toUpperCase();
-  switch (name) {
-    case 'INT':
-    case 'BIGINT':
-    case 'TEXT':
-    case 'DATE':
-    case 'DATETIME':
-    case 'TIMESTAMP':
-    case 'FLOAT':
-    case 'JSON':
-      return name;
-    case 'BOOLEAN':
-      return 'TINYINT(1)';
-    case 'VARCHAR':
-      return `VARCHAR(${dataType.length ?? 255})`;
-    case 'DECIMAL': {
-      const [precision, scale] = dataType.args ?? [];
-      if (precision !== undefined && scale !== undefined) {
-        return `DECIMAL(${precision}, ${scale})`;
-      }
-      if (dataType.length !== undefined) {
-        return `DECIMAL(${dataType.length})`;
-      }
-      return 'DECIMAL(10, 0)';
-    }
-    case 'ENUM': {
-      const members = (dataType.args ?? []).map((member) => quoteString(member));
-      // An ENUM with no members is invalid MySQL; leave a hint rather than emit
-      // broken DDL the user cannot run.
-      return members.length ? `ENUM(${members.join(', ')})` : 'ENUM() /* TODO: add ENUM values */';
-    }
-    default: {
-      // Unknown type: pass the name through, applying a length if one was set.
-      const upper = name || 'VARCHAR';
-      return dataType.length !== undefined ? `${upper}(${dataType.length})` : upper;
-    }
-  }
-}
-
-/** Numeric types MySQL accepts the UNSIGNED modifier on. */
-const NUMERIC_TYPES = new Set(['INT', 'BIGINT', 'SMALLINT', 'TINYINT', 'MEDIUMINT', 'DECIMAL', 'FLOAT', 'DOUBLE']);
-
-/** True for a type name that can be UNSIGNED. */
-export function isNumericType(name: string | undefined): boolean {
-  return NUMERIC_TYPES.has((name ?? '').toUpperCase());
-}
-
-// --- Column + table rendering ------------------------------------------------
-
-/** Render a single column definition line (without trailing comma). */
-function renderColumn(column: ColumnModel): string {
-  const parts: string[] = [quoteIdent(column.name), mapDataType(column.dataType)];
-  if (column.isUnsigned && isNumericType(column.dataType.name)) {
-    parts.push('UNSIGNED');
-  }
-
-  // Primary-key columns are implicitly NOT NULL in MySQL; make it explicit.
-  const notNull = column.isPrimaryKey || !column.isNullable;
-  if (notNull) {
-    parts.push('NOT NULL');
-  }
-  if (column.isAutoIncrement) {
-    parts.push('AUTO_INCREMENT');
-  }
-  if (column.defaultValue !== undefined && column.defaultValue !== '') {
-    parts.push(`DEFAULT ${renderDefault(column.defaultValue)}`);
-  }
-  // A UNIQUE clause on a PK column is redundant with PRIMARY KEY, so skip it.
-  if (column.isUnique && !column.isPrimaryKey) {
-    parts.push('UNIQUE');
-  }
-  return parts.join(' ');
-}
+// --- Rendering ----------------------------------------------------------------
 
 /** Build a `CONSTRAINT ... FOREIGN KEY ...` clause body for a resolved FK. */
 function renderForeignKey(
+  d: Dialect,
   fk: ForeignKey,
   locate: (columnId: string) => ColumnLocation | undefined,
   tablesById: Map<string, TableModel>,
 ): string | null {
-  const fkCol = locate(fk.fkColumnId);
-  const refLoc = locate(fk.refColumnId);
   const refTable = tablesById.get(fk.refTableId);
-  if (!fkCol || !refLoc || !refTable) {
+  if (!refTable || ![...fk.fkColumnIds, ...fk.refColumnIds].every((id) => locate(id))) {
     return null;
   }
+  const names = (ids: readonly string[]): string => ids.map((id) => d.ident(locate(id)?.column.name ?? '')).join(', ');
   const clause =
-    `CONSTRAINT ${quoteIdent(fk.name)} FOREIGN KEY (${quoteIdent(fkCol.column.name)}) ` +
-    `REFERENCES ${quoteIdent(refTable.name)} (${quoteIdent(refLoc.column.name)})`;
+    `CONSTRAINT ${d.ident(fk.name)} FOREIGN KEY (${names(fk.fkColumnIds)}) ` +
+    `REFERENCES ${d.ident(refTable.name)} (${names(fk.refColumnIds)})`;
   const actions: string[] = [];
   if (fk.onDelete) {
     actions.push(`ON DELETE ${fk.onDelete.toUpperCase()}`);
@@ -195,34 +68,37 @@ function renderForeignKey(
 
 /** Render one CREATE TABLE statement, optionally embedding inline foreign keys. */
 function renderCreateTable(
+  d: Dialect,
   table: TableModel,
   inlineForeignKeys: ForeignKey[],
   locate: (columnId: string) => ColumnLocation | undefined,
   tablesById: Map<string, TableModel>,
 ): string {
-  const lines: string[] = table.columns.map((column) => `  ${renderColumn(column)}`);
-
   const pkColumns = table.columns.filter((column) => column.isPrimaryKey);
-  if (pkColumns.length) {
-    const pkList = pkColumns.map((column) => quoteIdent(column.name)).join(', ');
+  const alone = pkColumns.length === 1;
+  const lines: string[] = table.columns.map((column) => `  ${d.column(column, table, alone)}`);
+
+  if (pkColumns.length && !(alone && d.keyInline?.(pkColumns[0]))) {
+    const pkList = pkColumns.map((column) => d.ident(column.name)).join(', ');
     lines.push(`  PRIMARY KEY (${pkList})`);
   }
 
   for (const fk of inlineForeignKeys) {
-    const clause = renderForeignKey(fk, locate, tablesById);
+    const clause = renderForeignKey(d, fk, locate, tablesById);
     if (clause) {
       lines.push(`  ${clause}`);
     }
   }
 
-  return `CREATE TABLE ${quoteIdent(table.name)} (\n${lines.join(',\n')}\n);`;
+  return `CREATE TABLE ${d.ident(table.name)} (\n${lines.join(',\n')}\n);`;
 }
 
 /**
  * Render a table's secondary indexes as standalone CREATE INDEX / CREATE UNIQUE
- * INDEX statements. Indexes covering no (still-present) column are skipped.
+ * INDEX statements. Indexes covering no (still-present) column are skipped. `taken`: names
+ * already used in the script, where the database shares them between tables.
  */
-function renderCreateIndexes(table: TableModel): string[] {
+function renderCreateIndexes(d: Dialect, table: TableModel, taken: Set<string>): string[] {
   if (!table.indexes?.length) {
     return [];
   }
@@ -235,10 +111,16 @@ function renderCreateIndexes(table: TableModel): string[] {
     if (!cols.length) {
       continue;
     }
+    let name = index.name;
+    if (d.globalIndexNames) {
+      if (taken.has(name.toLowerCase())) name = `${table.name}_${name}`;
+      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${table.name}_${index.name}_${n}`;
+      taken.add(name.toLowerCase());
+    }
     const unique = index.isUnique ? 'UNIQUE ' : '';
-    const colList = cols.map((c) => quoteIdent(c.name)).join(', ');
+    const colList = cols.map((c) => d.ident(c.name)).join(', ');
     statements.push(
-      `CREATE ${unique}INDEX ${quoteIdent(index.name)} ON ${quoteIdent(table.name)} (${colList});`,
+      `CREATE ${unique}INDEX ${d.ident(name)} ON ${d.ident(table.name)} (${colList});`,
     );
   }
   return statements;
@@ -246,6 +128,7 @@ function renderCreateIndexes(table: TableModel): string[] {
 
 /** Render a deferred foreign key as a standalone ALTER TABLE statement. */
 function renderAlterTableForeignKey(
+  d: Dialect,
   fk: ForeignKey,
   locate: (columnId: string) => ColumnLocation | undefined,
   tablesById: Map<string, TableModel>,
@@ -254,11 +137,11 @@ function renderAlterTableForeignKey(
   if (!fkTable) {
     return null;
   }
-  const clause = renderForeignKey(fk, locate, tablesById);
+  const clause = renderForeignKey(d, fk, locate, tablesById);
   if (!clause) {
     return null;
   }
-  return `ALTER TABLE ${quoteIdent(fkTable.name)} ADD ${clause};`;
+  return `ALTER TABLE ${d.ident(fkTable.name)} ADD ${clause};`;
 }
 
 // --- Relationship resolution -------------------------------------------------
@@ -308,15 +191,47 @@ function resolveRelationships(
     foreignKeys.push({
       name: uniqueFkName(base),
       fkTableId: target.table.id,
-      fkColumnId: target.column.id,
+      fkColumnIds: [target.column.id],
       refTableId: source.table.id,
-      refColumnId: source.column.id,
+      refColumnIds: [source.column.id],
       onDelete: rel.onDelete,
       onUpdate: rel.onUpdate,
     });
   }
 
-  return { foreignKeys, junctionTables };
+  return { foreignKeys: joinCompositeKeys(foreignKeys, locate), junctionTables };
+}
+
+/**
+ * Relationships are drawn column by column. Those that together cover a primary key of several
+ * columns are one foreign key: a database refuses a key that points at only part of it.
+ */
+function joinCompositeKeys(
+  keys: ForeignKey[],
+  locate: (columnId: string) => ColumnLocation | undefined,
+): ForeignKey[] {
+  const groups = new Map<string, ForeignKey[]>();
+  for (const key of keys) {
+    const pair = `${key.fkTableId}>${key.refTableId}`;
+    groups.set(pair, [...(groups.get(pair) ?? []), key]);
+  }
+  const joined = new Map<ForeignKey, ForeignKey | null>();
+  for (const group of groups.values()) {
+    const primary = locate(group[0].refColumnIds[0])?.table.columns.filter((c) => c.isPrimaryKey) ?? [];
+    const parts = primary.map((c) => group.filter((key) => key.refColumnIds[0] === c.id));
+    if (primary.length < 2 || !parts.every((p) => p.length === 1)) continue;
+    const [first, ...rest] = parts.map(([key]) => key);
+    joined.set(first, {
+      ...first,
+      fkColumnIds: [first, ...rest].map((key) => key.fkColumnIds[0]),
+      refColumnIds: primary.map((c) => c.id),
+    });
+    for (const key of rest) joined.set(key, null);
+  }
+  return keys.flatMap((key) => {
+    const to = joined.get(key);
+    return to === undefined ? [key] : to ? [to] : [];
+  });
 }
 
 /** Build a junction table model for a MANY_TO_MANY relationship. */
@@ -330,6 +245,8 @@ function buildJunctionTable(
     id: `${rel.id}__src`,
     name: `${source.table.name}_${source.column.name}`,
     dataType: { ...source.column.dataType },
+    // MySQL refuses a foreign key between a signed and an unsigned column.
+    ...(source.column.isUnsigned ? { isUnsigned: true } : {}),
     isPrimaryKey: true,
     isNullable: false,
     isUnique: false,
@@ -339,6 +256,7 @@ function buildJunctionTable(
     id: `${rel.id}__tgt`,
     name: `${target.table.name}_${target.column.name}`,
     dataType: { ...target.column.dataType },
+    ...(target.column.isUnsigned ? { isUnsigned: true } : {}),
     isPrimaryKey: true,
     isNullable: false,
     isUnique: false,
@@ -417,11 +335,18 @@ function orderTables(tables: TableModel[], foreignKeys: ForeignKey[]): TableMode
 
 // --- Public generator --------------------------------------------------------
 
+/** MySQL DDL (see `generateSql`). */
+export function generateMySQL(schema: SchemaModel): string {
+  return generateSql(schema, { dialect: 'mysql' });
+}
+
 /**
- * Generate MySQL DDL from a schema model. Deterministic: table order is a stable
+ * Generate DDL from a schema model. Deterministic: table order is a stable
  * topological sort and every list is sorted, so exports diff cleanly.
  */
-export function generateMySQL(schema: SchemaModel): string {
+export function generateSql(schema: SchemaModel, options: GenerateSqlOptions): string {
+  const d = DIALECTS[options.dialect];
+  if (!d) throw new Error(`SQL dialect "${options.dialect}" is not supported.`);
   const baseTables = schema.tables;
   const columnIndex = new Map<string, ColumnLocation>();
   for (const table of baseTables) {
@@ -462,9 +387,9 @@ export function generateMySQL(schema: SchemaModel): string {
       junctionForeignKeys.push({
         name: `fk_${junction.name}_${srcCol.name}`,
         fkTableId: junction.id,
-        fkColumnId: srcCol.id,
+        fkColumnIds: [srcCol.id],
         refTableId: src.table.id,
-        refColumnId: src.column.id,
+        refColumnIds: [src.column.id],
         onDelete: rel.onDelete,
         onUpdate: rel.onUpdate,
       });
@@ -473,9 +398,9 @@ export function generateMySQL(schema: SchemaModel): string {
       junctionForeignKeys.push({
         name: `fk_${junction.name}_${tgtCol.name}`,
         fkTableId: junction.id,
-        fkColumnId: tgtCol.id,
+        fkColumnIds: [tgtCol.id],
         refTableId: tgt.table.id,
-        refColumnId: tgt.column.id,
+        refColumnIds: [tgt.column.id],
         onDelete: rel.onDelete,
         onUpdate: rel.onUpdate,
       });
@@ -496,7 +421,7 @@ export function generateMySQL(schema: SchemaModel): string {
     if (fkPos === undefined || refPos === undefined) {
       continue;
     }
-    const inlineSafe = fk.refTableId === fk.fkTableId || refPos < fkPos;
+    const inlineSafe = d.keysInlineOnly || fk.refTableId === fk.fkTableId || refPos < fkPos;
     if (inlineSafe) {
       const list = inlineByTable.get(fk.fkTableId) ?? [];
       list.push(fk);
@@ -507,20 +432,22 @@ export function generateMySQL(schema: SchemaModel): string {
   }
 
   const locate = (id: string) => columnIndex.get(id);
-  const statements: string[] = [];
+  const statements: string[] = d.header.length ? [d.header.join('\n')] : [];
+  const indexNames = new Set<string>();
 
   for (const table of ordered) {
     const inline = (inlineByTable.get(table.id) ?? []).sort((a, b) =>
       a.name.localeCompare(b.name),
     );
-    statements.push(renderCreateTable(table, inline, locate, tablesById));
-    statements.push(...renderCreateIndexes(table));
+    statements.push(...(d.before?.(table) ?? []));
+    statements.push(renderCreateTable(d, table, inline, locate, tablesById));
+    statements.push(...renderCreateIndexes(d, table, indexNames));
   }
 
   if (deferred.length) {
     statements.push('-- Foreign keys deferred to break dependency cycles.');
     for (const fk of deferred.sort((a, b) => a.name.localeCompare(b.name))) {
-      const stmt = renderAlterTableForeignKey(fk, locate, tablesById);
+      const stmt = renderAlterTableForeignKey(d, fk, locate, tablesById);
       if (stmt) {
         statements.push(stmt);
       }

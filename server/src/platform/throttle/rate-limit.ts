@@ -41,6 +41,8 @@ export const RATE_POLICIES = {
   /** bcrypt compare is ~250 ms of CPU; per-email backoff (LoginBackoff) adds to this. */
   login: { limit: 10, ipLimit: 30, ttl: MINUTE },
   register: { limit: 10, ipLimit: 20, ttl: HOUR },
+  /** Asking for a reset link sends mail; PasswordResetService also limits it per address. */
+  passwordReset: { limit: 6, ipLimit: 20, ttl: HOUR },
   projectCreate: { limit: 60, ipLimit: 120, ttl: MINUTE },
   /** Import files can be 200 MB and write thousands of rows. */
   projectImport: { limit: 20, ipLimit: 40, ttl: MINUTE },

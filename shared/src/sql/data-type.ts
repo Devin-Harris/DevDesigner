@@ -26,15 +26,24 @@ export function parseDataType(input: string | undefined): DataType {
   if (!inner) {
     return name === 'VARCHAR' ? { name, length: 255 } : { name };
   }
-  const parts = inner
-    .split(',')
-    .map((p) => p.trim().replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1'))
-    .filter((p) => p.length > 0);
+  const parts = splitArgs(inner);
   if (name === 'VARCHAR' || name === 'CHAR') {
     const n = Number(parts[0]);
     return Number.isInteger(n) && n > 0 ? { name: 'VARCHAR', length: n } : { name: 'VARCHAR', length: 255 };
   }
   return { name, args: parts };
+}
+
+/** 'a', 'it''s, ok', 10 -> a | it's, ok | 10 */
+function splitArgs(inner: string): string[] {
+  return (inner.match(/\s*(?:'(?:[^']|'')*'|"(?:[^"]|"")*")|[^,]+/g) ?? [])
+    .map((raw) => {
+      const p = raw.trim();
+      const quote = p[0];
+      if ((quote !== "'" && quote !== '"') || p.length < 2 || !p.endsWith(quote)) return p;
+      return p.slice(1, -1).split(quote + quote).join(quote);
+    })
+    .filter((p) => p.length > 0);
 }
 
 /** "VARCHAR(255)", "DECIMAL(10,2)", "ENUM(a,b)": a DataType as display / SQL-ish text. */

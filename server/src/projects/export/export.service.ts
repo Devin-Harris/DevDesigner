@@ -1,12 +1,9 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { generateSql } from '@devdesigner/shared';
+import { generateSql, SQL_DIALECTS } from '@devdesigner/shared';
 import type { SchemaModel, SqlDialect } from '@devdesigner/shared';
 import { GraphLoaderService } from '../common/graph-loader.service';
 import { track } from '../../platform/analytics/track';
-
-/** Dialects the generator currently supports. Grows as generators are added. */
-const SUPPORTED_DIALECTS: readonly SqlDialect[] = ['mysql'];
 
 /**
  * Export business logic. Reads the project's schema through GraphLoaderService
@@ -23,9 +20,9 @@ export class ExportService {
 
   async exportSql(projectId: string, dialectInput?: string): Promise<string> {
     const dialect = (dialectInput ?? 'mysql').toLowerCase() as SqlDialect;
-    if (!SUPPORTED_DIALECTS.includes(dialect)) {
+    if (!SQL_DIALECTS.includes(dialect)) {
       throw new BadRequestException(
-        `Unsupported SQL dialect "${dialectInput}". Supported: ${SUPPORTED_DIALECTS.join(', ')}.`,
+        `Unsupported SQL dialect "${dialectInput}". Supported: ${SQL_DIALECTS.join(', ')}.`,
       );
     }
     track(this.events, 'export.sql', { dialect }, { projectId });

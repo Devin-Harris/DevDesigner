@@ -31,7 +31,12 @@ export class ToolbarCustomizePanelComponent {
    protected readonly overId$ = signal<DockToolId | null>(null);
    protected readonly overHidden$ = signal(false);
 
-   @HostListener('document:keydown.escape')
+   @HostListener('document:keydown.escape', ['$event'])
+   protected onEsc(event: Event): void {
+      event.preventDefault();
+      this.close();
+   }
+
    protected close(): void {
       this.prefs.panelOpen$.set(false);
    }

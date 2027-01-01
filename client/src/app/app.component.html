@@ -43,7 +43,9 @@
                <button
                   class="crumb-name"
                   type="button"
-                  [matTooltip]="'Switch project' + (editorActions.accessMode$() === 'OWNER' ? ' · double-click to rename' : '')"
+                  [matTooltip]="
+                     'Switch project' + (editorActions.accessMode$() === 'OWNER' ? ' · double-click to rename' : '')
+                  "
                   (click)="onNameClick($event)"
                   (dblclick)="onNameDblClick()"
                >
@@ -53,7 +55,9 @@
          }
          <span class="v-sep"></span>
          @if (editorActions.viewOnly$()) {
-            <span class="view-only-badge" title="You can look around, present, copy and export, but not change this project"
+            <span
+               class="view-only-badge"
+               title="You can look around, present, copy and export, but not change this project"
                >View only</span
             >
          } @else {
@@ -94,7 +98,7 @@
                      class="avatar"
                      [class.followed]="editorActions.following$() === p.id"
                      [style.background]="p.color"
-                     >{{ (p.name | slice: 0 : 1 | uppercase) }}</span
+                     >{{ p.name | slice: 0 : 1 | uppercase }}</span
                   >
                }
             </button>
@@ -102,7 +106,7 @@
                <div class="dd-menu people-menu">
                   @for (p of realtime.participants$(); track p.id) {
                      <div class="person">
-                        <span class="avatar" [style.background]="p.color">{{ (p.name | slice: 0 : 1 | uppercase) }}</span>
+                        <span class="avatar" [style.background]="p.color">{{ p.name | slice: 0 : 1 | uppercase }}</span>
                         <span class="pn">
                            {{ p.id === realtime.selfId$() ? p.name + ' (you)' : p.name }}
                            <small>{{
@@ -141,17 +145,23 @@
             </ng-template>
             <span class="v-sep"></span>
          }
-         <button class="nav-btn" type="button" placement="below-end" [ddPopoverTrigger]="decksMenu">
+         <button
+            class="nav-btn"
+            type="button"
+            placement="below-end"
+            aria-label="Presentations"
+            [ddPopoverTrigger]="decksMenu"
+         >
             <dd-icon name="slideshow" />
-            Presentations
+            <span class="nav-text">Presentations</span>
             @if (editorActions.decks$().length) {
                <span class="count">{{ editorActions.decks$().length }}</span>
             }
          </button>
          @if (editorActions.canShare$()) {
-            <button class="nav-btn primary" type="button" (click)="share()">
+            <button class="nav-btn primary" type="button" aria-label="Share" (click)="share()">
                <dd-icon name="share" />
-               Share
+               <span class="nav-text">Share</span>
             </button>
          }
          @if (desktop) {
@@ -178,9 +188,7 @@
 
    <ng-template #mainMenu let-close>
       <div class="dd-menu main-menu">
-         <div class="menu-brand">
-            DevDesigner
-         </div>
+         <div class="menu-brand">DevDesigner</div>
          @if (!desktop) {
             <button class="dd-menu-item" type="button" (click)="goHome(); close()">
                <dd-icon name="home" />Home page
@@ -210,6 +218,9 @@
                <button class="dd-menu-item" type="button" (click)="importInput.click(); close()">
                   <dd-icon name="upload" />Import<span class="kbd">.json</span>
                </button>
+               <button class="dd-menu-item" type="button" (click)="sqlImport.open(); close()">
+                  <dd-icon name="data_object" />Import SQL…
+               </button>
             }
             <button class="dd-menu-item" type="button" placement="right-start" [ddPopoverTrigger]="exportMenu">
                <dd-icon name="download" />Export<span class="kbd">SQL · PNG · SVG · PDF · JSON ›</span>
@@ -222,6 +233,9 @@
             @if (editorActions.canEdit$()) {
                <button class="dd-menu-item" type="button" (click)="editorActions.setHome(); close()">
                   <dd-icon name="center_focus_strong" />Set home view here
+               </button>
+               <button class="dd-menu-item" type="button" (click)="editorActions.versions(); close()">
+                  <dd-icon name="history" />Version history
                </button>
             }
          }
@@ -265,19 +279,9 @@
 
    <ng-template #exportMenu let-close>
       <div class="dd-menu">
-         @if (editorActions.hasTableSelection$()) {
-            <button
-               class="dd-menu-item"
-               type="button"
-               [disabled]="!editorActions.canExportSql$()"
-               [title]="
-                  editorActions.canExportSql$()
-                     ? ''
-                     : 'Selected tables share a name. Table names must be unique to export SQL.'
-               "
-               (click)="exportSql(); close()"
-            >
-               <dd-icon [name]="editorActions.canExportSql$() ? 'data_object' : 'warning'" />SQL…
+         @if (editorActions.hasTables$()) {
+            <button class="dd-menu-item" type="button" (click)="exportSql(); close()">
+               <dd-icon name="data_object" />SQL…
             </button>
          }
          <button class="dd-menu-item" type="button" (click)="exportImage('png'); close()">
@@ -400,7 +404,7 @@
    <input
       #importInput
       type="file"
-      accept=".json,.devdesigner,application/json"
+      accept=".json,.devdesigner,.sql,application/json"
       hidden
       (change)="importProjectFile($event)"
    />

@@ -46,6 +46,8 @@ export interface ImportedImage {
   id: string;
   mimeType: string;
   data: Buffer;
+  /** Size of the file when `data` is left empty because its bytes are already in the media store. */
+  byteSize?: number;
   /** Hex SHA-256 of `data`, when already computed. */
   sha256?: string;
   /** True when the bytes are already in the media store (the row then stores no blob). */

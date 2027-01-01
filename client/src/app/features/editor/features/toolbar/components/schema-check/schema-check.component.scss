@@ -1,0 +1,53 @@
+:host {
+   display: contents;
+}
+
+.chip {
+   display: inline-flex;
+   align-items: center;
+   gap: 5px;
+   height: 32px;
+   padding: 0 9px;
+   border: none;
+   border-radius: 8px;
+   background: transparent;
+   color: var(--dd-amber);
+   font: inherit;
+   font-size: 12px;
+   font-weight: 600;
+   font-variant-numeric: tabular-nums;
+   cursor: pointer;
+   --dd-icon-size: 17px;
+
+   &.error {
+      color: var(--dd-danger);
+   }
+
+   &:hover {
+      background: var(--dd-surface-2);
+   }
+}
+
+.issues {
+   width: min(360px, 90vw);
+}
+
+.issues .dd-menu-item {
+   align-items: baseline;
+}
+
+.mark {
+   flex: 0 0 7px;
+   height: 7px;
+   border-radius: 50%;
+   background: var(--dd-amber);
+
+   &.error {
+      background: var(--dd-danger);
+   }
+}
+
+.text {
+   white-space: normal;
+   line-height: 1.4;
+}

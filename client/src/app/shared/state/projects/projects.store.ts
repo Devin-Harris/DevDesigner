@@ -22,6 +22,10 @@ interface ProjectsState {
    search: string;
    showArchived: boolean;
    selectedId: string | null;
+   /** Deleted projects that can still be restored, last deleted first. */
+   trash: ProjectSummary[];
+   /** Days the trash keeps them. 0: this server has none, deleting is final. */
+   trashDays: number;
 }
 
 const initialState: ProjectsState = {
@@ -31,7 +35,12 @@ const initialState: ProjectsState = {
    search: '',
    showArchived: false,
    selectedId: null,
+   trash: [],
+   trashDays: 0,
 };
+
+/** The order the server lists projects in. */
+const lastEditedFirst = (a: ProjectSummary, b: ProjectSummary): number => b.updatedAt.localeCompare(a.updatedAt);
 
 function errorMessage(err: unknown): string {
    if (err && typeof err === 'object' && 'message' in err) {
@@ -69,6 +78,15 @@ export const ProjectsStore = signalStore(
             patchState(store, { projects: projects.filter((p) => p.description !== GUIDE_SANDBOX_MARK) });
          } catch {
             // Keep what's shown.
+         }
+      },
+      /** What is in the trash (nothing, and 0 days, on a server without one). */
+      async loadTrash(): Promise<void> {
+         try {
+            const { days, projects } = await firstValueFrom(service.trash());
+            patchState(store, { trash: projects.filter((p) => p.description !== GUIDE_SANDBOX_MARK), trashDays: days });
+         } catch {
+            patchState(store, { trash: [], trashDays: 0 });
          }
       },
       /** Load projects for the current archived filter. Call with no argument. */
@@ -159,6 +177,28 @@ export const ProjectsStore = signalStore(
             projects: store.projects().filter((p) => p.id !== id),
             selectedId: store.selectedId() === id ? null : store.selectedId(),
          });
+      },
+
+      /** Take a project back out of the trash. */
+      async restore(id: string): Promise<ProjectSummary> {
+         const project = await firstValueFrom(service.restoreFromTrash(id));
+         patchState(store, {
+            trash: store.trash().filter((p) => p.id !== id),
+            ...(project.archived === store.showArchived() && !store.projects().some((p) => p.id === id)
+               ? { projects: [project, ...store.projects()].sort(lastEditedFirst) }
+               : {}),
+         });
+         return project;
+      },
+
+      async purge(id: string): Promise<void> {
+         await firstValueFrom(service.purge(id));
+         patchState(store, { trash: store.trash().filter((p) => p.id !== id) });
+      },
+
+      async emptyTrash(): Promise<void> {
+         await firstValueFrom(service.emptyTrash());
+         patchState(store, { trash: [] });
       },
    }))
 );

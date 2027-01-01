@@ -31,6 +31,10 @@ const GROUPS: ShortcutGroup[] = [
          ['Ctrl Z', 'Undo'],
          ['Ctrl Shift Z', 'Redo'],
          ['Ctrl C · Ctrl V', 'Copy · paste'],
+         ['Ctrl X', 'Cut shapes, text and pictures'],
+         ['Ctrl D', 'Duplicate selection'],
+         ['Ctrl A', 'Select all (on the slide being edited)'],
+         ['Arrows', 'Move selection (Shift: 10 at a time)'],
          ['Delete', 'Delete selection'],
          ['Ctrl G', 'Group'],
          ['Ctrl E', 'Export the selection (choose a format)'],
@@ -48,7 +52,7 @@ const GROUPS: ShortcutGroup[] = [
          ['Shift 2', 'Zoom to selection'],
          ['Home', 'Go to home view'],
          ['Ctrl scroll', 'Zoom'],
-         ['Esc', 'Back to Select · leave focus mode'],
+         ['Esc', 'Clear selection · leave focus mode'],
          ['?', 'This sheet'],
       ],
    },
@@ -56,6 +60,9 @@ const GROUPS: ShortcutGroup[] = [
       name: 'Presenting',
       items: [
          ['Shift F', 'Focus the selected presentation · leave focus'],
+         ['Scroll · Space drag', 'Zoom · move around the focused slide'],
+         ['↑ · ↓', 'Previous · next slide while editing'],
+         ['Tab · Ctrl Enter', 'Next placeholder while typing'],
          ['F5', 'Present from the start'],
          ['Shift F5', 'Present from this slide'],
          ['→ · Space', 'Next step or slide'],
@@ -63,6 +70,10 @@ const GROUPS: ShortcutGroup[] = [
          ['G', 'All slides'],
          ['N', 'Speaker notes'],
          ['K', 'Laser pointer'],
+         ['P', 'Presenter window: notes, timer, next slide'],
+         ['B · W', 'Black · white screen'],
+         ['1–9 Enter', 'Go to that slide'],
+         ['F', 'Full screen'],
          ['Esc', 'Stop presenting'],
       ],
    },
@@ -80,8 +91,9 @@ export class ShortcutsSheetComponent {
    readonly closed = output<void>();
    protected readonly groups = GROUPS;
 
-   @HostListener('document:keydown.escape')
-   protected onEsc(): void {
+   @HostListener('document:keydown.escape', ['$event'])
+   protected onEsc(event: Event): void {
+      event.preventDefault();
       this.closed.emit();
    }
 }

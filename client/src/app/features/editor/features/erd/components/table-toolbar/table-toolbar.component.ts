@@ -2,6 +2,7 @@ import { InspectorPanelService } from '../../../../services/inspector-panel.serv
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type { TableModel } from '@devdesigner/shared';
+import { ColumnEntryService } from '../../services/column-entry.service';
 import { ErdEdits } from '../../services/erd-edits.service';
 import { EditorActionsService } from '../../../../../../core/editor-bridge/editor-actions.service';
 import { IconComponent } from '../../../../../../shared/ui/components/icon/icon.component';
@@ -23,19 +24,13 @@ import { PopoverTriggerDirective } from '../../../../../../shared/ui/directives/
 export class TableToolbarComponent {
    protected readonly inspector = inject(InspectorPanelService);
    protected readonly edits = inject(ErdEdits);
+   private readonly columnEntry = inject(ColumnEntryService);
    protected readonly actions = inject(EditorActionsService);
    readonly table$ = input.required<TableModel>({ alias: 'table' });
 
+   /** Adds a column with its name open for typing. */
    protected addColumn(): void {
-      if (!this.edits.canEdit$()) return;
-      const names = new Set(this.table$().columns.map((c) => c.name));
-      let i = this.table$().columns.length + 1;
-      let name = `column_${i}`;
-      while (names.has(name)) {
-         i += 1;
-         name = `column_${i}`;
-      }
-      void this.edits.addColumn(this.table$().id, { name, dataType: { name: 'INT' } });
+      this.columnEntry.addAndEdit(this.table$());
    }
 
    protected setColor(color: string): void {

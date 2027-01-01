@@ -23,10 +23,20 @@ export const MAX_TABLE_SCALE = 3;
 export const MAX_NAME_CHARS = 50;
 export const NAME_CHAR_W = 8;
 export const HEADER_CHAR_W = 8.5;
+/** Least room kept for a row's other controls (cards never got narrower than this allows). */
 export const ROW_FIXED_W = 220;
-export const VARCHAR_FIXED_W = 50;
+/** Row padding, gaps, key glyph, the four flag chips and the delete button. */
+const ROW_CONTROLS_W = 156;
+/** The data type: its characters, plus padding, border and dropdown arrow. */
+const TYPE_CHAR_W = 6.6;
+const TYPE_FIXED_W = 27;
+const TYPE_MAX_W = 108;
+/** The length box of a VARCHAR, with its gap. */
+export const VARCHAR_FIXED_W = 56;
 /** The UN (unsigned) chip, shown only on numeric columns. */
 export const UNSIGNED_CHIP_W = 24;
+/** A second key glyph: a unique column that is also a primary or foreign key. */
+const KEY_GLYPH_W = 14;
 export const HEADER_FIXED_W = 92;
 
 /**
@@ -35,18 +45,25 @@ export const HEADER_FIXED_W = 92;
  */
 export function estimateTableWidth(
   name: string,
-  columns: ReadonlyArray<{ name: string; dataType: { name: string } }>,
+  columns: ReadonlyArray<{ name: string; dataType: { name: string }; isUnique?: boolean }>,
 ): number {
   const chars = (s: string): number => Math.min(s.length, MAX_NAME_CHARS);
   let need = HEADER_FIXED_W + chars(name) * HEADER_CHAR_W;
   for (const column of columns) {
-    const fixed =
-      ROW_FIXED_W +
-      (column.dataType.name === 'VARCHAR' ? VARCHAR_FIXED_W : 0) +
-      (isNumericType(column.dataType.name) ? UNSIGNED_CHIP_W : 0);
-    need = Math.max(need, fixed + chars(column.name) * NAME_CHAR_W);
+    need = Math.max(need, rowFixedWidth(column) + chars(column.name) * NAME_CHAR_W);
   }
   return Math.max(TABLE_NODE_WIDTH, Math.ceil(need));
+}
+
+/** What a row needs besides its name. */
+function rowFixedWidth(column: { dataType: { name: string }; isUnique?: boolean }): number {
+  const type = column.dataType.name;
+  const controls =
+    ROW_CONTROLS_W +
+    Math.min(TYPE_MAX_W, TYPE_FIXED_W + type.length * TYPE_CHAR_W) +
+    (type === 'VARCHAR' ? VARCHAR_FIXED_W : 0) +
+    (column.isUnique ? KEY_GLYPH_W : 0);
+  return Math.max(ROW_FIXED_W, controls) + (isNumericType(type) ? UNSIGNED_CHIP_W : 0);
 }
 
 /** Natural (unscaled) height of a table card: header plus at least one row. */

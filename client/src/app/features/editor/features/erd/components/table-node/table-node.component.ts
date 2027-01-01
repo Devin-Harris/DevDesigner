@@ -1,9 +1,31 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { DATA_TYPE_NAMES, isNumericType, type ColumnModel, type IndexModel, type TableModel, type UpdateColumnDto, isLightFill, isSwatchColor, themeColorCss } from '@devdesigner/shared';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   DestroyRef,
+   computed,
+   effect,
+   inject,
+   input,
+   output,
+   signal,
+   untracked,
+} from '@angular/core';
+import {
+   DATA_TYPE_NAMES,
+   isNumericType,
+   type ColumnModel,
+   type IndexModel,
+   type TableModel,
+   type UpdateColumnDto,
+   isLightFill,
+   isSwatchColor,
+   themeColorCss,
+} from '@devdesigner/shared';
 import { AutofocusDirective } from '../../../../../../shared/ui/directives/autofocus.directive';
 import { IconComponent } from '../../../../../../shared/ui/components/icon/icon.component';
 import { ColorSwatchesComponent } from '../../../../../../shared/ui/components/color-swatches/color-swatches.component';
 import { PopoverTriggerDirective } from '../../../../../../shared/ui/directives/popover-trigger.directive';
+import { ColumnEntryService } from '../../services/column-entry.service';
 import { ErdEdits, type TableGeometry } from '../../services/erd-edits.service';
 import { HEADER_H, MAX_TABLE_SCALE, MIN_TABLE_SCALE, ROW_H } from '../../../../shared/constants/canvas.constants';
 import { nodeHeight, tableBaseWidth, tableScale } from '../../../../helpers/node-metrics.helper';
@@ -45,10 +67,25 @@ function resolveTypeName(word: string): string | undefined {
    return DATA_TYPE_NAMES.find((t) => t.toLowerCase() === w) ?? TYPE_ALIASES[w]?.name;
 }
 
+/** On-screen scale below which a card's chips are unreadable specks (under 5px tall). */
+const FAR_ZOOM = 0.45;
+/** Below this nobody can aim at a single control: pressing anywhere takes hold of the card itself. */
+const TINY_ZOOM = 0.3;
+/** How long the pointer has to rest on a zoomed-out card before its controls appear. */
+const FAR_HOVER_MS = 90;
+
 @Component({
    selector: 'dd-table-node',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [AtPipe, CallPipe, HasPipe, ColorSwatchesComponent, AutofocusDirective, IconComponent, PopoverTriggerDirective],
+   imports: [
+      AtPipe,
+      CallPipe,
+      HasPipe,
+      ColorSwatchesComponent,
+      AutofocusDirective,
+      IconComponent,
+      PopoverTriggerDirective,
+   ],
    templateUrl: './table-node.component.html',
    styleUrl: './table-node.component.scss',
    host: {
@@ -60,10 +97,17 @@ function resolveTypeName(word: string): string | undefined {
       '[class.selected]': 'selected$()',
       '(pointerdown)': 'nodePointerDown.emit($event)',
       '(dblclick)': 'onDblClick($event)',
+      '(pointerenter)': 'onPointerOver(true)',
+      '(pointerleave)': 'onPointerOver(false)',
    },
 })
 export class TableNodeComponent {
+   constructor() {
+      inject(DestroyRef).onDestroy(() => clearTimeout(this.hoverTimer));
+   }
+
    private readonly edits = inject(ErdEdits);
+   private readonly columnEntry = inject(ColumnEntryService);
 
    /** True for custom pale header colors, which take dark text instead of white. Stock swatches use the theme text. */
    protected readonly isLight = (c: string | undefined | null): boolean => !isSwatchColor(c) && isLightFill(c);
@@ -94,6 +138,59 @@ export class TableNodeComponent {
    protected readonly rowH = ROW_H;
    protected readonly dataTypeNames = DATA_TYPE_NAMES;
    protected readonly isNumeric = isNumericType;
+
+   // --- how much of the card is drawn ---
+
+   /** The pointer rests on the card. */
+   private readonly hovered$ = signal(false);
+   /** One of the card's menus is open (the pointer is on the menu's backdrop meanwhile). */
+   protected readonly menuOpen$ = signal(false);
+   private hoverTimer: ReturnType<typeof setTimeout> | undefined;
+
+   private readonly tiny$ = computed(() => this.edits.viewport().zoom * this.scale() < TINY_ZOOM);
+
+   /** The card being worked on: only its rows carry buttons, menus and connection points. */
+   protected readonly hot$ = computed(
+      () =>
+         this.editable$() &&
+         (this.menuOpen$() ||
+            this.editingColumnId$() !== null ||
+            (!this.tiny$() && (this.hovered$() || (this.selected$() && this.edits.selectedTableIds().length === 1))))
+   );
+
+   /** Too small on screen to read the chips: just the names, types and keys. */
+   protected readonly far$ = computed(() => this.edits.viewport().zoom * this.scale() < FAR_ZOOM && !this.hot$());
+
+   protected onPointerOver(over: boolean): void {
+      clearTimeout(this.hoverTimer);
+      // Zoomed out, cards slide under a resting pointer while panning: wait for it to settle.
+      if (over && this.far$()) this.hoverTimer = setTimeout(() => this.hovered$.set(true), FAR_HOVER_MS);
+      else this.hovered$.set(over);
+   }
+
+   protected readonly farNames$ = computed(() =>
+      this.table$()
+         .columns.map((c) => c.name)
+         .join('\n')
+   );
+   protected readonly farTypes$ = computed(() =>
+      this.table$()
+         .columns.map((c) => c.dataType.name)
+         .join('\n')
+   );
+   protected readonly farKeys$ = computed(() => {
+      const fks = this.fkColumnIds$();
+      const uniques = this.uniqueTitles$();
+      return this.table$().columns.flatMap((c, i) => {
+         const kind = c.isPrimaryKey ? 'pk' : fks.has(c.id) ? 'fk' : uniques.has(c.id) ? 'uq' : null;
+         return kind ? [{ kind, top: i * ROW_H }] : [];
+      });
+   });
+
+   protected onFarDblClick(event: MouseEvent): void {
+      const column = this.table$().columns[Math.floor(event.offsetY / ROW_H)];
+      if (column) this.startEditColumn(event, column);
+   }
 
    // --- unique keys ---
 
@@ -151,7 +248,11 @@ export class TableNodeComponent {
    /** "a, b" for each index of this table, by index id. */
    protected readonly indexColumnNames$ = computed(() => {
       const names = new Map(this.table$().columns.map((c) => [c.id, c.name] as const));
-      return new Map((this.table$().indexes ?? []).map((ix) => [ix.id, ix.columnIds.map((id) => names.get(id) ?? '?').join(', ')] as const));
+      return new Map(
+         (this.table$().indexes ?? []).map(
+            (ix) => [ix.id, ix.columnIds.map((id) => names.get(id) ?? '?').join(', ')] as const
+         )
+      );
    });
    /** Tooltip of each column's unique-key glyph, by column id (absent when it has none). */
    protected readonly uniqueTitles$ = computed(() => {
@@ -402,7 +503,7 @@ export class TableNodeComponent {
     * previous row, Enter commits and — on the last row — adds a new column ready
     * to type into.
     */
-   protected async onColumnKey(column: ColumnModel, event: KeyboardEvent): Promise<void> {
+   protected onColumnKey(column: ColumnModel, event: KeyboardEvent): void {
       const cols = this.table$().columns;
       const i = cols.findIndex((c) => c.id === column.id);
       if (event.key === 'Tab') {
@@ -415,7 +516,7 @@ export class TableNodeComponent {
          this.saveColumnText(column, (event.target as HTMLInputElement).value);
          this.editingColumnId$.set(null);
          if (i === cols.length - 1 && this.editable$()) {
-            await this.addColumnAndEdit();
+            this.columnEntry.addAndEdit(this.table$());
          }
       }
    }
@@ -449,23 +550,17 @@ export class TableNodeComponent {
       }
    }
 
-   /** Column ids before an Enter-adds-a-row; the next new id gets edited. */
-   private pendingEditAfter: Set<string> | null = null;
+   /** A column was just added to this table (here, or from the toolbar or inspector): type into it. */
    private readonly editNewColumn = effect(() => {
-      const cols = this.table$().columns;
-      const before = this.pendingEditAfter;
-      if (!before) return;
-      const added = cols.find((c) => !before.has(c.id));
-      if (added) {
-         this.pendingEditAfter = null;
-         untracked(() => this.editingColumnId$.set(added.id));
-      }
+      const pending = this.columnEntry.pending();
+      if (pending?.tableId !== this.table$().id || !this.table$().columns.some((c) => c.id === pending.columnId))
+         return;
+      untracked(() => {
+         this.columnEntry.pending.set(null);
+         this.editingName$.set(false);
+         this.editingColumnId$.set(pending.columnId);
+      });
    });
-
-   private async addColumnAndEdit(): Promise<void> {
-      this.pendingEditAfter = new Set(this.table$().columns.map((c) => c.id));
-      await this.addColumnAsync();
-   }
 
    protected cancelInline(): void {
       this.editingName$.set(false);
@@ -524,24 +619,6 @@ export class TableNodeComponent {
    }
 
    // --- add / delete ---
-
-   protected addColumn(): void {
-      void this.addColumnAsync();
-   }
-
-   private async addColumnAsync(): Promise<void> {
-      if (!this.editable$()) {
-         return;
-      }
-      const names = new Set(this.table$().columns.map((c) => c.name));
-      let i = this.table$().columns.length + 1;
-      let name = `column_${i}`;
-      while (names.has(name)) {
-         i += 1;
-         name = `column_${i}`;
-      }
-      await this.edits.addColumn(this.table$().id, { name, dataType: { name: 'INT' } });
-   }
 
    protected deleteColumn(column: ColumnModel): void {
       if (!this.editable$()) {

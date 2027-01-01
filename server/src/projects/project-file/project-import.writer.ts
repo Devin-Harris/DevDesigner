@@ -73,7 +73,7 @@ async function stackingFor(
 /** Insert a validated project file as a brand-new project. */
 export async function writeImportedProject(
   manager: EntityManager,
-  parsed: ParsedProjectImport,
+  parsed: Omit<ParsedProjectImport, 'images'>,
   ownerId: string | null,
   images: ImportedImage[] = [],
 ): Promise<Project> {

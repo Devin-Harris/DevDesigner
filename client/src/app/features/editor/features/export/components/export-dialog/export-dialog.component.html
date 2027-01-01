@@ -1,10 +1,34 @@
-<h2 mat-dialog-title class="dlg-title">Export SQL</h2>
+<div class="dlg-head">
+   <h2 mat-dialog-title class="dlg-title">Export SQL</h2>
+   <dd-segmented
+      aria-label="Database"
+      class="dialects"
+      [ngModel]="dialect$()"
+      [options]="dialects"
+      (ngModelChange)="pickDialect($event)"
+   />
+</div>
 
 <mat-dialog-content class="dlg-body">
    @if (data.selectionOnly) {
-      <p class="hint">Showing DDL for the selected tables only.</p>
+      <p class="hint">
+         {{ data.tables.length }} selected {{ data.tables.length === 1 ? 'table' : 'tables' }}, not the whole diagram.
+      </p>
    }
-   <textarea class="sql" readonly rows="18">{{ data.sql }}</textarea>
+   @if (data.issues.length) {
+      <ul class="issues" aria-label="Problems in this schema">
+         @for (issue of data.issues; track $index) {
+            <li>
+               <button class="issue" type="button" (click)="show(issue)">
+                  <span class="mark" [class.error]="issue.severity === 'error'"></span>
+                  <span class="text">{{ issue.message }}</span>
+                  <span class="go">Show</span>
+               </button>
+            </li>
+         }
+      </ul>
+   }
+   <textarea aria-label="SQL" class="sql" readonly rows="18" spellcheck="false" [value]="sql$()"></textarea>
 </mat-dialog-content>
 
 <mat-dialog-actions class="dlg-actions">

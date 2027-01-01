@@ -24,7 +24,13 @@
                </div>
             </div>
             <div class="cloud-row">
-               <dd-input class="cloud-token" type="password" placeholder="dd_..." formControlName="token" />
+               <dd-input
+                  class="cloud-token"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="dd_..."
+                  formControlName="token"
+               />
                <button class="btn primary" type="submit" [disabled]="cloudForm.invalid || busy$()">
                   {{ busy$() ? 'Connecting…' : 'Connect' }}
                </button>
@@ -77,8 +83,11 @@
                      <dd-input formControlName="url" />
                   </label>
                   <label class="field">
-                     <span class="field-label">New API token (required when the server changes; otherwise leave blank to keep the current one)</span>
-                     <dd-input type="password" formControlName="token" placeholder="dd_…" />
+                     <span class="field-label"
+                        >New API token (required when the server changes; otherwise leave blank to keep the current
+                        one)</span
+                     >
+                     <dd-input type="password" autocomplete="off" formControlName="token" placeholder="dd_…" />
                   </label>
                   <div class="form-actions">
                      <button class="btn ghost" type="button" (click)="editingId$.set(null)">Cancel</button>
@@ -133,7 +142,7 @@
          </label>
          <label class="field">
             <span class="field-label">API token</span>
-            <dd-input type="password" formControlName="token" placeholder="dd_..." />
+            <dd-input type="password" autocomplete="off" formControlName="token" placeholder="dd_..." />
          </label>
          <div class="form-actions">
             <button class="btn ghost" type="button" (click)="adding$.set(false)">Cancel</button>

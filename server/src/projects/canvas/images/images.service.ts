@@ -16,6 +16,7 @@ import type { ProjectExportImage, UploadImageResponse } from '@devdesigner/share
 import type { Readable } from 'node:stream';
 import { ElementEntity } from '../elements/element.entity';
 import { imageHash } from './image-hash';
+import { ProjectVersionFileEntity } from '../../versions/project-version.entity';
 import { ProjectImageEntity } from './project-image.entity';
 import { QuotaService } from '../../../platform/quotas/quota.service';
 import { MEDIA_STORE, type ByteRange, type MediaStore } from './storage/media-store';
@@ -39,6 +40,14 @@ const ORPHAN_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 export type ImageSource =
   | { mimeType: string; sha256: string; size: number; data?: undefined }
   | { mimeType: string; sha256: string; size: number; data: Buffer };
+
+/** A file in the media store and the image id it goes by. */
+export interface StoredFile {
+  id: string;
+  mimeType: string;
+  sha256: string;
+  byteSize: number;
+}
 
 /** Largest raster accepted, per side and in total (security round 2, DS-15). */
 export const MAX_IMAGE_SIDE = 16_384;
@@ -226,14 +235,70 @@ export class ImagesService implements OnModuleInit, OnModuleDestroy {
   async releaseFiles(hashes: Iterable<string>): Promise<void> {
     for (const sha256 of new Set(hashes)) {
       try {
-        if (!(await this.images.exists({ where: { sha256, location: 'media' } }))) await this.store.delete(sha256);
+        if (!(await this.isUsed(sha256))) await this.store.delete(sha256);
       } catch (err) {
         this.logger.warn(`Could not release media file ${sha256}: ${String(err)}`);
       }
     }
   }
 
-  /** Every image a project's elements reference, base64-encoded for an export file. */
+  /** Whether a project's image or a recorded version still needs this file. */
+  private async isUsed(sha256: string): Promise<boolean> {
+    return (
+      (await this.images.exists({ where: { sha256, location: 'media' } })) ||
+      (await this.images.manager.exists(ProjectVersionFileEntity, { where: { sha256 } }))
+    );
+  }
+
+  /**
+   * The files the project's elements use now, without their bytes. Ones still in the database are
+   * moved into the media store on the way; one that cannot be is left out.
+   */
+  async filesInUse(projectId: string): Promise<StoredFile[]> {
+    const ids = await this.referencedIds(projectId);
+    const rows = ids.length
+      ? await this.images.find({
+          where: { projectId, id: In(ids) },
+          select: { id: true, mimeType: true, sha256: true, byteSize: true, location: true },
+        })
+      : [];
+    const out: StoredFile[] = [];
+    for (const row of rows) {
+      if (row.location === 'media' && row.sha256) {
+        out.push({ id: row.id, mimeType: row.mimeType, sha256: row.sha256, byteSize: row.byteSize ?? 0 });
+        continue;
+      }
+      const data = (await this.images.findOne({ where: { id: row.id }, select: { id: true, data: true } }))?.data;
+      const sha256 = data ? await this.moveToStore(row.id, data) : null;
+      if (data && sha256) out.push({ id: row.id, mimeType: row.mimeType, sha256, byteSize: data.length });
+    }
+    return out;
+  }
+
+  /** Files in the media store as images to write, leaving out any whose bytes are gone. */
+  async storedImages(files: readonly StoredFile[]): Promise<ImportedImage[]> {
+    const out: ImportedImage[] = [];
+    for (const { id, mimeType, sha256 } of files) {
+      const byteSize = await this.store.size(sha256);
+      if (byteSize !== null) out.push({ id, mimeType, sha256, byteSize, stored: true, data: Buffer.alloc(0) });
+    }
+    return out;
+  }
+
+  /** A stored file's bytes, or null when they are gone. */
+  storedBytes(sha256: string): Promise<Buffer | null> {
+    return this.store.read(sha256).catch(() => null);
+  }
+
+  /** Every file a project or its versions hold on to, to release once the project is gone. */
+  async hashesHeldBy(projectId: string): Promise<string[]> {
+    const versions = await this.images.manager.find(ProjectVersionFileEntity, {
+      where: { version: { projectId } },
+      select: { versionId: true, imageId: true, sha256: true },
+    });
+    return [...(await this.hashesOf(projectId)), ...versions.map((v) => v.sha256)];
+  }
+
   /**
    * The project's images with their bytes, base64. Files whose sha256 is in `omit` (the
    * caller already has them: desktop sync, perf round 2 RP5.2) come with their hash and

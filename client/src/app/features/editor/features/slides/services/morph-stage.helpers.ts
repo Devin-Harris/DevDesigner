@@ -1,3 +1,4 @@
+import { withoutEmbeddedFonts } from '../../../helpers/font-embed.helper';
 import { SVG_NS, type Side } from '../helpers/morph/morph.model';
 import { sanitizeSvgDom } from '../helpers/svg-sanitize.helper';
 import type { RenderedSlide } from './slide-render.service';
@@ -10,7 +11,8 @@ export const GRID_ID = 'dd-export-grid';
 export const MAX_CHAR_MORPH = 360;
 
 export function parse(slide: RenderedSlide, gridId: string): Side {
-   const text = gridId === GRID_ID ? slide.svg : slide.svg.split(GRID_ID).join(gridId);
+   const svg = withoutEmbeddedFonts(slide.svg);
+   const text = gridId === GRID_ID ? svg : svg.split(GRID_ID).join(gridId);
    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
    sanitizeSvgDom(doc.documentElement);
    const root = doc.documentElement as unknown as SVGSVGElement;

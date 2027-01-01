@@ -36,7 +36,7 @@ import { describeGrid } from './table-tools';
 import { emptyFile, insertContent, newId, topZ } from './insert';
 import { previewWidth, renderSvg, type Rect } from './render';
 import { describeDiff, diffSchema } from './schema-diff';
-import { parseSqlDdl } from './sql-import';
+import { parseSqlDdl } from '@devdesigner/shared';
 
 const projectId = z.string();
 const confirm = z.literal(true).describe('Must be true. Destructive: confirm the user actually wants this.');

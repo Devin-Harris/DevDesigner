@@ -630,6 +630,10 @@ export class SyncService implements OnApplicationBootstrap, OnModuleDestroy {
     if (await this.projects.exists({ where: { id: summary.id } })) {
       throw new ConflictException('This project is already on this computer.');
     }
+    // A copy in the trash holds the ids this one needs; the server's project replaces it.
+    if (await this.projects.exists({ where: { id: summary.id }, withDeleted: true })) {
+      await this.projectsService.remove(summary.id);
+    }
     await this.projects.save(
       this.projects.create({
         id: summary.id,

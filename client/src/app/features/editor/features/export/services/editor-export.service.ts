@@ -4,7 +4,6 @@ import { firstValueFrom } from 'rxjs';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import type { CanvasElementModel, RelationshipModel, TableModel } from '@devdesigner/shared';
 import {
-   generateSql,
    PROJECT_EXPORT_FORMAT,
    PROJECT_EXPORT_VERSION,
    presentationOf,
@@ -19,6 +18,7 @@ import { ElementImagesService } from '../../../services/element-images.service';
 import { ProjectsStore } from '../../../../../shared/state/projects/projects.store';
 import { ProjectStore } from '../../../state/project/project.store';
 import { FramePictureIndex } from '../../../helpers/frame-picture.helper';
+import { schemaTables } from '../../../helpers/schema-tables.helper';
 import { buildDiagramSvg, type SequenceExportData } from '../../../helpers/diagram-svg.helper';
 import { embedFonts } from '../../../helpers/font-embed.helper';
 import type {
@@ -32,6 +32,8 @@ import {
    type DiagramImage,
    type ImageFormat,
 } from '../helpers/image-export.helper';
+import type { ExportDialogData } from '../components/export-dialog/export-dialog.component';
+import { checkTables, SchemaCheckService } from '../../../services/schema-check.service';
 /** What export reads from the rest of the editor; the editor entry wires it with `connect`. */
 export interface ExportHost {
    /** Presentations selected as a whole (their every slide is in scope). */
@@ -51,6 +53,7 @@ export class EditorExportService {
    private readonly projectsStore = inject(ProjectsStore);
    private readonly projectFile = inject(ProjectFileService);
    private readonly telemetry = inject(TelemetryService);
+   private readonly schemaCheck = inject(SchemaCheckService);
    private host!: ExportHost;
 
    connect(host: ExportHost): void {
@@ -229,28 +232,20 @@ export class EditorExportService {
 
    /** Open the SQL export dialog for the current scope (selection or whole diagram). */
    async openSqlExport(): Promise<void> {
-      const { tables, relationships, selectionOnly } = this.exportScope();
-      const sql = generateSql(
-         // Elements are decorative and are ignored by the SQL generator.
-         {
-            tables,
-            relationships,
-            notes: [],
-            elements: [],
-            sequenceDiagrams: [],
-            lifelines: [],
-            sequenceMessages: [],
-            viewport: this.store.viewport(),
-         },
-         { dialect: 'mysql' }
-      );
-      // Loaded on first use: the dialog (and the SQL formatter it pulls in) stays out of the editor chunk.
+      const scope = this.exportScope();
+      const { relationships, selectionOnly } = scope;
+      const tables = selectionOnly ? scope.tables : schemaTables(scope.tables);
+      // Loaded on first use: the dialog (and the SQL generator it pulls in) stays out of the editor chunk.
       const { ExportDialogComponent } = await import('../components/export-dialog/export-dialog.component');
-      this.dialog.open(ExportDialogComponent, {
-         width: '720px',
-         maxWidth: '92vw',
-         data: { sql, baseName: this.exportBaseName(selectionOnly), selectionOnly },
-      });
+      const data: ExportDialogData = {
+         tables,
+         relationships,
+         baseName: this.exportBaseName(selectionOnly),
+         selectionOnly,
+         issues: checkTables(tables, relationships),
+         reveal: (issue) => this.schemaCheck.reveal(issue),
+      };
+      this.dialog.open(ExportDialogComponent, { width: '760px', maxWidth: '92vw', autoFocus: 'dialog', data });
    }
 
    /** Export the current scope as an image, matching the live theme and layout. */
@@ -358,11 +353,7 @@ export class EditorExportService {
          const index = new FramePictureIndex({ elements, tables, relationships, ...sequences });
          for (const frame of ordered) {
             // A slide's picture holds only its own contents (slides are stacked).
-            const mine = index.contentFor(
-               frame,
-               layoutOf(frame, slideFrames)?.id,
-               masterOf(frame, slideFrames)?.id
-            );
+            const mine = index.contentFor(frame, layoutOf(frame, slideFrames)?.id, masterOf(frame, slideFrames)?.id);
             const built = buildDiagramSvg(
                mine.tables,
                relationships,

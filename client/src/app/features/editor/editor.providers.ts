@@ -11,6 +11,7 @@ import { SlidePlacementService } from './features/slides/services/slide-placemen
 import { FollowService } from './features/collaboration/services/follow.service';
 import { TextEditingService } from './features/elements/services/text-editing.service';
 import { CellEditorsService } from './features/elements/services/cell-editors.service';
+import { TouchGesturesService } from './services/touch-gestures.service';
 import { PointerGestureService } from './services/pointer-gesture.service';
 import { TableDragService } from './features/erd/services/table-drag.service';
 import { RelationshipLinkService } from './features/erd/services/relationship-link.service';
@@ -30,6 +31,10 @@ import { AlignService } from './services/align.service';
 import { FloatingToolbarsService } from './features/elements/services/floating-toolbars.service';
 import { RemotePresenceService } from './features/collaboration/services/remote-presence.service';
 import { EditorBridgeService } from './editor-bridge.service';
+import { NudgeService } from './services/nudge.service';
+import { SettledService } from './services/settled.service';
+import { SelectionKeysService } from './services/selection-keys.service';
+import { SchemaCheckService } from './services/schema-check.service';
 
 /**
  * Everything one mounted editor owns, provided on the editor's own injector so two editors (the
@@ -65,10 +70,15 @@ export function provideEditor(): Provider[] {
       DeckLayoutSyncService,
       SlideThumbnailsService,
       CanvasDblClickService,
+      TouchGesturesService,
       EditorPointerService,
       AlignService,
       FloatingToolbarsService,
       RemotePresenceService,
       EditorBridgeService,
+      SchemaCheckService,
+      NudgeService,
+      SettledService,
+      SelectionKeysService,
    ];
 }

@@ -1,0 +1,76 @@
+<div class="head">
+   <h2 mat-dialog-title class="title">Import SQL</h2>
+   <dd-icon
+      name="info"
+      class="info"
+      tabindex="0"
+      aria-label="What can be imported"
+      matTooltip="CREATE TABLE and ALTER TABLE statements, or a whole dump, from MySQL, MariaDB, PostgreSQL, SQLite or SQL Server. The file is read in your browser; only the tables are saved."
+   />
+   <button class="btn choose" type="button" (click)="fileInput.click()"><dd-icon name="upload" />Choose file</button>
+   <input #fileInput type="file" accept=".sql,.ddl,.txt,application/sql" hidden (change)="onFile($event)" />
+</div>
+
+<mat-dialog-content
+   class="body"
+   [class.dragging]="dragging$()"
+   (dragover)="onDrag($event, true)"
+   (dragleave)="onDrag($event, false)"
+   (drop)="onDrop($event)"
+>
+   @if (asFile$(); as file) {
+      <div class="file">
+         <dd-icon name="description" />
+         <span class="file-name">{{ file.name }}</span>
+         <span class="muted">{{ file.size }}</span>
+         <button class="icon-btn" type="button" aria-label="Remove" (click)="onText('')">
+            <dd-icon name="close" />
+         </button>
+      </div>
+   } @else {
+      <textarea
+         #sqlInput
+         class="sql"
+         rows="12"
+         spellcheck="false"
+         placeholder="Paste SQL or drop a .sql file here"
+         aria-label="SQL"
+         [value]="text$()"
+         (input)="onText(sqlInput.value)"
+      ></textarea>
+   }
+
+   <div class="result" aria-live="polite">
+      @if (nothingFound$()) {
+         <p class="muted">No CREATE TABLE statements found.</p>
+      } @else if (tables$().length) {
+         <p class="summary">{{ summary$() }}</p>
+         <ul class="tables">
+            @for (table of shownTables$(); track $index) {
+               <li [title]="table.columns">{{ table.name }}</li>
+            }
+            @if (moreTables$()) {
+               <li class="more">and {{ moreTables$() }} more</li>
+            }
+         </ul>
+         @for (note of notes$(); track $index) {
+            <p class="muted">{{ note }}</p>
+         }
+      }
+   </div>
+   @if (error$(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+   }
+</mat-dialog-content>
+
+<mat-dialog-actions class="actions">
+   <button class="btn" mat-dialog-close type="button">Cancel</button>
+   @if (data.intoOpen) {
+      <button class="btn" type="button" [disabled]="!ready$()" (click)="run('new')">Create new project</button>
+      <button class="btn primary" type="button" [disabled]="!ready$()" (click)="run('open')">
+         Add to this project
+      </button>
+   } @else {
+      <button class="btn primary" type="button" [disabled]="!ready$()" (click)="run('new')">Create project</button>
+   }
+</mat-dialog-actions>

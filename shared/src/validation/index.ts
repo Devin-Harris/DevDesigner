@@ -49,13 +49,15 @@ function family(typeName: string): string {
  * only reference the table's own columns; sequence messages reference lifelines
  * in their own diagram.
  */
-export function validateSchema(schema: SchemaModel): ValidationIssue[] {
+export function validateSchema(
+  schema: Pick<SchemaModel, 'tables' | 'relationships' | 'lifelines' | 'sequenceMessages'>,
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const add = (severity: ValidationSeverity, targetId: string, message: string): void => {
     issues.push({ severity, targetId, message });
   };
 
-  const columnById = new Map<string, { tableName: string; name: string; type: string }>();
+  const columnById = new Map<string, { tableName: string; name: string; type: string; isKey: boolean }>();
   const tableNames = new Map<string, string>();
 
   for (const table of schema.tables) {
@@ -83,6 +85,10 @@ export function validateSchema(schema: SchemaModel): ValidationIssue[] {
         tableName: label,
         name: column.name,
         type: column.dataType.name,
+        isKey:
+          column.isPrimaryKey ||
+          column.isUnique ||
+          (table.indexes ?? []).some((i) => i.isUnique && i.columnIds.length === 1 && i.columnIds[0] === column.id),
       });
       if (!column.name.trim()) {
         add('error', column.id, `A column in "${label}" has no name.`);
@@ -130,6 +136,23 @@ export function validateSchema(schema: SchemaModel): ValidationIssue[] {
         'warning',
         rel.id,
         `Relationship ${name} joins different types (${source.type} vs ${target.type}).`,
+      );
+    }
+  }
+
+  // A foreign key has to point at something unique; reported once per column.
+  const referenced = new Map<string, string>();
+  for (const rel of schema.relationships) {
+    referenced.set(rel.sourceColumnId, rel.id);
+    if (rel.type === 'MANY_TO_MANY') referenced.set(rel.targetColumnId, rel.id);
+  }
+  for (const [columnId, relId] of referenced) {
+    const column = columnById.get(columnId);
+    if (column && !column.isKey) {
+      add(
+        'warning',
+        relId,
+        `"${column.tableName}.${column.name}" is referenced but is neither a primary key nor unique.`,
       );
     }
   }

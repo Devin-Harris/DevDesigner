@@ -31,12 +31,15 @@ export class PresenterControlsComponent {
    readonly laserOn$ = input(false, { alias: 'laserOn' });
    readonly notesOn$ = input(false, { alias: 'notesOn' });
    readonly gridOn$ = input(false, { alias: 'gridOn' });
+   /** The presenter has their own window open. */
+   readonly presenterOn$ = input(false, { alias: 'presenterOn' });
 
    readonly prev = output();
    readonly next = output();
    readonly toggleLaser = output();
    readonly toggleNotes = output();
    readonly toggleGrid = output();
+   readonly togglePresenter = output();
    readonly exit = output();
 
    /** How far the user has dragged the bar from its bottom-centre home. */

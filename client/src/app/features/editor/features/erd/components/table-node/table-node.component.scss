@@ -504,6 +504,78 @@
    }
 }
 
+// At rest these are plain text in the space their controls take, so nothing moves on hover.
+.type.rest {
+   display: inline-block;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   padding-right: 18px;
+}
+
+.len.rest {
+   box-sizing: content-box;
+   overflow: hidden;
+}
+
+.tiny-gap {
+   flex: 0 0 19px;
+}
+
+// Zoomed out: one block of names and one of types over ruled lines.
+.far {
+   position: relative;
+   display: flex;
+   justify-content: space-between;
+   gap: var(--dd-space-2);
+   padding: 0 var(--dd-space-2) 0 26px;
+   line-height: var(--row-h);
+   font-family: var(--dd-mono);
+   font-size: 12.5px;
+   border-radius: 0 0 var(--dd-radius-lg) var(--dd-radius-lg);
+   background: repeating-linear-gradient(
+      to bottom,
+      transparent 0 calc(var(--row-h) - 1px),
+      var(--dd-node-row-border) calc(var(--row-h) - 1px) var(--row-h)
+   );
+}
+
+.far-names,
+.far-types {
+   white-space: pre;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   pointer-events: none;
+}
+
+.far-types {
+   flex: 0 0 auto;
+   text-align: right;
+   color: var(--dd-text-muted);
+   font-size: 11px;
+}
+
+.far-key {
+   position: absolute;
+   left: 9px;
+   width: 10px;
+   height: 10px;
+   margin-top: calc((var(--row-h) - 10px) / 2);
+   border-radius: 50%;
+   pointer-events: none;
+
+   &.pk {
+      background: var(--dd-amber);
+   }
+
+   &.fk {
+      background: var(--dd-teal);
+   }
+
+   &.uq {
+      background: var(--dd-danger);
+   }
+}
+
 .len {
    width: 44px;
    font-family: var(--dd-mono);

@@ -55,3 +55,10 @@ canvas {
    color: var(--dd-text);
    background: var(--dd-surface-2);
 }
+
+// On a phone it would cover a quarter of the canvas.
+@media (max-width: 640px) {
+   :host {
+      display: none;
+   }
+}

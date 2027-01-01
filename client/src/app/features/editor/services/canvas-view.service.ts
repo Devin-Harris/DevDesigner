@@ -40,12 +40,18 @@ import { DEFAULT_ELEMENT_STROKE } from '../shared/constants/canvas.constants';
 import type { SequenceStart } from '../models/sequence-start.model';
 import {
    CULL_THRESHOLD,
+   HEAVY_MARK,
    type CanvasViewHost,
    type SlideLayer,
    type SlideLayerParts,
    boxesOverlap,
    cullArea,
+   LAYER_LIMIT,
    drawnDiagramBox,
+   sameStacking,
+   shapeChunks,
+   stackDiagrams,
+   totalDrawCost,
 } from './canvas-view.helpers';
 import { CanvasViewMinimap } from './canvas-view-minimap';
 import { CanvasViewShapes } from './canvas-view-shapes';
@@ -252,10 +258,9 @@ export class CanvasViewService {
       return { minX: p.x, minY: p.y, maxX: q.x, maxY: q.y };
    }
 
-   /** Tables drawn on the canvas itself (not inside a zoomed slide). */
    /** Whether the canvas is big enough to draw only what is near the view. */
    private readonly culling = computed(
-      () => this.store.elements().length + this.store.tables().length > CULL_THRESHOLD
+      () => totalDrawCost(this.store.elements(), this.store.tables()) > CULL_THRESHOLD
    );
 
    /**
@@ -274,14 +279,11 @@ export class CanvasViewService {
             const prevArea = (prev.x1 - prev.x0) * (prev.y1 - prev.y0);
             if (inside && w * h * 16 > prevArea) return prev;
          }
-         return untracked(() => cullArea(view, (area) => this.itemsIn(area)));
+         return untracked(() =>
+            cullArea(view, (area) => totalDrawCost(this.store.elements(), this.store.tables(), area))
+         );
       },
    });
-
-   private itemsIn(area: Box): number {
-      const els = this.store.elements().filter((e) => boxesOverlap(elementBox(e), area));
-      return els.length + this.store.tables().filter((t) => boxesOverlap(tableBox(t), area)).length;
-   }
 
    /** Items always drawn, wherever they are: the selection, the inline edit and the draft. */
    private readonly neverCulled = computed(
@@ -467,37 +469,17 @@ export class CanvasViewService {
     * every element also clears the table nodes. Table nodes stay at z 400;
     * elements flagged `aboveTables` draw in their own slice at z 401.
     */
-   readonly diagramLayers$ = computed(() => this.stackDiagrams(), {
-      equal: (a, b) => a.segments === b.segments && sameMap(a.z, b.z) && sameMap(a.segmentOf, b.segmentOf),
-   });
-
-   private stackDiagrams(): { z: Map<string, number>; segmentOf: Map<string, number>; segments: number } {
-      const els = this.store.elements().filter((e) => e.type !== 'frame');
-      const maxZ = els.reduce((m, e) => Math.max(m, e.zIndex), -Infinity);
-      const sorted = [...this.store.sequenceDiagrams()].sort((a, b) => a.zIndex - b.zIndex);
-      const among = sorted.filter((d) => d.zIndex <= maxZ);
-      const z = new Map<string, number>();
-      among.forEach((d, i) => z.set(d.id, 11 + 2 * i));
-      // 401 is the above-tables content slice (elements brought in front of the ERD).
-      sorted.filter((d) => d.zIndex > maxZ).forEach((d, i) => z.set(d.id, 402 + i));
-      const segmentOf = new Map<string, number>();
-      // A shown slide's layout items sit beneath everything on it.
-      const locked = this.store.layoutItemIds();
-      for (const e of els) {
-         if (locked.has(e.id)) {
-            segmentOf.set(e.id, 0);
-            continue;
-         }
-         if (e.aboveTables) {
-            segmentOf.set(e.id, among.length + 1);
-            continue;
-         }
-         let s = 0;
-         while (s < among.length && among[s].zIndex < e.zIndex) s++;
-         segmentOf.set(e.id, s);
+   readonly diagramLayers$ = computed(
+      () => stackDiagrams(this.stackedRows(), this.store.sequenceDiagrams(), this.store.layoutItemIds()),
+      {
+         equal: (a, b) => a.segments === b.segments && sameMap(a.z, b.z) && sameMap(a.segmentOf, b.segmentOf),
       }
-      return { z, segmentOf, segments: among.length + 1 };
-   }
+   );
+
+   /** The drawn elements, renewed only when what decides their stacking changes (not when they move). */
+   private readonly stackedRows = computed(() => this.store.elements().filter((e) => e.type !== 'frame'), {
+      equal: sameStacking,
+   });
 
    /** One content-layer slice per gap between diagrams (a single one without diagrams). */
    readonly contentSegments$ = computed(() => {
@@ -510,6 +492,21 @@ export class CanvasViewService {
          accept: (id: string): boolean => (segmentOf.get(id) ?? segments - 1) === index,
       }));
    });
+
+   /** Every drawn element bottom first, heavy ones (code, grid tables) marked. */
+   private readonly shapeOrder = computed(
+      () => this.shapeViews().map((v) => (v.code || v.grid ? HEAVY_MARK + v.id : v.id)),
+      { equal: sameItems }
+   );
+
+   /** So much is drawn that the canvas pans faster without its own layer. */
+   readonly crowded$ = computed(() => this.outerShapeViews$().length + this.outerTables$().length > LAYER_LIMIT);
+
+   /**
+    * Which run of neighbours each element is drawn with (see ShapeChunkComponent). Worked out
+    * over all elements, not the ones in view, so panning never moves one to another run.
+    */
+   readonly shapeChunks$ = computed(() => shapeChunks(this.shapeOrder()));
 
    /** Unchanged elements keep their render view between rebuilds (see buildShapeViews). */
    readonly shapeViewCache = new ShapeViewCache();

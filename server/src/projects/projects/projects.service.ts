@@ -33,6 +33,7 @@ import { UpdateProjectDto } from './dto/update-project.dto';
 import { UpdateViewportDto } from './dto/update-viewport.dto';
 import { UpdateHomeDto } from './dto/update-home.dto';
 import { PatchThemesDto, UpdateThemesDto } from './dto/update-themes.dto';
+import { ProjectContentService } from '../project-file/project-content.service';
 import { parseProjectExport } from '../project-file/project-import.parser';
 import {
   offsetToAnchor,
@@ -42,15 +43,9 @@ import {
 } from '../project-file/project-import.writer';
 import { ImagesService } from '../canvas/images/images.service';
 import { bumpProjectRevision, projectRevision } from '../../platform/http/project-revision';
-import { SequenceMessageEntity } from '../canvas/sequence/sequence-message.entity';
-import { LifelineEntity } from '../canvas/sequence/lifeline.entity';
-import { SequenceDiagramEntity } from '../canvas/sequence/sequence-diagram.entity';
-import { RelationshipEntity } from '../schema/relationships/relationship.entity';
-import { ProjectImageEntity } from '../canvas/images/project-image.entity';
 import { applyDefined } from '../common/apply-patch';
 import { QuotaService, type ImportFootprint } from '../../platform/quotas/quota.service';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
-import { AccessCache } from '../../collaboration/access/access-cache';
 import { track } from '../../platform/analytics/track';
 import { ACCOUNT_DELETED_EVENT, type AccountDeletedEvent } from '../../identity/auth/auth.types';
 import { mergeThemes, readThemesJson, writeThemesJson } from './project-themes';
@@ -76,8 +71,8 @@ export class ProjectsService {
     private readonly images: ImagesService,
     private readonly quota: QuotaService,
     private readonly graphCache: GraphCache,
+    private readonly content: ProjectContentService,
     @Optional() private readonly events?: EventEmitter2,
-    @Optional() private readonly accessCache?: AccessCache,
   ) {}
 
   /**
@@ -245,28 +240,19 @@ export class ProjectsService {
     return toProjectSummary(saved);
   }
 
+  /** A copy of the project with everything in it, under ids of its own. */
   async duplicate(id: string): Promise<ProjectSummary> {
     const source = await this.findOrThrow(id);
     if (source.ownerId) await this.quota.assertCanCreateProjects(source.ownerId);
-    const copy = this.projects.create({
-      name: `${source.name} (copy)`,
-      description: source.description,
-      type: source.type,
-      ownerId: source.ownerId,
-      archived: false,
-      viewportX: source.viewportX,
-      viewportY: source.viewportY,
-      zoom: source.zoom,
-      homeX: source.homeX,
-      homeY: source.homeY,
-      homeZoom: source.homeZoom,
-    });
-    const saved = await this.projects.save(copy);
-    const themesJson = await readThemesJson(this.projects.manager, id);
-    if (themesJson) await writeThemesJson(this.projects.manager, saved.id, themesJson);
+    const { schema } = await this.graphs.graph(id, 'OWNER');
+    const files = await this.images.filesInUse(id);
+    await this.quota.assertImageRoom(null, files.reduce((sum, f) => sum + f.byteSize, 0), source.ownerId);
+    const images = await this.images.storedImages(files);
+    const { description, type, ownerId } = source;
+    const saved = await this.dataSource.transaction((manager) =>
+      writeImportedProject(manager, { name: `${source.name} (copy)`, description, type, schema }, ownerId, images),
+    );
     track(this.events, 'project.duplicated', { type: saved.type }, { projectId: saved.id });
-    // NOTE: deep-copies only the project row for now. Tables, columns,
-    // relationships, and notes are copied once those modules exist (Phase 2+).
     return toProjectSummary(saved);
   }
 
@@ -293,11 +279,6 @@ export class ProjectsService {
   }
 
   /**
-   * Create a new project from an exported file. The importer (account or guest id)
-   * owns the result, so a file moves freely between accounts
-   * and devices. All-or-nothing: a failure rolls back and leaves no partial project.
-   */
-  /**
    * A failed import wrote no rows: drop the files stored for it that nothing else
    * uses, then rethrow (security round 2, DS-3: they used to stay on disk forever).
    */
@@ -308,6 +289,11 @@ export class ProjectsService {
     };
   }
 
+  /**
+   * Create a new project from an exported file. The importer (account or guest id)
+   * owns the result, so a file moves freely between accounts
+   * and devices. All-or-nothing: a failure rolls back and leaves no partial project.
+   */
   async importProject(raw: unknown, ownerId: string | null): Promise<ProjectSummary> {
     requireOwner(ownerId);
     await this.quota.assertCanCreateProjects(ownerId);
@@ -451,56 +437,7 @@ export class ProjectsService {
     await this.quota.assertReplacementImageRoom(projectId, footprint.imageBytes);
     const images = await this.images.storeImported(decoded);
     const { schema } = parsed;
-    /** Media files the old content used: released once nothing points at them. */
-    const replacedFiles: string[] = [];
-    await this.dataSource
-      .transaction(async (manager) => {
-        const old = await manager.find(ProjectImageEntity, {
-          where: { projectId },
-          select: { id: true, sha256: true, location: true },
-        });
-        for (const row of old) if (row.location === 'media' && row.sha256) replacedFiles.push(row.sha256);
-        // Children before parents (arrows bind to tables; messages hang off lifelines).
-        for (const entity of [
-          ElementEntity,
-          SequenceMessageEntity,
-          LifelineEntity,
-          SequenceDiagramEntity,
-          RelationshipEntity,
-          TableEntity,
-          ProjectImageEntity,
-        ]) {
-          await manager.delete(entity, { projectId });
-        }
-        await manager.update(
-          Project,
-          { id: projectId },
-          {
-            name: parsed.name,
-            description: parsed.description,
-            type: parsed.type,
-            homeX: schema.home?.x ?? null,
-            homeY: schema.home?.y ?? null,
-            homeZoom: schema.home?.zoom ?? null,
-          },
-        );
-        await writeThemesJson(manager, projectId, schema.themes?.length ? JSON.stringify(schema.themes) : null);
-        await writeSchemaInto(manager, projectId, schema, { images, keepIds: true, keepImageIds: true });
-      })
-      .catch(async (err: unknown) => {
-        // Nothing was written: drop the files stored for it that nothing else uses.
-        await this.images.releaseFiles(images.map((i) => i.sha256).filter((h): h is string => !!h));
-        if (/UNIQUE constraint failed|PRIMARY/i.test(String((err as Error)?.message))) {
-          throw new ConflictException(
-            'Some items in this file already exist in another project on this server, so it cannot be mirrored here.',
-          );
-        }
-        throw err;
-      });
-    void this.images.releaseFiles(replacedFiles);
-    // Child ids that left the project must not keep resolving to it.
-    this.accessCache?.invalidateProject(projectId);
-    this.graphCache.invalidateProject(projectId);
+    await this.content.replace(projectId, parsed, images, { details: true });
     if (opts.silent) {
       // Desktop mirror refresh: the open editor already has these changes (relayed live).
       bumpProjectRevision(projectId);
@@ -521,17 +458,21 @@ export class ProjectsService {
   /** Account deletion: every project the account owns goes with it (cascades take the content). */
   @OnEvent(ACCOUNT_DELETED_EVENT, { suppressErrors: false })
   async removeAllOwnedBy({ userId }: AccountDeletedEvent): Promise<void> {
-    const owned = await this.projects.find({ where: { ownerId: userId }, select: { id: true } });
+    // The ones in the trash too.
+    const owned = await this.projects.find({ where: { ownerId: userId }, select: { id: true }, withDeleted: true });
     for (const { id } of owned) {
       await this.remove(id);
     }
   }
 
+  /** Delete for good, whether or not it is in the trash. People delete through TrashService. */
   async remove(id: string): Promise<void> {
+    const files = await this.images.hashesHeldBy(id);
     const result = await this.projects.delete({ id });
     if (!result.affected) {
       throw new NotFoundException(`Project ${id} not found.`);
     }
+    void this.images.releaseFiles(files);
     // Any tag issued before the delete must never match again.
     bumpProjectRevision(id);
     this.graphCache.invalidateProject(id);

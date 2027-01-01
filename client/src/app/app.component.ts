@@ -1,6 +1,15 @@
 import { runtimeConfig } from './core/config/runtime-config';
 import { TitleBarComponent } from './core/desktop/title-bar/title-bar.component';
-import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+   ChangeDetectionStrategy,
+   Component,
+   HostListener,
+   computed,
+   effect,
+   inject,
+   signal,
+   untracked,
+} from '@angular/core';
 import { DesktopShellService } from './core/desktop/desktop-shell.service';
 import { CommandPaletteComponent } from './features/command-palette/command-palette.component';
 import { AutofocusDirective } from './shared/ui/directives/autofocus.directive';
@@ -30,6 +39,7 @@ import { LogoComponent } from './shared/ui/components/logo/logo.component';
 import { PopoverTriggerDirective } from './shared/ui/directives/popover-trigger.directive';
 import type { ExportImageFormat } from './core/editor-bridge/editor-actions.service';
 import { SlicePipe, UpperCasePipe } from '@angular/common';
+import { isSqlFile, SqlImportService } from './shared/services/sql-import.service';
 
 /**
  * Application shell: a single unified top bar (brand, breadcrumb → projects
@@ -39,7 +49,22 @@ import { SlicePipe, UpperCasePipe } from '@angular/common';
 @Component({
    selector: 'dd-root',
    changeDetection: ChangeDetectionStrategy.OnPush,
-   imports: [SlicePipe, UpperCasePipe, TitleBarComponent, CommandPaletteComponent, ShortcutsSheetComponent, AutofocusDirective, RouterLink, RouterOutlet, MatToolbarModule, MatTooltipModule, IconComponent, LogoComponent, PopoverTriggerDirective, ToolbarCustomizePanelComponent],
+   imports: [
+      SlicePipe,
+      UpperCasePipe,
+      TitleBarComponent,
+      CommandPaletteComponent,
+      ShortcutsSheetComponent,
+      AutofocusDirective,
+      RouterLink,
+      RouterOutlet,
+      MatToolbarModule,
+      MatTooltipModule,
+      IconComponent,
+      LogoComponent,
+      PopoverTriggerDirective,
+      ToolbarCustomizePanelComponent,
+   ],
    templateUrl: './app.component.html',
    styleUrl: './app.component.scss',
 })
@@ -77,6 +102,7 @@ export class AppComponent {
    protected readonly realtime = inject(RealtimeService);
    private readonly overlay = inject(ProjectsOverlayService);
    private readonly projectFile = inject(ProjectFileService);
+   protected readonly sqlImport = inject(SqlImportService);
    private readonly snackBar = inject(MatSnackBar);
    private readonly projectsApi = inject(ProjectsApiService);
 
@@ -97,7 +123,11 @@ export class AppComponent {
       void this.adoptLegacyGuest();
       void this.auth.loadMe().then(() => {
          // An OAuth round trip that failed: reopen sign-in, which shows the error.
-         if (this.auth.oauthError$() || this.auth.oauthLink$() || (this.auth.setupToken$() && !this.auth.currentUser$()))
+         if (
+            this.auth.oauthError$() ||
+            this.auth.oauthLink$() ||
+            (this.auth.setupToken$() && !this.auth.currentUser$())
+         )
             void this.openAuth();
       });
       // Desktop File > Settings (Ctrl+,).
@@ -113,12 +143,12 @@ export class AppComponent {
    private async openDesktopSettings(): Promise<void> {
       if (this.settingsOpen) return;
       this.settingsOpen = true;
-      const { SettingsDialogComponent } = await import(
-         './features/desktop-settings/settings-dialog.component'
-      ).catch((err: unknown) => {
-         this.settingsOpen = false;
-         throw err;
-      });
+      const { SettingsDialogComponent } = await import('./features/desktop-settings/settings-dialog.component').catch(
+         (err: unknown) => {
+            this.settingsOpen = false;
+            throw err;
+         }
+      );
       const ref = this.dialog.open(SettingsDialogComponent, {
          width: '820px',
          maxWidth: '96vw',
@@ -141,6 +171,8 @@ export class AppComponent {
          // Presenting owns the keyboard.
          if (document.querySelector('dd-present-mode')) return;
          event.preventDefault();
+         // It would open behind a dialog, and take the keys from it.
+         if (this.dialog.openDialogs.length) return;
          this.paletteOpen$.update((v) => !v);
          return;
       }
@@ -148,7 +180,7 @@ export class AppComponent {
          const t = event.target as HTMLElement | null;
          const typing =
             !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-         if (typing || document.querySelector('dd-present-mode')) return;
+         if (typing || document.querySelector('dd-present-mode') || this.dialog.openDialogs.length) return;
          event.preventDefault();
          this.shortcutsOpen$.update((v) => !v);
       }
@@ -251,12 +283,13 @@ export class AppComponent {
          void this.projectFile.download(id, this.projects.selected()?.name ?? 'project');
       }
    }
-   /** Merge a chosen `.devdesigner.json` file into the open project. */
+   /** Merge a chosen `.devdesigner.json` file into the open project; SQL shows what is in it first. */
    protected async importProjectFile(event: Event): Promise<void> {
       const input = event.target as HTMLInputElement;
       const file = input.files?.[0];
       input.value = ''; // allow re-selecting the same file
       if (!file) return;
+      if (isSqlFile(file)) return this.sqlImport.openFile(file);
       try {
          let parsed: unknown;
          try {

@@ -36,6 +36,7 @@ import {
 import { Caller } from '../../platform/http/caller';
 import { RateLimit } from '../../platform/throttle/rate-limit';
 import { ProjectsService } from './projects.service';
+import { TrashService } from './trash.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { AdoptGuestDto } from './dto/adopt-guest.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
@@ -68,6 +69,7 @@ export class ProjectsController {
 
   constructor(
     private readonly projects: ProjectsService,
+    private readonly trash: TrashService,
     private readonly graphs: GraphCache,
     private readonly config: ConfigService,
   ) {}
@@ -284,10 +286,11 @@ export class ProjectsController {
     return this.projects.duplicate(projectId);
   }
 
+  /** Into the trash (see TrashService). */
   @Delete(':projectId')
   @RequiresAccess('owner')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@ProjectAccess() { projectId }: ResolvedProjectAccess): Promise<void> {
-    return this.projects.remove(projectId);
+    return this.trash.trash(projectId);
   }
 }

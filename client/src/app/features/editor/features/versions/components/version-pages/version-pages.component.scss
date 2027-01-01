@@ -1,0 +1,21 @@
+:host {
+   display: block;
+}
+
+// Slides side by side; the canvas always across.
+:host(.many) {
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+   gap: var(--dd-space-3);
+}
+
+.whole {
+   grid-column: 1 / -1;
+}
+
+.none {
+   margin: 0;
+   padding: var(--dd-space-6);
+   color: var(--dd-text-muted);
+   text-align: center;
+}

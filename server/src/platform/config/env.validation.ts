@@ -61,6 +61,10 @@ export interface EnvConfig {
   QUOTA_IMAGE_BYTES_PER_PROJECT: number;
   QUOTA_IMPORT_MAX_IMAGES: number;
   /** Lifetime of access-cache entries (project owner, share link); 0 = no cache. */
+  /** Days a deleted project stays in the trash (0 = deleting is final). */
+  TRASH_DAYS: number;
+  /** Days recorded versions are kept, named ones forever (0 = record none). */
+  VERSION_HISTORY_DAYS: number;
   ACCESS_CACHE_TTL_MS: number;
   /** Total bytes of serialized graphs kept in memory; 0 = no graph cache. */
   GRAPH_CACHE_MAX_BYTES: number;
@@ -91,6 +95,12 @@ export interface EnvConfig {
   GOOGLE_CLIENT_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
+  /** Sender of outgoing email, e.g. `DevDesigner <no-reply@your.domain>`; required with either way to send. */
+  MAIL_FROM: string;
+  /** Send email through Resend (HTTPS). */
+  RESEND_API_KEY: string;
+  /** Send email through a mail server: `smtps://user:password@host:465`. */
+  SMTP_URL: string;
   [key: string]: unknown;
 }
 
@@ -173,6 +183,15 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
   }
 
   const desktop = bool('DESKTOP', false) === 'true';
+  const resendKey = desktop ? '' : str('RESEND_API_KEY', '');
+  const smtpUrl = desktop ? '' : str('SMTP_URL', '');
+  const mailFrom = desktop ? '' : str('MAIL_FROM', '');
+  if ((resendKey || smtpUrl) && !/@/.test(mailFrom)) {
+    errors.push('MAIL_FROM (the sender address) is required with RESEND_API_KEY or SMTP_URL');
+  }
+  // The value holds a password, so it is not repeated.
+  if (smtpUrl && !/^smtps?:\/\//.test(smtpUrl)) errors.push('SMTP_URL must start with smtp:// or smtps://');
+
   const offInDesktop = (value: 'true' | 'false'): 'true' | 'false' => (desktop ? 'false' : value);
   const config: EnvConfig = {
     ...raw,
@@ -218,6 +237,8 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
       ? 0
       : int('QUOTA_IMAGE_BYTES_PER_PROJECT', 512 * 1024 ** 2, 0, 2 ** 50),
     QUOTA_IMPORT_MAX_IMAGES: desktop ? 0 : int('QUOTA_IMPORT_MAX_IMAGES', 1_000, 0, 10_000_000),
+    TRASH_DAYS: int('TRASH_DAYS', 30, 0, 3_650),
+    VERSION_HISTORY_DAYS: int('VERSION_HISTORY_DAYS', 30, 0, 3_650),
     ACCESS_CACHE_TTL_MS: int('ACCESS_CACHE_TTL_MS', 30_000, 0, 600_000),
     GRAPH_CACHE_MAX_BYTES: int('GRAPH_CACHE_MAX_BYTES', 64 * 1024 * 1024, 0, 2 ** 40),
     REALTIME_PATCH_MUTATIONS: bool('REALTIME_PATCH_MUTATIONS', true),
@@ -235,6 +256,9 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     GOOGLE_CLIENT_SECRET: desktop ? '' : str('GOOGLE_CLIENT_SECRET', ''),
     GITHUB_CLIENT_ID: desktop ? '' : str('GITHUB_CLIENT_ID', ''),
     GITHUB_CLIENT_SECRET: desktop ? '' : str('GITHUB_CLIENT_SECRET', ''),
+    MAIL_FROM: mailFrom,
+    RESEND_API_KEY: resendKey,
+    SMTP_URL: smtpUrl,
   };
 
   if (errors.length > 0) {

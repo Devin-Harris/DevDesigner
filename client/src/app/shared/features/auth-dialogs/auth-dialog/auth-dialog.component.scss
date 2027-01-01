@@ -49,6 +49,21 @@
    font-size: 13px;
 }
 
+.sent {
+   margin: 0;
+   font-size: 14px;
+   line-height: 1.5;
+   color: var(--dd-text);
+   overflow-wrap: anywhere;
+}
+
+.links {
+   display: flex;
+   flex-wrap: wrap;
+   justify-content: space-between;
+   gap: var(--dd-space-1) var(--dd-space-3);
+}
+
 .link-btn {
    align-self: flex-start;
    border: none;

@@ -1,8 +1,25 @@
+.dlg-head {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: var(--dd-space-2) var(--dd-space-4);
+   padding-bottom: var(--dd-space-3);
+}
+
 .dlg-title {
-   margin: 0 0 var(--dd-space-3);
+   margin: 0;
+   padding: 0;
    font-family: var(--dd-display);
    font-size: 18px;
    font-weight: 700;
+
+   &::before {
+      display: none;
+   }
+}
+
+.dialects {
+   margin-left: auto;
 }
 
 .dlg-body {
@@ -13,6 +30,59 @@
    margin: 0 0 var(--dd-space-2);
    color: var(--dd-text-muted);
    font-size: 13px;
+}
+
+.issues {
+   max-height: 132px;
+   margin: 0 0 var(--dd-space-3);
+   padding: 4px;
+   overflow: auto;
+   border: 1px solid var(--dd-border);
+   border-radius: var(--dd-radius-sm);
+   list-style: none;
+}
+
+.issue {
+   display: flex;
+   align-items: baseline;
+   gap: 9px;
+   width: 100%;
+   padding: 5px 8px;
+   border: none;
+   border-radius: 6px;
+   background: transparent;
+   color: var(--dd-text);
+   font: inherit;
+   font-size: 12.5px;
+   line-height: 1.4;
+   text-align: left;
+   cursor: pointer;
+
+   &:hover,
+   &:focus-visible {
+      background: var(--dd-surface-2);
+      outline: none;
+   }
+}
+
+.mark {
+   flex: 0 0 7px;
+   height: 7px;
+   border-radius: 50%;
+   background: var(--dd-amber);
+
+   &.error {
+      background: var(--dd-danger);
+   }
+}
+
+.text {
+   flex: 1;
+}
+
+.go {
+   color: var(--dd-text-muted);
+   font-size: 12px;
 }
 
 .sql {

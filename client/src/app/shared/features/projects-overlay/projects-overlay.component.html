@@ -6,7 +6,7 @@
             <input
                #importInput
                type="file"
-               accept=".json,.devdesigner,application/json"
+               accept=".json,.devdesigner,.sql,application/json"
                hidden
                (change)="importFile($event)"
             />
@@ -54,17 +54,13 @@
                   <h3>Welcome to DevDesigner</h3>
                   <p>
                      Everything you make here is stored on this computer and works offline. Create a project with
-                     <strong>New</strong>, open a <code>.devdesigner</code> file
-                     (Ctrl+O), or connect a server under <strong>Sync</strong> to pick up projects from another device.
+                     <strong>New</strong>, open a <code>.devdesigner</code> file (Ctrl+O), or connect a server under
+                     <strong>Sync</strong> to pick up projects from another device.
                   </p>
                </div>
             } @else {
                <div class="state">
-                  {{
-                     showArchived$()
-                        ? 'No archived projects.'
-                        : 'No projects yet — create one to get started.'
-                  }}
+                  {{ showArchived$() ? 'No archived projects.' : 'No projects yet — create one to get started.' }}
                </div>
             }
          } @else {
@@ -77,12 +73,12 @@
                      ddSeen
                      [attr.data-id]="project.id"
                      [class.sel]="project.id === selectedId$()"
-                     [class.checked]="(checked$() | has: project.id)"
+                     [class.checked]="checked$() | has: project.id"
                      [class.cursor]="project.id === cursorId$()"
                      (click)="onCardClick(project, $event)"
                   >
                      @let thumbState = project | thumbState: card.seen$();
-                     <div class="thumb project-thumb" [style.--a]="(accent | call: project.id)">
+                     <div class="thumb project-thumb" [style.--a]="accent | call: project.id">
                         @switch (thumbState.status) {
                            @case ('ready') {
                               <img alt="" draggable="false" [src]="thumbState.url" />
@@ -142,13 +138,13 @@
                            @if (project.archived) {
                               <span class="badge">Archived</span>
                            }
-                           @if ((sync.links$() | at: project.id); as link) {
+                           @if (sync.links$() | at: project.id; as link) {
                               <span
                                  class="badge sync"
                                  [class.warn]="link.status === 'error' || link.status === 'conflict'"
                                  [title]="syncTitle$() | call: link"
                               >
-                                 <dd-icon [name]="(syncIcon | call: link)" />
+                                 <dd-icon [name]="syncIcon | call: link" />
                                  {{ syncLabel$() | call: link }}
                               </span>
                            }
@@ -159,7 +155,7 @@
                      <button
                         class="icon-btn quick-delete"
                         type="button"
-                        title="Delete (Shift+click to skip confirmation)"
+                        title="Delete"
                         aria-label="Delete project"
                         (click)="removeOne(project, $event.shiftKey); $event.stopPropagation()"
                      >
@@ -187,7 +183,7 @@
                               <dd-icon name="download" />Export
                            </button>
                            @if (sync.enabled) {
-                              @if ((sync.links$() | at: project.id); as link) {
+                              @if (sync.links$() | at: project.id; as link) {
                                  <button class="dd-menu-item" type="button" (click)="syncNow(project); close()">
                                     <dd-icon name="sync" />Sync now
                                  </button>
@@ -200,7 +196,8 @@
                                        [href]="webUrl"
                                        (click)="close()"
                                     >
-                                       <dd-icon name="share" />Open on {{ (sync.remoteNames$() | at: link.remoteId) ?? 'the server' }}
+                                       <dd-icon name="share" />Open on
+                                       {{ (sync.remoteNames$() | at: link.remoteId) ?? 'the server' }}
                                     </a>
                                  }
                                  <button
@@ -246,7 +243,7 @@
                @for (entry of visibleShared$(); track entry.projectId) {
                   <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -- the Open button inside is the keyboard path -->
                   <div class="card" [attr.data-shared-id]="entry.projectId" (click)="openShared(entry)">
-                     <div class="thumb project-thumb" [style.--a]="(accent | call: entry.projectId)">
+                     <div class="thumb project-thumb" [style.--a]="accent | call: entry.projectId">
                         <div class="thumb-empty">
                            <dd-icon name="share" />
                         </div>
@@ -291,6 +288,14 @@
             aria-label="Keyboard shortcuts"
             matTooltip="↑↓ move · Shift+↑↓ / Shift+click range · Alt+click toggle · Del delete · Enter open"
          />
+         @if (trashDays$() > 0) {
+            <button class="btn ghost" type="button" (click)="view$.set('trash')">
+               <dd-icon name="delete" />Trash
+               @if (trash$().length > 0) {
+                  <span class="count">{{ trash$().length }}</span>
+               }
+            </button>
+         }
       </footer>
    } @else if (view$() === 'sync') {
       <header class="panel-head">
@@ -306,6 +311,21 @@
       </header>
       <div class="cards-scroll">
          <dd-sync-panel (opened)="openSynced($event)" />
+      </div>
+   } @else if (view$() === 'trash') {
+      <header class="panel-head">
+         <button class="icon-btn" type="button" aria-label="Back to projects" (click)="view$.set('projects')">
+            <dd-icon name="chevron_left" />
+         </button>
+         <h2 class="title">Trash</h2>
+         <div class="head-actions">
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()">
+               <dd-icon name="close" />
+            </button>
+         </div>
+      </header>
+      <div class="cards-scroll">
+         <dd-trash-panel />
       </div>
    }
 </div>

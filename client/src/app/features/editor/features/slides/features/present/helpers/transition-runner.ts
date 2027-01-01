@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { transitionMorphs, type SlideEasing } from '@devdesigner/shared';
+import { withoutEmbeddedFonts } from '../../../../../helpers/font-embed.helper';
 import { MorphStage } from '../../../services/morph-stage';
 import { parseSafeSvg } from '../../../helpers/svg-sanitize.helper';
 import type { RenderedSlide } from '../../../services/slide-render.service';
@@ -84,6 +85,34 @@ function framedLayer(width: number, height: number): HTMLElement {
    return el;
 }
 
+/** A morph's live picture in its layer; `ready` once it has been measured. */
+interface BuiltMorph {
+   from: RenderedSlide;
+   to: RenderedSlide;
+   reversed: boolean;
+   stage: MorphStage;
+   host: HTMLElement;
+   ready?: Promise<void>;
+}
+
+function buildMorph(from: RenderedSlide, to: RenderedSlide, reversed: boolean): BuiltMorph {
+   const stage = new MorphStage(from, to, reversed);
+   const host = framedLayer(to.width, to.height);
+   host.appendChild(stage.svg);
+   return { from, to, reversed, stage, host };
+}
+
+/** Whether a built morph is the one between these pictures (the same slides at the same steps). */
+function isMorph(m: BuiltMorph, from: RenderedSlide, to: RenderedSlide, reversed: boolean): boolean {
+   return (
+      m.reversed === reversed &&
+      m.from.id === from.id &&
+      m.to.id === to.id &&
+      m.from.svg === from.svg &&
+      m.to.svg === to.svg
+   );
+}
+
 /**
  * Plays presenter transitions on temporary layers inside `overlay` (never touching
  * project data). One run at a time: starting another, or `cancel()`, jumps the
@@ -94,6 +123,8 @@ export class TransitionRunner {
    readonly busy = signal(false);
    private cancelRun: (() => void) | null = null;
    private seq = 0;
+   /** A morph stage built ahead of time, waiting unseen in the overlay. */
+   private built: BuiltMorph | null = null;
 
    constructor(private readonly overlay: () => HTMLElement) {}
 
@@ -102,10 +133,26 @@ export class TransitionRunner {
       this.cancelRun?.();
    }
 
+   /**
+    * Build the stage of a morph that is likely to play next, while nothing is moving: pairing
+    * the two slides and measuring their text is most of what a morph costs.
+    */
+   prebuild(from: RenderedSlide, to: RenderedSlide): void {
+      if (this.busy() || (this.built && isMorph(this.built, from, to, false))) return;
+      this.built?.host.remove();
+      this.built = buildMorph(from, to, false);
+      this.built.host.style.visibility = 'hidden';
+      this.overlay().appendChild(this.built.host);
+      this.built.ready = this.built.stage.prepare();
+   }
+
    run(spec: LayerRun): Promise<void> {
       const { fromUrl, toUrl, duration, easing, setup, commit, morph, live } = spec;
       const overlay = this.overlay();
-      overlay.replaceChildren();
+      const built =
+         this.built && morph && isMorph(this.built, morph.from, morph.to, !!morph.reversed) ? this.built : null;
+      this.built = null;
+      overlay.replaceChildren(...(built ? [built.host] : []));
       const seq = (this.seq += 1);
       this.busy.set(true);
 
@@ -163,7 +210,7 @@ export class TransitionRunner {
 
          const startLive = (l: LiveLayer): void => {
             const host = framedLayer(l.width, l.height);
-            const parsed = parseSafeSvg(l.markup);
+            const parsed = parseSafeSvg(withoutEmbeddedFonts(l.markup));
             if (parsed) host.appendChild(document.importNode(parsed, true));
             overlay.appendChild(host);
             const svg = host.querySelector('svg');
@@ -188,12 +235,12 @@ export class TransitionRunner {
          }
 
          if (morph) {
-            const s = new MorphStage(morph.from, morph.to, morph.reversed);
+            const m = built ?? buildMorph(morph.from, morph.to, !!morph.reversed);
+            const s = m.stage;
             stage = s;
-            const host = framedLayer(morph.to.width, morph.to.height);
-            host.appendChild(s.svg);
-            overlay.appendChild(host);
-            void s.prepare().then(() => {
+            if (built) m.host.style.visibility = '';
+            else overlay.appendChild(m.host);
+            void (m.ready ?? s.prepare()).then(() => {
                if (done) return;
                if (live) startLive(live);
                const begin = performance.now();

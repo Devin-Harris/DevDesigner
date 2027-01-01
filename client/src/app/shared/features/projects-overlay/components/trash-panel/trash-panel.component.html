@@ -1,0 +1,34 @@
+@if (rows$().length === 0) {
+   <div class="empty">
+      <dd-icon name="delete" />
+      <p>The trash is empty</p>
+   </div>
+} @else {
+   <div class="bar">
+      <span>Projects are removed for good after {{ days$() }} days.</span>
+      <button class="btn ghost" type="button" [disabled]="busy$()" (click)="empty()">Empty trash</button>
+   </div>
+   <ul class="rows">
+      @for (row of rows$(); track row.project.id) {
+         <li class="row">
+            <div class="meta">
+               <div class="name">{{ row.project.name }}</div>
+               <div class="sub">{{ row.when }}</div>
+            </div>
+            <button class="btn" type="button" [disabled]="busy$()" (click)="restore(row.project)">
+               <dd-icon name="undo" />Restore
+            </button>
+            <button
+               class="icon-btn"
+               type="button"
+               title="Delete for good"
+               [attr.aria-label]="'Delete ' + row.project.name + ' for good'"
+               [disabled]="busy$()"
+               (click)="purge(row.project)"
+            >
+               <dd-icon name="delete" />
+            </button>
+         </li>
+      }
+   </ul>
+}

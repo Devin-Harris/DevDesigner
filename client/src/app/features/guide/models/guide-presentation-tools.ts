@@ -46,7 +46,7 @@ export const PRESENTATION_TOOLS: GuideTool[] = [
          { title: 'Background', body: 'Set a slide’s background from the settings panel, or let the theme decide.' },
          {
             title: 'Focus mode',
-            body: 'Shift F focuses the selected deck: the board dims and the deck gets full-size panels plus screens for layouts, transitions and animations (see Presenting & morph).',
+            body: 'Shift F focuses the selected deck: the board dims and the deck gets full-size panels plus screens for layouts, transitions and animations (see Presenting & morph). Scroll to zoom out to the area around the slide, and drag with Space, the middle button or the Hand to move around it.',
          },
       ],
       shortcuts: [
@@ -56,7 +56,7 @@ export const PRESENTATION_TOOLS: GuideTool[] = [
          { keys: 'Shift F5', action: 'Present from this slide' },
       ],
       tips: [
-         'Ctrl scroll over a slide zooms just that slide, showing a staging area around it for items that morph in from off-slide.',
+         'Ctrl scroll over a slide zooms just that slide, showing a staging area around it for items that morph in from off-slide. In focus mode, plain scrolling does it.',
          'Export → All slides (PDF pages) saves the deck as a PDF.',
       ],
       deepDive: [
@@ -162,6 +162,14 @@ export const PRESENTATION_TOOLS: GuideTool[] = [
       options: [
          { title: 'Laser while presenting', body: 'Press K and drag; everyone watching sees it.' },
          {
+            title: 'Presenter window',
+            body: 'Press P for a window of your own with the notes, a timer and the next slide. Keep it on your screen and the slides on the other one.',
+         },
+         {
+            title: 'Phones and tablets',
+            body: 'Swipe left or right to step, and tap the bottom edge to bring up the controls.',
+         },
+         {
             title: 'Follow the presenter',
             body: 'Collaborators can follow your presentation live from their own screens.',
          },
@@ -177,11 +185,14 @@ export const PRESENTATION_TOOLS: GuideTool[] = [
          { keys: 'G', action: 'All slides' },
          { keys: 'N', action: 'Speaker notes' },
          { keys: 'K', action: 'Laser pointer' },
+         { keys: 'P', action: 'Presenter window' },
+         { keys: 'B / W', action: 'Black / white screen' },
+         { keys: '1–9 Enter', action: 'Go to that slide' },
          { keys: 'Esc', action: 'Stop presenting' },
       ],
       tips: [
          'Duplicate a slide before changing it: copies share lineage, so they morph without any tags.',
-         'Park an item just off the slide (Ctrl scroll to see the staging area) to have it slide in.',
+         'Park an item just off the slide (scroll in focus mode, or Ctrl scroll on the canvas, to see the staging area) to have it slide in.',
          'When a morph looks wrong, open Refine before reaching for tags: the map shows exactly why each pair was made.',
       ],
       deepDive: [

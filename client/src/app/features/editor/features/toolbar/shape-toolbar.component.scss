@@ -440,3 +440,30 @@
    text-transform: uppercase;
    color: var(--dd-text-muted);
 }
+
+// Phones: closer to the edges, and only what is needed there. Home view is in the zoom menu too.
+@media (max-width: 640px) {
+   .dock {
+      left: 8px;
+      top: 60px;
+      max-height: calc(100% - 60px - 60px);
+   }
+
+   .statusbar {
+      left: 8px;
+      bottom: 8px;
+
+      .tbtn,
+      .sep,
+      .sbtn.optional {
+         display: none;
+      }
+   }
+
+   .alignbar {
+      left: 8px;
+      right: 8px;
+      bottom: 60px;
+      overflow-x: auto;
+   }
+}

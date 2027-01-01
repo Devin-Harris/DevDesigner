@@ -78,4 +78,21 @@ describe('validateSchema', () => {
     });
     expect(validateSchema(s).some((i) => i.targetId === 'r1' && i.severity === 'warning')).toBe(true);
   });
+
+  it('warns once per column that is referenced without being unique', () => {
+    const s = schema({
+      tables: [
+        table('t1', 'a', [col('c1', 'id', 'INT', true), col('c2', 'code', 'INT')]),
+        table('t2', 'b', [col('c3', 'id', 'INT', true), col('c4', 'x', 'INT'), col('c5', 'y', 'INT')]),
+      ],
+      relationships: [
+        { id: 'r1', sourceColumnId: 'c2', targetColumnId: 'c4', type: 'ONE_TO_MANY' },
+        { id: 'r2', sourceColumnId: 'c2', targetColumnId: 'c5', type: 'ONE_TO_MANY' },
+      ],
+    });
+    const messages = (): string[] => validateSchema(s).map((i) => i.message);
+    expect(messages()).toEqual(['"a.code" is referenced but is neither a primary key nor unique.']);
+    s.tables[0].indexes = [{ id: 'i', name: 'by_code', columnIds: ['c2'], isUnique: true }];
+    expect(messages()).toEqual([]);
+  });
 });

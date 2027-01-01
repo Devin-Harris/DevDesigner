@@ -1,4 +1,5 @@
 import type { CookieOptions } from 'express';
+import { SESSION_MAX_AGE_MS } from './auth.types';
 
 /** Reads string settings; satisfied by ConfigService and by a plain env lookup. */
 export interface CookieConfig {
@@ -17,6 +18,11 @@ export function baseCookieOptions(config: CookieConfig, maxAge: number): CookieO
   const sameSite: CookieOptions['sameSite'] = raw === 'none' || raw === 'strict' ? raw : 'lax';
   const secure = sameSite === 'none' || String(config.get<string>('COOKIE_SECURE', 'false')) === 'true';
   return { httpOnly: true, sameSite, secure, partitioned: sameSite === 'none', path: '/', maxAge };
+}
+
+/** The httpOnly session cookie's attributes; maxAge follows JWT_EXPIRES_IN (security L-3). */
+export function sessionCookieOptions(config: CookieConfig): CookieOptions {
+  return baseCookieOptions(config, durationMs(config.get<string>('JWT_EXPIRES_IN', '7d'), SESSION_MAX_AGE_MS));
 }
 
 /** Parse a single cookie value out of a raw Cookie header (no cookie-parser dep). */

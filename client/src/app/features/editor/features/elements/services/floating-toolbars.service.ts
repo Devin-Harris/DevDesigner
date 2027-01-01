@@ -8,6 +8,9 @@ import { ProjectStore } from '../../../state/project/project.store';
 import { elementBox, tableBox } from '../../../helpers/element-geometry.helper';
 import { tableWidth } from '../../../helpers/node-metrics.helper';
 import type { Box } from '../../../models/geometry.model';
+/** The space the top bar takes (screen px). */
+const BAR_TOP = 72;
+
 /** Where the floating context toolbars sit for the current selection, and styling the selection from them. */
 @Injectable()
 export class FloatingToolbarsService {
@@ -23,7 +26,8 @@ export class FloatingToolbarsService {
       // even while a draw tool stays active (drawing a shape selects it).
       const editingId = this.textEditing.editingTextId$();
       const editType = !!editingId && this.store.elements().find((e) => e.id === editingId)?.type;
-      const richEditing = !!editingId && ['text', 'rectangle', 'ellipse', 'diamond', 'triangle'].includes(editType || '');
+      const richEditing =
+         !!editingId && ['text', 'rectangle', 'ellipse', 'diamond', 'triangle'].includes(editType || '');
       if ((editingId && !richEditing) || this.gesture.gestureActive()) {
          return null;
       }
@@ -111,9 +115,12 @@ export class FloatingToolbarsService {
       const v = this.store.viewport();
       const below = y1 * v.zoom + v.y + 14;
       const maxTop = (this.viewport.canvasSize().height || window.innerHeight) - 110;
+      const width = this.viewport.canvasSize().width || window.innerWidth;
+      // The middle of the part in view: a selection can reach far past the screen.
+      const [left, right] = [x0 * v.zoom + v.x, x1 * v.zoom + v.x];
       return {
-         left: ((x0 + x1) / 2) * v.zoom + v.x,
-         top: Math.min(below, maxTop),
+         left: (Math.max(0, Math.min(left, width)) + Math.min(width, Math.max(right, 0))) / 2,
+         top: Math.max(BAR_TOP, Math.min(below, maxTop)),
          count: grouped ? ids.length : units.size,
          grouped,
       };
@@ -197,7 +204,15 @@ export class FloatingToolbarsService {
    /** Element types a "fill / stroke for all" applies to. */
    private static readonly FILLABLE = new Set(['rectangle', 'ellipse', 'diamond', 'triangle']);
 
-   private static readonly STROKABLE = new Set(['rectangle', 'ellipse', 'diamond', 'triangle', 'arrow', 'line', 'freedraw']);
+   private static readonly STROKABLE = new Set([
+      'rectangle',
+      'ellipse',
+      'diamond',
+      'triangle',
+      'arrow',
+      'line',
+      'freedraw',
+   ]);
 
    /** Some selected elements take a fill or stroke. */
    readonly selectionStylable$ = computed(() => {

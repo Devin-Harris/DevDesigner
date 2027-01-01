@@ -1,0 +1,236 @@
+:host {
+   display: flex;
+   flex-direction: column;
+   height: min(82vh, 780px);
+}
+
+.head {
+   display: flex;
+   align-items: center;
+   gap: var(--dd-space-2);
+   padding-bottom: var(--dd-space-3);
+}
+
+.title {
+   margin: 0;
+   padding: 0;
+   font-family: var(--dd-display);
+   font-size: 18px;
+   font-weight: 700;
+
+   &::before {
+      display: none;
+   }
+}
+
+.info {
+   color: var(--dd-text-muted);
+   cursor: help;
+   --dd-icon-size: 16px;
+}
+
+.close {
+   margin-left: auto;
+}
+
+.panes {
+   display: grid;
+   flex: 1;
+   grid-template-columns: 250px minmax(0, 1fr);
+   gap: var(--dd-space-4);
+   min-height: 0;
+}
+
+.list {
+   overflow: auto;
+   padding: 2px var(--dd-space-2) 2px 2px;
+   border-right: 1px solid var(--dd-border);
+}
+
+.day {
+   padding: var(--dd-space-3) 10px 4px;
+   color: var(--dd-text-muted);
+   font-size: 11px;
+   font-weight: 600;
+}
+
+.row {
+   display: block;
+   width: 100%;
+   padding: 7px 10px;
+   border: none;
+   border-radius: var(--dd-radius-sm);
+   background: transparent;
+   color: var(--dd-text);
+   font: inherit;
+   text-align: left;
+   cursor: pointer;
+
+   &:hover {
+      background: var(--dd-surface-2);
+   }
+
+   &.on {
+      background: var(--dd-primary-weak);
+   }
+
+   &:focus-visible {
+      outline: 2px solid var(--dd-primary);
+      outline-offset: -1px;
+   }
+}
+
+.name {
+   display: block;
+   overflow: hidden;
+   font-size: 13px;
+   font-weight: 500;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+
+.named .name {
+   font-weight: 700;
+}
+
+.detail {
+   display: block;
+   overflow: hidden;
+   margin-top: 1px;
+   color: var(--dd-text-muted);
+   font-size: 11.5px;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+
+.look {
+   display: flex;
+   flex-direction: column;
+   min-width: 0;
+   min-height: 0;
+}
+
+.bar {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: var(--dd-space-2);
+   min-height: 34px;
+   padding-bottom: var(--dd-space-3);
+}
+
+.picked {
+   flex: 1;
+   min-width: 120px;
+   margin: 0;
+   overflow: hidden;
+   font-size: 14px;
+   font-weight: 600;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+
+.name-form {
+   display: flex;
+   flex: 1;
+   align-items: center;
+   gap: var(--dd-space-2);
+}
+
+.name-input {
+   flex: 1;
+   min-width: 0;
+}
+
+.pages {
+   flex: 1;
+   min-height: 0;
+   overflow: auto;
+}
+
+.state {
+   display: flex;
+   justify-content: center;
+   margin: 0;
+   padding: var(--dd-space-5) 10px;
+   color: var(--dd-text-muted);
+   font-size: 13px;
+}
+
+.btn {
+   display: inline-flex;
+   align-items: center;
+   gap: 6px;
+   height: 34px;
+   padding: 0 13px;
+   border: 1px solid var(--dd-border-strong);
+   border-radius: var(--dd-radius);
+   background: var(--dd-surface);
+   color: var(--dd-text);
+   font: inherit;
+   font-size: 13px;
+   font-weight: 600;
+   white-space: nowrap;
+   cursor: pointer;
+   --dd-icon-size: 16px;
+
+   &:hover:not(:disabled) {
+      background: var(--dd-surface-2);
+   }
+
+   &:disabled {
+      opacity: 0.5;
+      cursor: default;
+   }
+
+   &.ghost {
+      border-color: transparent;
+      background: transparent;
+   }
+
+   &.primary {
+      border-color: var(--dd-primary);
+      background: var(--dd-primary);
+      color: var(--dd-on-accent);
+   }
+
+   &.primary:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--dd-primary) 88%, var(--dd-shade));
+   }
+}
+
+.icon-btn {
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+   width: 32px;
+   height: 32px;
+   border: none;
+   border-radius: var(--dd-radius-sm);
+   background: transparent;
+   color: var(--dd-text-muted);
+   cursor: pointer;
+   --dd-icon-size: 18px;
+
+   &:hover:not(:disabled) {
+      background: var(--dd-surface-2);
+      color: var(--dd-text);
+   }
+
+   &.danger:hover:not(:disabled) {
+      color: var(--dd-danger);
+   }
+}
+
+// Narrow screens: the list above the picture.
+@media (width <= 720px) {
+   .panes {
+      grid-template-rows: minmax(120px, 32%) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+   }
+
+   .list {
+      border-right: none;
+      border-bottom: 1px solid var(--dd-border);
+   }
+}
