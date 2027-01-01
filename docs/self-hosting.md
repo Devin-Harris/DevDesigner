@@ -68,7 +68,6 @@ items changed on both sides need a choice, made in the compare view.
 | `RESEND_API_KEY` | — | Send that mail through Resend instead of a mail server. |
 | `TRASH_DAYS` | `30` | Days a deleted project can be restored. `0` = deleting is final. |
 | `VERSION_HISTORY_DAYS` | `30` | Days recorded versions are kept (named ones stay). `0` = no version history. |
-| `DATABASE_URL` | — | PostgreSQL instead of the SQLite file: see [postgres.md](postgres.md). |
 | `QUOTA_*`, `RATE_LIMIT_*` | web defaults | See `server/src/platform/config/env.validation.ts`. |
 
 Behind HTTPS (recommended for anything beyond your LAN), put a reverse proxy such

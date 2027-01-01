@@ -1,34 +1,40 @@
 /**
- * Writes the migrations for whatever the entities need beyond the existing ones, for both
- * databases (SQLite and PostgreSQL):
+ * Writes a migration for whatever the entities need beyond the existing migrations:
  *   npx ts-node --transpile-only scripts/generate-migration.ts AddSomething
- * (Runs the existing migrations on an empty database, then asks TypeORM what synchronize
- * would still change.) Read what it wrote: for SQLite it often rebuilds a whole table where
- * one ALTER TABLE ... ADD COLUMN does.
+ * (Runs every migration in src/platform/database/migrations on an empty in-memory
+ * database, then asks TypeORM what synchronize would still change.)
  */
 import 'reflect-metadata';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DataSource, type DataSourceOptions } from 'typeorm';
-import { createDataSource } from '../src/platform/database/create-data-source';
-import { postgresOptions } from '../src/platform/database/postgres';
-import { startPostgres } from '../src/platform/database/testing/postgres-server';
+import { DataSource } from 'typeorm';
 
-const DATABASE = join(__dirname, '../src/platform/database');
-const entities = [join(__dirname, '../src/**/*.entity{.ts,.js}')];
-
-async function write(ds: DataSource, folder: string, label: string, stamp: number): Promise<void> {
+async function main(): Promise<void> {
+  const label = process.argv[2];
+  if (!label || !/^[A-Z][A-Za-z0-9]+$/.test(label)) {
+    console.error('Usage: generate-migration.ts PascalCaseName');
+    process.exit(1);
+  }
+  const dir = join(__dirname, '../src/platform/database/migrations');
+  const ds = new DataSource({
+    type: 'better-sqlite3',
+    database: ':memory:',
+    entities: [join(__dirname, '../src/**/*.entity{.ts,.js}')],
+    migrations: [join(dir, '*.ts')],
+    migrationsRun: true,
+  });
   await ds.initialize();
   const sql = await ds.driver.createSchemaBuilder().log();
   await ds.destroy();
   if (!sql.upQueries.length) {
-    console.log(`${folder}: entities and migrations already match, nothing to generate.`);
+    console.log('Entities and migrations already match: nothing to generate.');
     return;
   }
+  const stamp = Date.now();
   const name = `${label}${stamp}`;
   const q = (list: { query: string }[]) =>
     list.map((x) => `    await queryRunner.query(${JSON.stringify(x.query)});`).join('\n');
-  const file = join(DATABASE, folder, `${stamp}-${label}.ts`);
+  const file = join(dir, `${stamp}-${label}.ts`);
   writeFileSync(
     file,
     `import { MigrationInterface, QueryRunner } from 'typeorm';
@@ -48,26 +54,5 @@ ${q([...sql.downQueries].reverse())}
 `,
   );
   console.log(`wrote ${file} (${sql.upQueries.length} statements)`);
-}
-
-async function main(): Promise<void> {
-  const label = process.argv[2];
-  if (!label || !/^[A-Z][A-Za-z0-9]+$/.test(label)) {
-    console.error('Usage: generate-migration.ts PascalCaseName');
-    process.exit(1);
-  }
-  const stamp = Date.now();
-  const migrationsOf = (folder: string) => ({ migrations: [join(DATABASE, folder, '*.ts')], migrationsRun: true });
-  await write(
-    new DataSource({ type: 'better-sqlite3', database: ':memory:', entities, ...migrationsOf('migrations') }),
-    'migrations',
-    label,
-    stamp,
-  );
-  const server = await startPostgres();
-  const env = { DATABASE_URL: `postgres://postgres@127.0.0.1:${server.port}/postgres` } as NodeJS.ProcessEnv;
-  const options = { ...postgresOptions(env), entities, ...migrationsOf('postgres-migrations') } as DataSourceOptions;
-  await write(createDataSource(options), 'postgres-migrations', label, stamp);
-  await server.stop();
 }
 void main();

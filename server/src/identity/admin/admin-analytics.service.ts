@@ -26,7 +26,6 @@ import { RealtimeGateway } from '../../platform/realtime/realtime.gateway';
 import { GraphCache } from '../../platform/graph-cache/graph-cache';
 import { eventLoopDelay } from '../../platform/health/event-loop';
 import { EST_REQUESTS, NOT_SANDBOX, TS_DAY, USER_ACTORS, num } from './admin-sql';
-import { isPostgres } from '../../platform/database/create-data-source';
 import {
   DAY_MS,
   type DayWindow,
@@ -642,8 +641,7 @@ export class AdminAnalyticsService {
   /** Rows created per day in an app table (`createdAt`), always available. */
   private async dailyAppCount(table: 'users' | 'projects', alias: string, where: string, w: DayWindow): Promise<AdminSeriesPoint[]> {
     const rows = (await this.app.query(
-      `SELECT ${isPostgres(this.app) ? `to_char(${alias}.createdAt, 'YYYY-MM-DD')` : `substr(${alias}.createdAt, 1, 10)`} AS day,
-         COUNT(*) AS n FROM ${table} ${alias}
+      `SELECT substr(${alias}.createdAt, 1, 10) AS day, COUNT(*) AS n FROM ${table} ${alias}
        WHERE ${where} AND ${alias}.createdAt >= ? AND ${alias}.createdAt < ? GROUP BY day`,
       [sqlDatetime(w.startMs), sqlDatetime(w.endMs)],
     )) as Row[];
@@ -662,10 +660,6 @@ export class AdminAnalyticsService {
   }
 
   private async appDbBytes(): Promise<number> {
-    if (isPostgres(this.app)) {
-      const [row] = await this.app.query<Row[]>('SELECT pg_database_size(current_database()) AS bytes');
-      return num(row?.['bytes']);
-    }
     const [pages] = (await this.app.query('PRAGMA page_count')) as Row[];
     const [size] = (await this.app.query('PRAGMA page_size')) as Row[];
     return num(pages?.['page_count']) * num(size?.['page_size']);

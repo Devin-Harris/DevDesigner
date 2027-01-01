@@ -1,13 +1,12 @@
 import 'reflect-metadata';
 import { ConfigService } from '@nestjs/config';
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { Project } from '../../projects/projects/project.entity';
 import { ShareLink } from './share-link.entity';
 import { SharedProjectVisit } from './shared-project-visit.entity';
 import { SharedWithMeService } from './shared-with-me.service';
 import { hashShareToken } from './share-token';
 import { ACCOUNT_DELETED_EVENT } from '../../identity/auth/auth.types';
-import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 /** Shared-with-me visits on a real SQLite (perf round 2 PS-5, security round 2 AZ-9). */
 describe('SharedWithMeService visits', () => {
@@ -17,7 +16,13 @@ describe('SharedWithMeService visits', () => {
   let projectId: string;
 
   beforeEach(async () => {
-    ds = await openTestDatabase([Project, ShareLink, SharedProjectVisit]);
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [Project, ShareLink, SharedProjectVisit],
+      synchronize: true,
+    });
+    await ds.initialize();
     const project = await ds.getRepository(Project).save({ name: 'p', ownerId: 'owner', type: 'ERD' } as Partial<Project>);
     projectId = project.id;
     const link = await ds

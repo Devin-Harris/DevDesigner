@@ -15,7 +15,6 @@ import { RefreshSyncMirrors1798412400000 } from '../database/migrations/17984124
 import type { SyncRelay } from './sync-relay';
 import { SyncLinkEntity, SyncRemoteEntity } from './sync.entity';
 import { SyncService } from './sync.service';
-import { openTestDatabase } from '../database/testing/open-test-database';
 
 const FILE = '11111111-1111-4111-8111-111111111111';
 const PICTURE = '22222222-2222-4222-8222-222222222222';
@@ -52,7 +51,13 @@ describe('images of a mirrored project', () => {
   let ds: DataSource;
 
   beforeEach(async () => {
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
   });
   afterEach(() => ds.destroy());
 

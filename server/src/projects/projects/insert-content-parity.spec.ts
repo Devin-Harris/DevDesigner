@@ -2,7 +2,7 @@
 // create bodies with their own ids and zIndex, then sends them in one insert-content
 // instead of one POST /elements each. Parity: the same body stores the same row both ways.
 
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import {
   DEFAULT_THEME,
   PROJECT_EXPORT_FORMAT,
@@ -15,7 +15,6 @@ import { writeSchemaInto } from '../project-file/project-import.writer';
 import { ElementEntity } from '../canvas/elements/element.entity';
 import { ElementsService } from '../canvas/elements/elements.service';
 import type { CreateElementDto } from '../canvas/elements/dto/create-element.dto';
-import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 const FRAME_A = 'a0000000-0000-4000-8000-000000000001';
 const FRAME_B = 'b0000000-0000-4000-8000-000000000001';
@@ -117,7 +116,13 @@ describe('insert-content stores what POST /elements stores (RP6.3 parity)', () =
   let projectId: string;
 
   beforeEach(async () => {
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
     projectId = (await ds.getRepository(Project).save({ name: 'P' })).id;
   });
 

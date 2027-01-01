@@ -120,7 +120,7 @@ export class ApiTokenService {
       .createQueryBuilder()
       .update()
       .set({ revokedAt: new Date() })
-      .where('"userId" = :userId AND "revokedAt" IS NULL', { userId })
+      .where('userId = :userId AND revokedAt IS NULL', { userId })
       .execute();
     const count = result.affected ?? 0;
     this.forgetUser(userId);

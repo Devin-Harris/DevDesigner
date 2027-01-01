@@ -9,8 +9,6 @@ The app database (SQLite) gets its schema one of two ways:
 
 Migrations live in `server/src/platform/database/migrations`: `Baseline` creates the full schema, and every entity change since then has its own migration. `migrations.spec.ts` fails when an entity changes without one. Generate a migration with `npx ts-node --transpile-only server/scripts/generate-migration.ts Name`.
 
-With `DATABASE_URL` set ([postgres.md](postgres.md)) the schema always comes from migrations, and those are in `postgres-migrations`. The command above writes both, and `postgres.spec.ts` checks them the same way.
-
 ## Switching an existing database (prod) to migrations
 
 A database created by synchronize already has every table, so the baseline must not run on it. On boot with migrations on, `adoptSynchronizedDatabase` (`server/src/platform/database/adopt-synchronized-database.ts`) checks the database:

@@ -5,7 +5,6 @@ import { buildAnalyticsDataSourceOptions } from '../../../platform/analytics/ana
 import type { AnalyticsRow } from '../../../platform/analytics/analytics.types';
 import { DbAnalyticsSink } from '../../../platform/analytics/sinks/db.sink';
 import { sqlDatetime } from '../admin-window';
-import { openTestDatabase } from '../../../platform/database/testing/open-test-database';
 
 /** "Now" for every admin spec: 2026-11-10 12:00 UTC. */
 export const NOW = Date.UTC(2026, 10, 10, 12);
@@ -14,9 +13,14 @@ export const DAY = 24 * HOUR;
 
 /** In-memory app + analytics databases with the real schemas. */
 export async function openDatabases(): Promise<{ app: DataSource; analytics: DataSource; sink: DbAnalyticsSink }> {
-  const app = await openTestDatabase();
+  const app = new DataSource({
+    type: 'better-sqlite3',
+    database: ':memory:',
+    entities: [__dirname + '/../../../**/*.entity.ts'],
+    synchronize: true,
+  });
   const analytics = new DataSource(buildAnalyticsDataSourceOptions(':memory:'));
-  await analytics.initialize();
+  await Promise.all([app.initialize(), analytics.initialize()]);
   return { app, analytics, sink: new DbAnalyticsSink(analytics) };
 }
 

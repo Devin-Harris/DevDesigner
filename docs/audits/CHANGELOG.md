@@ -763,7 +763,7 @@ Numbers and checks are in [09-desktop-and-canvas-performance.md](09-desktop-and-
 
 ---
 
-## Polish pass: performance, presentations, accounts, projects, PostgreSQL (2026-12-31)
+## Polish pass: performance, presentations, accounts, projects (2026-12-31)
 
 **Commits:** `git log d84692e..` on `polish/perf-and-slides`
 
@@ -800,7 +800,6 @@ Frame rates below were measured with the CPU slowed 4x, on large test projects m
 - **Version history** with a picture of each version; restoring one can be undone (`VERSION_HISTORY_DAYS`).
 
 ### Server
-- **PostgreSQL** with `DATABASE_URL`, for looking at and editing the live data in a database viewer. See [`docs/postgres.md`](../postgres.md). SQLite stays the default, and the desktop app always uses it.
 - **Dependencies:** advisories in ws, parse5, js-yaml, cross-spawn and hono patched.
 
 ### Bugs fixed on the way
@@ -811,14 +810,11 @@ Frame rates below were measured with the CPU slowed 4x, on large test projects m
 - **Relationships that cover a primary key of several columns** are exported as one foreign key.
 
 ### Behavior changes to know
-- **An entity change needs two migrations**, one per database: `server/scripts/generate-migration.ts` writes both, and the specs fail when one is missing. `npm test` also runs the server suite on PostgreSQL (`npm run test:postgres`).
 - **"Forgot password?" shows only when the server can send mail:** `RESEND_API_KEY` or `SMTP_URL`, plus `MAIL_FROM`.
-- **The server refuses to start** when `DATABASE_URL` points at an empty database while the SQLite file has projects, until `DATABASE_COPY_FROM` says what to do.
-- **`/_db` is off** when `DATABASE_URL` is set.
 - **Pictures and videos of projects in the trash** still count toward the owner's storage.
 
 ### Not done
-- PostgreSQL has been tested on an embedded server only, not on Railway or with HeidiSQL itself.
+- **PostgreSQL for the server** was built (`26bcd22`) and taken out again on request: the server stays on SQLite for now. Reverting the revert brings it back, with its guide for Railway and HeidiSQL.
 - The presenter window has not been tried in the desktop app.
 - Ctrl+X cuts elements, not tables or diagrams.
 - 12 moderate npm advisories are left; they need major upgrades.

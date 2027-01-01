@@ -17,13 +17,6 @@ export interface EnvConfig {
   CORS_ORIGIN: string;
   PUBLIC_APP_URL: string;
   DATABASE_PATH: string;
-  /** postgres:// URL; empty = the SQLite file above. See docs/postgres.md. */
-  DATABASE_URL: string;
-  /** Encrypt the PostgreSQL connection; `no-verify` accepts any certificate. */
-  DATABASE_SSL: 'true' | 'false' | 'no-verify';
-  DATABASE_POOL_SIZE: number;
-  /** SQLite file to copy into an empty PostgreSQL database on start, or `none` to start empty. */
-  DATABASE_COPY_FROM: string;
   DATABASE_SYNCHRONIZE: 'true' | 'false';
   /** Run src/platform/database/migrations on boot instead of synchronize (forced on in desktop mode). */
   DATABASE_MIGRATIONS_RUN: 'true' | 'false';
@@ -199,12 +192,6 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
   // The value holds a password, so it is not repeated.
   if (smtpUrl && !/^smtps?:\/\//.test(smtpUrl)) errors.push('SMTP_URL must start with smtp:// or smtps://');
 
-  // One user and one file there, whatever the computer's environment says.
-  const databaseUrl = desktop ? '' : str('DATABASE_URL', '');
-  if (databaseUrl && !/^postgres(ql)?:\/\//.test(databaseUrl)) {
-    errors.push('DATABASE_URL must start with postgres:// or postgresql:// (leave it empty for SQLite)');
-  }
-
   const offInDesktop = (value: 'true' | 'false'): 'true' | 'false' => (desktop ? 'false' : value);
   const config: EnvConfig = {
     ...raw,
@@ -212,10 +199,6 @@ export function validateEnv(raw: Record<string, unknown>): EnvConfig {
     CORS_ORIGIN: str('CORS_ORIGIN', 'http://localhost:4242'),
     PUBLIC_APP_URL: str('PUBLIC_APP_URL', 'http://localhost:4242'),
     DATABASE_PATH: str('DATABASE_PATH', 'devdesigner.sqlite'),
-    DATABASE_URL: databaseUrl,
-    DATABASE_SSL: oneOf('DATABASE_SSL', ['true', 'false', 'no-verify'] as const, 'false'),
-    DATABASE_POOL_SIZE: int('DATABASE_POOL_SIZE', 10, 1, 100),
-    DATABASE_COPY_FROM: databaseUrl ? str('DATABASE_COPY_FROM', '') : '',
     // Synchronize stays the default; DATABASE_MIGRATIONS_RUN=true switches to the
     // baseline + migrations (a synchronize-created DB is adopted on boot). See
     // docs/database-migrations.md for switching prod.

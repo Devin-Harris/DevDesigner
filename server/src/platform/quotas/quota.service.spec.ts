@@ -1,13 +1,12 @@
 import 'reflect-metadata';
 import { ForbiddenException, PayloadTooLargeException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { Project } from '../../projects/projects/project.entity';
 import { TableEntity } from '../../projects/schema/tables/table.entity';
 import { ElementEntity } from '../../projects/canvas/elements/element.entity';
 import { ProjectImageEntity } from '../../projects/canvas/images/project-image.entity';
 import { QuotaService } from './quota.service';
-import { openTestDatabase } from '../database/testing/open-test-database';
 
 describe('QuotaService', () => {
   let ds: DataSource;
@@ -16,7 +15,13 @@ describe('QuotaService', () => {
     new QuotaService(ds, { get: (key: string, fallback: unknown) => overrides[key] ?? fallback } as unknown as ConfigService);
 
   beforeEach(async () => {
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
   });
 
   afterEach(async () => {

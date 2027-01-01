@@ -3,7 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import { StreamableFile } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import type { ProjectGraphResponse } from '@devdesigner/shared';
 import {
   bumpProjectRevision,
@@ -13,13 +13,12 @@ import {
   setRevisionStore,
 } from '../http/project-revision';
 import { GraphCache } from './graph-cache';
-import { openRevisionStore } from './revision-store';
+import { sqliteRevisionStore } from './revision-store';
 import { ProjectsController } from '../../projects/projects/projects.controller';
 import type { ProjectsService } from '../../projects/projects/projects.service';
 import type { TrashService } from '../../projects/projects/trash.service';
 import { Project } from '../../projects/projects/project.entity';
 import { toProjectSummary } from '../../projects/projects/project.mapper';
-import { openTestDatabase } from '../database/testing/open-test-database';
 
 type FakeResponse = Response & { headers: Record<string, string>; code: number };
 function res(): FakeResponse {
@@ -148,7 +147,8 @@ describe('persisted project revisions', () => {
   let ds: DataSource;
 
   beforeEach(async () => {
-    ds = await openTestDatabase([Project]);
+    ds = new DataSource({ type: 'better-sqlite3', database: ':memory:', entities: [Project], synchronize: true });
+    await ds.initialize();
   });
 
   afterEach(async () => {
@@ -156,17 +156,11 @@ describe('persisted project revisions', () => {
     await ds.destroy();
   });
 
-  /** What a (re)started server does; the previous one has written its last bumps. */
-  let store: Awaited<ReturnType<typeof openRevisionStore>> = null;
-  const start = async (): Promise<void> => {
-    await store?.flush?.();
-    store = await openRevisionStore(ds);
-    setRevisionStore(store);
-  };
+  const db = () => (ds.driver as unknown as { databaseConnection: Parameters<typeof sqliteRevisionStore>[0] }).databaseConnection;
 
   it('bumps the column, survives a restart and shows on the summary', async () => {
     const p = await ds.getRepository(Project).save({ name: 'p', ownerId: 'u', type: 'ERD' } as Partial<Project>);
-    await start();
+    setRevisionStore(sqliteRevisionStore(db()));
     const tagBefore = projectGraphTag(p.id, 'OWNER');
     expect(bumpProjectRevision(p.id)).toBe(1);
     expect(bumpProjectRevision(p.id)).toBe(2);
@@ -174,11 +168,10 @@ describe('persisted project revisions', () => {
     expect(tag).not.toBe(tagBefore);
 
     // "Restart": a new store and empty in-memory counters read the persisted value.
-    await start();
+    setRevisionStore(sqliteRevisionStore(db()));
     expect(projectRevision(p.id)).toBe(2);
     expect(projectGraphTag(p.id, 'OWNER')).toBe(tag);
 
-    await store?.flush?.();
     const row = await ds.getRepository(Project).findOneByOrFail({ id: p.id });
     expect(row.revision).toBe(2);
     expect(toProjectSummary(row).revision).toBe(2);
@@ -187,7 +180,7 @@ describe('persisted project revisions', () => {
 
   it('never reuses a revision even if the stored one lags', async () => {
     const p = await ds.getRepository(Project).save({ name: 'p', ownerId: 'u', type: 'ERD' } as Partial<Project>);
-    await start();
+    setRevisionStore(sqliteRevisionStore(db()));
     bumpProjectRevision(p.id);
     bumpProjectRevision(p.id);
     await ds.query('UPDATE projects SET revision = 0 WHERE id = ?', [p.id]);

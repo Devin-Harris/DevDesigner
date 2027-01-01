@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { EntityProjectResolver } from './entity-project-resolver';
 import { Project } from '../../projects/projects/project.entity';
 import { TableEntity } from '../../projects/schema/tables/table.entity';
@@ -9,7 +9,6 @@ import { SequenceDiagramEntity } from '../../projects/canvas/sequence/sequence-d
 import { LifelineEntity } from '../../projects/canvas/sequence/lifeline.entity';
 import type { ConfigService } from '@nestjs/config';
 import { AccessCache } from './access-cache';
-import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 /** The entity -> project registry against a real (in-memory) SQLite schema. */
 describe('EntityProjectResolver', () => {
@@ -18,7 +17,13 @@ describe('EntityProjectResolver', () => {
   const ids: Record<string, string> = {};
 
   beforeAll(async () => {
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
     resolver = new EntityProjectResolver(ds, new AccessCache({ get: () => 0 } as unknown as ConfigService));
     for (const name of ['A', 'B']) {
       const p = await ds.getRepository(Project).save({ name, ownerId: `owner-${name}` });

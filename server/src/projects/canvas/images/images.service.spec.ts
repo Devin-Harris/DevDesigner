@@ -14,7 +14,6 @@ import { FsMediaStore } from './storage/fs-media-store';
 import { imageHash } from './image-hash';
 import { parseRange } from './images.controller';
 import { mediaDirFrom } from './storage/media-config';
-import { openTestDatabase } from '../../../platform/database/testing/open-test-database';
 
 const PNG_1x1 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -102,7 +101,13 @@ describe('ImagesService with the filesystem media store', () => {
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'dd-media-'));
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
     store = new FsMediaStore(dir);
     service = new ImagesService(
       ds.getRepository(ProjectImageEntity),

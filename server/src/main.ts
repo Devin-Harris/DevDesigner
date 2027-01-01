@@ -79,7 +79,7 @@ async function bootstrap(): Promise<void> {
   }
   // Optional sqlite-web GUI (sidecar started by scripts/start.sh). Before helmet and
   // the body parsers so requests stream through with the GUI's own headers.
-  if (process.env.DB_ADMIN_PASSWORD && !config.get<string>('DATABASE_URL')) {
+  if (process.env.DB_ADMIN_PASSWORD) {
     app.use(DB_ADMIN_PATH, dbAdminProxy(Number(process.env.DB_ADMIN_PORT ?? 8081)));
   }
   // Desktop app / self-hosted image: serve the client from this origin (before helmet's API-only CSP).

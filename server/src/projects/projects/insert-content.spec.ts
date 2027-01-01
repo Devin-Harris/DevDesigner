@@ -2,7 +2,7 @@
 // own ids, place and stacking, in one transaction.
 
 import { BadRequestException } from '@nestjs/common';
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import type { SchemaModel } from '@devdesigner/shared';
 import { Project } from './project.entity';
 import { assertRestorableIds, projectColumnIds } from './projects.service';
@@ -11,7 +11,6 @@ import { TableEntity } from '../schema/tables/table.entity';
 import { ColumnEntity } from '../schema/columns/column.entity';
 import { RelationshipEntity } from '../schema/relationships/relationship.entity';
 import { ElementEntity } from '../canvas/elements/element.entity';
-import { openTestDatabase } from '../../platform/database/testing/open-test-database';
 
 const T = '11111111-1111-4111-8111-111111111111';
 const C1 = '22222222-2222-4222-8222-222222222222';
@@ -65,7 +64,13 @@ describe('restoring deleted rows under their own ids', () => {
   let projectId: string;
 
   beforeEach(async () => {
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
     projectId = (await ds.getRepository(Project).save({ name: 'P' })).id;
     await ds.getRepository(ElementEntity).save({
       id: FRAME,
@@ -110,7 +115,7 @@ describe('restoring deleted rows under their own ids', () => {
     again.elements = [];
     again.tables[0].id = '77777777-7777-4777-8777-777777777777';
     // The columns still carry taken ids: the whole restore fails.
-    await expect(restore(again)).rejects.toThrow(/unique constraint|PRIMARY/i);
+    await expect(restore(again)).rejects.toThrow(/UNIQUE constraint failed|PRIMARY/i);
     expect(await ds.getRepository(TableEntity).count()).toBe(1);
   });
 

@@ -5,8 +5,7 @@ set -e
 
 DB_FILE="${DATABASE_PATH:-devdesigner.sqlite}"
 
-# It only reads SQLite: with DATABASE_URL set, use a database viewer instead (docs/postgres.md).
-if [ -n "$DB_ADMIN_PASSWORD" ] && [ -z "$DATABASE_URL" ]; then
+if [ -n "$DB_ADMIN_PASSWORD" ]; then
   # Read-only unless explicitly opened up with DB_ADMIN_READ_ONLY=false.
   READ_ONLY="--read-only"
   [ "$DB_ADMIN_READ_ONLY" = "false" ] && READ_ONLY=""

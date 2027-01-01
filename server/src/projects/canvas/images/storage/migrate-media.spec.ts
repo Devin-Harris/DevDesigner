@@ -2,18 +2,16 @@ import 'reflect-metadata';
 import { mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DataSource } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { Project } from '../../../projects/project.entity';
 import { ProjectImageEntity } from '../project-image.entity';
 import { imageHash } from '../image-hash';
 import { FsMediaStore } from './fs-media-store';
 import { collectMediaGarbage, migrateMedia, type SqliteLike } from './migrate-media';
-import { openTestDatabase, testingPostgres } from '../../../../platform/database/testing/open-test-database';
 
 // Real SQLite + filesystem work: under a loaded full verify one INSERT can take >1 s.
 jest.setTimeout(20_000);
-// SQLite only: PRAGMAs and the better-sqlite3 handle.
-(testingPostgres() ? describe.skip : describe)('npm run media:migrate', () => {
+describe('npm run media:migrate', () => {
   let ds: DataSource;
   let dir: string;
   let store: FsMediaStore;
@@ -23,7 +21,13 @@ jest.setTimeout(20_000);
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'dd-migrate-'));
     store = new FsMediaStore(dir);
-    ds = await openTestDatabase();
+    ds = new DataSource({
+      type: 'better-sqlite3',
+      database: ':memory:',
+      entities: [__dirname + '/../../../../**/*.entity.ts'],
+      synchronize: true,
+    });
+    await ds.initialize();
     db = (ds.driver as unknown as { databaseConnection: SqliteLike }).databaseConnection;
     projectId = (await ds.getRepository(Project).save({ name: 'p', ownerId: 'o', type: 'ERD' } as Partial<Project>)).id;
   });

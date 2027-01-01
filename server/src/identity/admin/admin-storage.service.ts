@@ -6,7 +6,6 @@ import type { DataSource } from 'typeorm';
 import type { AdminCount, AdminFileSize, AdminStorageResponse } from '@devdesigner/shared';
 import { ANALYTICS_CONNECTION } from '../../platform/analytics/analytics.config';
 import { IMAGE_BYTES, NOT_SANDBOX, PROJECT_AGGREGATE_SQL, type ProjectAggregateRow, num, ownerKindOf } from './admin-sql';
-import { isPostgres } from '../../platform/database/create-data-source';
 import { DAY_MS, sqlDatetime } from './admin-window';
 
 type Row = Record<string, unknown>;
@@ -62,6 +61,9 @@ export class AdminStorageService {
       rows.map((r) => ({ key: String(r[key] ?? 'unknown'), count: num(r[value]) }));
 
     const rows = await q(COUNTED_TABLES.map((t) => `SELECT '${t}' AS k, COUNT(*) AS n FROM "${t}"`).join(' UNION ALL '));
+    const [pageCount] = await q('PRAGMA page_count');
+    const [pageSize] = await q('PRAGMA page_size');
+    const [freelist] = await q('PRAGMA freelist_count');
     const images = await q(
       `SELECT i.mimeType AS mimeType, COUNT(*) AS n, SUM(${IMAGE_BYTES}) AS bytes, COUNT(DISTINCT i.sha256) AS uniq
        FROM project_images i GROUP BY i.mimeType ORDER BY bytes DESC`,
@@ -103,8 +105,7 @@ export class AdminStorageService {
       [nowSql],
     );
     const tokens = await q(
-      `SELECT scope, COUNT(*) AS total, SUM(CASE WHEN revokedAt IS NULL THEN 1 ELSE 0 END) AS active,
-         SUM(CASE WHEN lastUsedAt >= ? THEN 1 ELSE 0 END) AS used7d
+      `SELECT scope, COUNT(*) AS total, SUM(revokedAt IS NULL) AS active, SUM(lastUsedAt >= ?) AS used7d
        FROM api_tokens GROUP BY scope`,
       [days(7)],
     );
@@ -113,7 +114,7 @@ export class AdminStorageService {
          SELECT p.ownerId, CASE WHEN COUNT(*) = 1 THEN '1' WHEN COUNT(*) <= 5 THEN '2-5'
            WHEN COUNT(*) <= 20 THEN '6-20' ELSE '21+' END AS bucket
          FROM projects p WHERE p.ownerId IS NOT NULL AND p.ownerId NOT LIKE 'guest:%' AND ${NOT_SANDBOX}
-         GROUP BY p.ownerId) owners
+         GROUP BY p.ownerId)
        GROUP BY bucket`,
     );
 
@@ -121,7 +122,12 @@ export class AdminStorageService {
       generatedAt: new Date(now).toISOString(),
       rows: counts(rows),
       tableBytes: await this.tableBytes(),
-      database: await this.databaseSize(),
+      database: {
+        pageCount: num(pageCount?.['page_count']),
+        pageSize: num(pageSize?.['page_size']),
+        freelistCount: num(freelist?.['freelist_count']),
+        file: await fileSize(this.app.options.database),
+      },
       analyticsDatabase: this.analytics?.isInitialized ? await fileSize(this.analytics.options.database) : null,
       images: images.map((r) => ({
         mimeType: String(r['mimeType']),
@@ -163,39 +169,11 @@ export class AdminStorageService {
     };
   }
 
-  private async databaseSize(): Promise<AdminStorageResponse['database']> {
-    if (isPostgres(this.app)) {
-      const [size] = await this.app.query<Row[]>(
-        `SELECT pg_database_size(current_database()) AS bytes, current_setting('block_size')::int AS page`,
-      );
-      const pageSize = num(size?.['page']) || 8192;
-      const bytes = num(size?.['bytes']);
-      return {
-        pageCount: Math.ceil(bytes / pageSize),
-        pageSize,
-        freelistCount: 0,
-        file: { path: 'PostgreSQL', bytes, walBytes: 0 },
-      };
-    }
-    const pragma = async (name: string): Promise<number> =>
-      num((await this.app.query<Row[]>(`PRAGMA ${name}`))[0]?.[name]);
-    return {
-      pageCount: await pragma('page_count'),
-      pageSize: await pragma('page_size'),
-      freelistCount: await pragma('freelist_count'),
-      file: await fileSize(this.app.options.database),
-    };
-  }
-
-  /** Bytes per table/index; null when this SQLite build has no DBSTAT. */
+  /** dbstat bytes per table/index; null when this SQLite build has no DBSTAT. */
   private async tableBytes(): Promise<AdminStorageResponse['tableBytes']> {
     try {
       const rows = (await this.app.query(
-        isPostgres(this.app)
-          ? `SELECT relname AS name, pg_relation_size(oid) + COALESCE(pg_relation_size(reltoastrelid), 0) AS bytes
-             FROM pg_class WHERE relkind IN ('r', 'i') AND relnamespace = 'public'::regnamespace
-             ORDER BY bytes DESC LIMIT 40`
-          : 'SELECT name, SUM(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 40',
+        'SELECT name, SUM(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 40',
       )) as Row[];
       return rows.map((r) => ({ name: String(r['name']), bytes: num(r['bytes']) }));
     } catch {

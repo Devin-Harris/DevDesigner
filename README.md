@@ -43,7 +43,7 @@ It runs as a web app, as a self-hosted server, or as a desktop app (Electron) th
 
 - **Frontend:** Angular (standalone components, signals) with a bespoke design system, SVG/HTML canvas rendering.
 - **Backend:** NestJS, REST plus a realtime websocket channel, layered as controller / policy / service / repository.
-- **Database:** SQLite via TypeORM (better-sqlite3), or PostgreSQL for the web server ([docs/postgres.md](docs/postgres.md)).
+- **Database:** SQLite via TypeORM (better-sqlite3).
 - **Shared:** `shared/` TypeScript package used by client, server, MCP and desktop: models, DTOs, enums, SQL generation and validation.
 - **MCP:** `@modelcontextprotocol` server over stdio or Streamable HTTP.
 - **Desktop:** Electron with electron-builder.

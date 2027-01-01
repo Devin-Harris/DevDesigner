@@ -39,9 +39,8 @@ export async function moveLegacyThemes(m: EntityManager): Promise<number> {
   if (!n) return 0;
   await m.transaction(async (tx) => {
     await tx.query(
-      'INSERT INTO project_themes ("projectId", "themesJson") ' +
-        'SELECT id, "themesJson" FROM projects WHERE "themesJson" IS NOT NULL ' +
-        'ON CONFLICT ("projectId") DO UPDATE SET "themesJson" = excluded."themesJson"',
+      'INSERT OR REPLACE INTO project_themes ("projectId", "themesJson") ' +
+        'SELECT id, "themesJson" FROM projects WHERE "themesJson" IS NOT NULL',
     );
     await tx.query('UPDATE projects SET "themesJson" = NULL WHERE "themesJson" IS NOT NULL');
   });
